@@ -7,8 +7,8 @@ class AutostartService {
   /// Resolves `.../App.app/Contents/MacOS/binary` to `.../App.app` for macOS
   /// Login Items, falling back to [executablePath] when not inside a bundle.
   static String resolveMacOSLoginItemPath(String executablePath) {
-    final normalized = p.normalize(executablePath);
-    final marker = '${p.separator}Contents${p.separator}MacOS${p.separator}';
+    final normalized = p.posix.normalize(executablePath);
+    const marker = '/Contents/MacOS/';
     final idx = normalized.indexOf(marker);
     if (idx > 0) {
       final candidate = normalized.substring(0, idx);
