@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/secret_utils.dart';
 import '../../models/metrics_data.dart';
 import '../../models/runtime_state.dart';
 import '../../services/desktop_service.dart';
@@ -17,21 +17,11 @@ class DashboardView extends StatelessWidget {
   static const _configGeneratorUrl =
       'https://beingnoability.github.io/WebRTC-Gateway/guide/config-generator';
 
-  String _generateClusterSecret([int length = 24]) {
-    const chars =
-        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    final rand = Random.secure();
-    return List<String>.generate(
-      length,
-      (_) => chars[rand.nextInt(chars.length)],
-    ).join();
-  }
-
   void _quickInitLocalTest(BuildContext context, AppState state) {
     final i18n = AppI18n();
     final secret = state.signalConfig.signalSecret.trim().isNotEmpty
         ? state.signalConfig.signalSecret.trim()
-        : _generateClusterSecret();
+        : generateSecureSecret();
     if (state.signalConfig.signalSecret.trim().isEmpty) {
       state.signalConfig.signalSecret = secret;
       state.syncSignalConfig();

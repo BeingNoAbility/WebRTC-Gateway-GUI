@@ -15,6 +15,10 @@ import '../services/diagnostic_service.dart';
 import '../services/metrics_service.dart';
 import '../services/process_supervisor.dart';
 
+class _EventNotifier extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
 class AppState extends ChangeNotifier {
   final ConfigRepository configRepo;
   final BinaryManager binaryManager;
@@ -25,11 +29,14 @@ class AppState extends ChangeNotifier {
 
   /// Dedicated notifier for high-frequency stdout/stderr logs so log bursts do not
   /// rebuild unrelated screens or the root `MaterialApp`.
-  final ChangeNotifier logNotifier = ChangeNotifier();
+  final _EventNotifier _logNotifier = _EventNotifier();
+  ChangeNotifier get logNotifier => _logNotifier;
 
   /// Dedicated notifier for 1Hz telemetry snapshots so hidden tabs and sidebar
   /// navigation do not rebuild every second.
-  final ChangeNotifier metricsNotifier = ChangeNotifier();
+  final _EventNotifier _metricsNotifier = _EventNotifier();
+  ChangeNotifier get metricsNotifier => _metricsNotifier;
+  bool _windowVisible = true;
 
   int _selectedTabIndex = 0;
   int get selectedTabIndex => _selectedTabIndex;
@@ -92,15 +99,34 @@ class AppState extends ChangeNotifier {
       if (_isDisposed) return;
       if (_pendingLogNotify) {
         _pendingLogNotify = false;
-        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-        logNotifier.notifyListeners();
+        _logNotifier.ping();
       }
     });
   }
 
+  bool get isWindowVisible => _windowVisible;
+
+  bool get shouldPollMetricsNow =>
+      _windowVisible &&
+      (_selectedTabIndex == 0 ||
+          _selectedTabIndex == 1 ||
+          _selectedTabIndex == 2);
+
+  void setWindowVisible(bool visible) {
+    if (_windowVisible == visible) return;
+    _windowVisible = visible;
+    if (visible && shouldPollMetricsNow) {
+      unawaited(_pollMetricsOnce());
+    }
+  }
+
   void setTabIndex(int index) {
+    if (_selectedTabIndex == index) return;
     _selectedTabIndex = index;
     notifyListeners();
+    if (shouldPollMetricsNow) {
+      unawaited(_pollMetricsOnce());
+    }
   }
 
   void setSelectedLogProfileId(String? id) {
@@ -325,8 +351,7 @@ class AppState extends ChangeNotifier {
 
   void clearLogs([String? profileId]) {
     supervisor.clearLogs(profileId);
-    // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-    logNotifier.notifyListeners();
+    _logNotifier.ping();
   }
 
   void toggleLocale() {
@@ -384,49 +409,53 @@ class AppState extends ChangeNotifier {
   }
 
   void _startMetricsPolling() {
-    _metricsTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
-      if (_isPollingMetrics || _isDisposed) return;
-      _isPollingMetrics = true;
+    _metricsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!shouldPollMetricsNow) return;
+      unawaited(_pollMetricsOnce());
+    });
+  }
 
-      try {
-        final futures = <Future<Object?>>[];
-        for (final profile in profiles) {
-          final state = getRuntimeState(profile.id);
-          if (state.status == ProcessStatus.running &&
-              state.metricsPort != null) {
-            futures.add(
-              metricsService.pollMetrics(
-                profile.id,
-                state.metricsPort!,
-                expectedNodeId:
-                    supervisor.activeAgentProfile(profile.id)?.nodeId ??
-                    profile.nodeId,
-              ),
-            );
-          }
-        }
+  Future<void> _pollMetricsOnce() async {
+    if (_isPollingMetrics || _isDisposed) return;
+    _isPollingMetrics = true;
 
-        final signalConfig = supervisor.activeSignalConfig;
-        final signalPort = signalState.metricsPort;
-        if (isSignalRunning() && signalConfig != null && signalPort != null) {
+    try {
+      final futures = <Future<Object?>>[];
+      for (final profile in profiles) {
+        final state = getRuntimeState(profile.id);
+        if (state.status == ProcessStatus.running &&
+            state.metricsPort != null) {
           futures.add(
-            metricsService.pollSignalMetrics(
-              signalConfig,
-              metricsUri: Uri.http('127.0.0.1:$signalPort', '/metrics'),
+            metricsService.pollMetrics(
+              profile.id,
+              state.metricsPort!,
+              expectedNodeId:
+                  supervisor.activeAgentProfile(profile.id)?.nodeId ??
+                  profile.nodeId,
             ),
           );
         }
-
-        if (futures.isEmpty) return;
-        await Future.wait(futures);
-        if (!_isDisposed) {
-          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-          metricsNotifier.notifyListeners();
-        }
-      } finally {
-        _isPollingMetrics = false;
       }
-    });
+
+      final signalConfig = supervisor.activeSignalConfig;
+      final signalPort = signalState.metricsPort;
+      if (isSignalRunning() && signalConfig != null && signalPort != null) {
+        futures.add(
+          metricsService.pollSignalMetrics(
+            signalConfig,
+            metricsUri: Uri.http('127.0.0.1:$signalPort', '/metrics'),
+          ),
+        );
+      }
+
+      if (futures.isEmpty) return;
+      await Future.wait(futures);
+      if (!_isDisposed) {
+        _metricsNotifier.ping();
+      }
+    } finally {
+      _isPollingMetrics = false;
+    }
   }
 
   Future<void> shutdownForExit() async {

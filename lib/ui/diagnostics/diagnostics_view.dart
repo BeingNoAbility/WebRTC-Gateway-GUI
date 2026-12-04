@@ -94,7 +94,8 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
+    context.select<AppState, String>((s) => s.appSettings.locale);
+    final state = context.read<AppState>();
     final i18n = AppI18n();
     final diag = state.diagnosticService;
     final colorScheme = Theme.of(context).colorScheme;

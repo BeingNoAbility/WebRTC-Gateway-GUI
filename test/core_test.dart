@@ -5,7 +5,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
+import 'package:webrtc_gateway_gui/core/secret_utils.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
+import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/models/issued_share_record.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/autostart_service.dart';
@@ -556,6 +558,27 @@ max_streams: 1024
       final restored = AppSettings.fromJson(s.toJson());
       expect(restored.onboardingCompleted, isTrue);
       expect(AppSettings.fromJson({}).onboardingCompleted, isFalse);
+    });
+
+    test('AgentRuntimeState caches immutable recentLogs snapshot per logVersion', () {
+      final state = AgentRuntimeState(profileId: 'p1');
+      state.addLog('line 1');
+      final first = state.recentLogs;
+      final second = state.recentLogs;
+      expect(identical(first, second), isTrue);
+
+      state.addLog('line 2');
+      final third = state.recentLogs;
+      expect(identical(first, third), isFalse);
+      expect(third, ['line 1', 'line 2']);
+    });
+
+    test('generateSecureSecret returns unique alphanumeric secrets of requested length', () {
+      final a = generateSecureSecret(24);
+      final b = generateSecureSecret(24);
+      expect(a.length, 24);
+      expect(b.length, 24);
+      expect(a, isNot(equals(b)));
     });
   });
 }

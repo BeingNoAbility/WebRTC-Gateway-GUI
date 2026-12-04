@@ -13,6 +13,8 @@ class AgentRuntimeState {
   int generation;
   int logVersion;
   final ListQueue<String> _recentLogs;
+  List<String>? _cachedLogs;
+  int _cachedLogVersion = -1;
   static const int maxLogs = 500;
 
   AgentRuntimeState({
@@ -28,7 +30,13 @@ class AgentRuntimeState {
     List<String>? logs,
   }) : _recentLogs = ListQueue<String>.from(logs ?? const []);
 
-  List<String> get recentLogs => List<String>.unmodifiable(_recentLogs);
+  List<String> get recentLogs {
+    if (_cachedLogs != null && _cachedLogVersion == logVersion) {
+      return _cachedLogs!;
+    }
+    _cachedLogVersion = logVersion;
+    return _cachedLogs = List<String>.unmodifiable(_recentLogs);
+  }
 
   void addLog(String line) {
     if (_recentLogs.length >= maxLogs) {

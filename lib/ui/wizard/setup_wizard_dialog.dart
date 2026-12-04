@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/secret_utils.dart';
 import '../../models/agent_profile.dart';
 import '../../services/binary_manager.dart';
 import '../../services/desktop_service.dart';
@@ -84,7 +84,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     _signalOriginsCtrl.text = state.signalConfig.portalOrigin;
     _signalSecretCtrl.text = state.signalConfig.signalSecret.trim().isNotEmpty
         ? state.signalConfig.signalSecret.trim()
-        : _generateSecret();
+        : generateSecureSecret();
     _signalAutoStart = state.signalConfig.autoStart;
 
     unawaited(_checkCoreBinaries());
@@ -103,16 +103,6 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     _signalOriginsCtrl.dispose();
     _signalSecretCtrl.dispose();
     super.dispose();
-  }
-
-  String _generateSecret([int length = 24]) {
-    const chars =
-        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    final rand = Random.secure();
-    return List<String>.generate(
-      length,
-      (_) => chars[rand.nextInt(chars.length)],
-    ).join();
   }
 
   Future<void> _checkCoreBinaries() async {
@@ -152,7 +142,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     final i18n = AppI18n();
     final secret = state.signalConfig.signalSecret.trim().isNotEmpty
         ? state.signalConfig.signalSecret.trim()
-        : _generateSecret();
+        : generateSecureSecret();
     if (state.signalConfig.signalSecret.trim().isEmpty) {
       state.signalConfig.signalSecret = secret;
       state.syncSignalConfig();
@@ -1100,7 +1090,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                   IconButton(
                     tooltip: i18n.pick('重新生成', 'Regenerate'),
                     onPressed: () =>
-                        setState(() => _signalSecretCtrl.text = _generateSecret()),
+                        setState(() => _signalSecretCtrl.text = generateSecureSecret()),
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                   IconButton(

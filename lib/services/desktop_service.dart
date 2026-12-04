@@ -51,8 +51,10 @@ class DesktopService with TrayListener, WindowListener {
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
         await windowManager.setPreventClose(true);
         if (startMinimized) {
+          appState.setWindowVisible(false);
           await windowManager.hide();
         } else {
+          appState.setWindowVisible(true);
           await windowManager.show();
           await windowManager.focus();
         }
@@ -259,11 +261,28 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onTrayIconMouseDown() async {
     final isVisible = await windowManager.isVisible();
     if (isVisible) {
+      appState.setWindowVisible(false);
       await windowManager.hide();
     } else {
+      appState.setWindowVisible(true);
       await windowManager.show();
       await windowManager.focus();
     }
+  }
+
+  @override
+  void onWindowMinimize() {
+    appState.setWindowVisible(false);
+  }
+
+  @override
+  void onWindowRestore() {
+    appState.setWindowVisible(true);
+  }
+
+  @override
+  void onWindowFocus() {
+    appState.setWindowVisible(true);
   }
 
   @override
@@ -275,9 +294,11 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onTrayMenuItemClick(MenuItem menuItem) async {
     switch (menuItem.key) {
       case 'show':
+        appState.setWindowVisible(true);
         await windowManager.show();
         await windowManager.focus();
       case 'hide':
+        appState.setWindowVisible(false);
         await windowManager.hide();
       case 'start_all':
         await appState.startAllAgents();
@@ -301,6 +322,7 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onWindowClose() async {
     final action = appState.closeAction;
     if (action == CloseAction.minimizeToTray) {
+      appState.setWindowVisible(false);
       await windowManager.hide();
     } else if (action == CloseAction.exitApp) {
       await shutdownAndExit();
