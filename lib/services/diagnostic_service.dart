@@ -108,6 +108,19 @@ class StunPacketResult {
   const StunPacketResult(this.packet, this.transactionId);
 }
 
+
+class SignalProbeResult {
+  final bool reachable;
+  final int? latencyMs;
+  final String detail;
+
+  const SignalProbeResult({
+    required this.reachable,
+    this.latencyMs,
+    required this.detail,
+  });
+}
+
 class DiagnosticService {
   static final Random _random = Random.secure();
 
@@ -495,5 +508,69 @@ class DiagnosticService {
       mappedAddress: effectiveMapped,
       otherAddress: otherAddr,
     );
+  }
+
+  /// Verifies DNS + TCP/TLS reachability for a ws:// or wss:// signaling URL.
+  Future<SignalProbeResult> probeSignalEndpoint(
+    String rawUrl, {
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final trimmed = rawUrl.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        !const {'ws', 'wss', 'http', 'https'}.contains(uri.scheme)) {
+      return const SignalProbeResult(
+        reachable: false,
+        detail: 'Invalid URL (expected ws:// or wss://)',
+      );
+    }
+    final useTls = uri.scheme == 'wss' || uri.scheme == 'https';
+    final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
+    final sw = Stopwatch()..start();
+    try {
+      if (useTls) {
+        final socket = await SecureSocket.connect(
+          uri.host,
+          port,
+          timeout: timeout,
+        );
+        sw.stop();
+        socket.destroy();
+      } else {
+        final socket = await Socket.connect(
+          uri.host,
+          port,
+          timeout: timeout,
+        );
+        sw.stop();
+        socket.destroy();
+      }
+      return SignalProbeResult(
+        reachable: true,
+        latencyMs: sw.elapsedMilliseconds,
+        detail: '${uri.host}:$port (${sw.elapsedMilliseconds} ms)',
+      );
+    } on TimeoutException {
+      return SignalProbeResult(
+        reachable: false,
+        detail: 'Timed out connecting to ${uri.host}:$port',
+      );
+    } on HandshakeException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: 'TLS handshake failed: ${e.message}',
+      );
+    } on SocketException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
+      );
+    } catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: e.toString(),
+      );
+    }
   }
 }

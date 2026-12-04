@@ -72,7 +72,7 @@ class DashboardView extends StatelessWidget {
     final signalStatus = state.signalState.status;
     final signal = state.supervisor.activeSignalConfig ?? state.signalConfig;
     const missing = '—';
-    final showQuickStart = running.isEmpty && !signalRunning;
+    final showQuickStart = !state.onboardingCompleted && running.isEmpty && !signalRunning;
     final showExpandedSignal =
         signalRunning ||
         signalStatus == ProcessStatus.starting ||

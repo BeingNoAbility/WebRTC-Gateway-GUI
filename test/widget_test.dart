@@ -17,6 +17,7 @@ import 'package:webrtc_gateway_gui/ui/agents/agent_edit_dialog.dart';
 import 'package:webrtc_gateway_gui/ui/agents/agent_list_view.dart';
 import 'package:webrtc_gateway_gui/ui/logs/live_log_dialog.dart';
 import 'package:webrtc_gateway_gui/ui/share/share_dialog.dart';
+import 'package:webrtc_gateway_gui/ui/wizard/setup_wizard_dialog.dart';
 
 class _ActiveAgentSupervisor extends ProcessSupervisor {
   final AgentProfile profile;
@@ -32,6 +33,7 @@ void main() {
   Future<AppState> createTestAppState({
     AppThemePreference themeMode = AppThemePreference.light,
     AgentProfile? activeAgent,
+    bool enableAutoWizard = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -53,6 +55,7 @@ void main() {
       supervisor: supervisor,
       metricsService: metricsService,
       diagnosticService: diagnosticService,
+      enableAutoWizard: enableAutoWizard,
     );
   }
 
@@ -491,4 +494,57 @@ void main() {
     expect(find.text('旧演示链接'), findsOneWidget);
     expect(find.text('已撤销'), findsOneWidget);
   });
+
+  testWidgets(
+    'SetupWizardDialog auto-opens on first run, splits Agent/Signal tracks, and persists dismissal',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      AppI18n().setLocale('zh');
+      final appState = await createTestAppState(enableAutoWizard: true);
+      addTearDown(appState.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AppState>.value(value: appState),
+          ],
+          child: const WebRTCGatewayApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Auto-opened on first launch with both role choices visible
+      expect(find.byType(SetupWizardDialog), findsOneWidget);
+      expect(find.text('分享本机服务或文件（Agent）'), findsOneWidget);
+      expect(find.text('自建公网信令服务（Signal）'), findsOneWidget);
+
+      // Walk into Signal track and verify 3-step flow & proxy template
+      await tester.tap(find.text('自建公网信令服务（Signal）'));
+      await tester.pumpAndSettle();
+      expect(find.text('1. 监听地址与公网来源限制'), findsOneWidget);
+
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(find.text('2. 配置 Agent 接入鉴权密钥'), findsOneWidget);
+
+      await tester.tap(find.text('下一步'));
+      await tester.pumpAndSettle();
+      expect(find.text('Caddy'), findsOneWidget);
+      expect(find.text('Nginx'), findsOneWidget);
+
+      await tester.tap(find.text('仅保存配置'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupWizardDialog), findsNothing);
+      expect(appState.onboardingCompleted, isTrue);
+      expect(appState.signalConfig.signalSecret.isNotEmpty, isTrue);
+
+      // Reopen via permanent sidebar button
+      await tester.tap(find.text('配置向导'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SetupWizardDialog), findsOneWidget);
+    },
+  );
 }

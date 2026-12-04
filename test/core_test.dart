@@ -538,5 +538,24 @@ max_streams: 1024
       reloaded.removeProfile('default_home');
       expect(reloaded.issuedSharesFor('default_home'), isEmpty);
     });
+
+    test('DiagnosticService.probeSignalEndpoint checks local TCP reachability and rejects invalid URLs', () async {
+      final diag = DiagnosticService();
+      final bad = await diag.probeSignalEndpoint('not-a-url');
+      expect(bad.reachable, isFalse);
+
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      final ok = await diag.probeSignalEndpoint('ws://127.0.0.1:${server.port}/ws');
+      expect(ok.reachable, isTrue);
+      expect(ok.latencyMs, isNotNull);
+    });
+
+    test('AppSettings persists onboardingCompleted flag', () {
+      final s = AppSettings(onboardingCompleted: true);
+      final restored = AppSettings.fromJson(s.toJson());
+      expect(restored.onboardingCompleted, isTrue);
+      expect(AppSettings.fromJson({}).onboardingCompleted, isFalse);
+    });
   });
 }

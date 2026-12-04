@@ -13,6 +13,7 @@ import 'diagnostics/diagnostics_view.dart';
 import 'logs/log_viewer_view.dart';
 import 'settings/settings_view.dart';
 import 'signal/signal_server_view.dart';
+import 'wizard/setup_wizard_dialog.dart';
 
 class MainWindow extends StatefulWidget {
   const MainWindow({super.key});
@@ -22,10 +23,25 @@ class MainWindow extends StatefulWidget {
 }
 
 class _MainWindowState extends State<MainWindow> {
+  bool _wizardScheduled = false;
+
   @override
   void initState() {
     super.initState();
     DesktopService.onRequestClosePrompt = _showCloseConfirmDialog;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _wizardScheduled) return;
+      _wizardScheduled = true;
+      final state = context.read<AppState>();
+      if (state.shouldShowFirstRunWizard) {
+        unawaited(SetupWizardDialog.show(context));
+      }
+    });
+  }
+
+  void _openSetupWizard() {
+    if (!mounted) return;
+    unawaited(SetupWizardDialog.show(context));
   }
 
   @override
@@ -190,6 +206,7 @@ class _MainWindowState extends State<MainWindow> {
                 compact: compact,
                 uiScale: uiScale,
                 onSelect: state.setTabIndex,
+                onOpenWizard: _openSetupWizard,
                 onToggleLocale: state.toggleLocale,
               ),
               Expanded(
@@ -235,6 +252,7 @@ class _DesktopSidebar extends StatelessWidget {
   final bool compact;
   final double uiScale;
   final ValueChanged<int> onSelect;
+  final VoidCallback onOpenWizard;
   final VoidCallback onToggleLocale;
 
   const _DesktopSidebar({
@@ -245,6 +263,7 @@ class _DesktopSidebar extends StatelessWidget {
     required this.compact,
     required this.uiScale,
     required this.onSelect,
+    required this.onOpenWizard,
     required this.onToggleLocale,
   });
 
@@ -395,47 +414,98 @@ class _DesktopSidebar extends StatelessWidget {
                   ? const EdgeInsets.fromLTRB(8, 8, 8, 16)
                   : const EdgeInsets.fromLTRB(14, 8, 14, 18),
               child: compact
-                  ? Tooltip(
-                      message: locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
-                      child: IconButton(
-                        onPressed: onToggleLocale,
-                        icon: Icon(
-                          Icons.translate_rounded,
-                          size: (18 * uiScale).clamp(16.0, 24.0),
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: i18n.pick('配置向导', 'Setup Wizard'),
+                          child: IconButton(
+                            onPressed: onOpenWizard,
+                            icon: Icon(
+                              Icons.auto_fix_high_rounded,
+                              size: (18 * uiScale).clamp(16.0, 24.0),
+                              color: colorScheme.primary,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Tooltip(
+                          message: locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
+                          child: IconButton(
+                            onPressed: onToggleLocale,
+                            icon: Icon(
+                              Icons.translate_rounded,
+                              size: (18 * uiScale).clamp(16.0, 24.0),
+                            ),
+                          ),
+                        ),
+                      ],
                     )
-                  : SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          side: BorderSide(
-                            color:
-                                colorScheme.outlineVariant.withValues(alpha: 0.7),
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: onOpenWizard,
+                            icon: Icon(
+                              Icons.auto_fix_high_rounded,
+                              size: (16 * uiScale).clamp(14.0, 22.0),
+                            ),
+                            label: Text(
+                              i18n.pick('配置向导', 'Setup Wizard'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ),
-                        onPressed: onToggleLocale,
-                        icon: Icon(
-                          Icons.translate_rounded,
-                          size: (16 * uiScale).clamp(14.0, 22.0),
-                        ),
-                        label: Text(
-                          locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              side: BorderSide(
+                                color: colorScheme.outlineVariant
+                                    .withValues(alpha: 0.7),
+                              ),
+                            ),
+                            onPressed: onToggleLocale,
+                            icon: Icon(
+                              Icons.translate_rounded,
+                              size: (16 * uiScale).clamp(14.0, 22.0),
+                            ),
+                            label: Text(
+                              locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
             ),
           ],

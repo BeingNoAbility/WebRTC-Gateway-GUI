@@ -48,6 +48,7 @@ class AppState extends ChangeNotifier {
   bool _isPollingMetrics = false;
   bool _isDisposed = false;
   final Set<String> _deletingProfiles = {};
+  final bool enableAutoWizard;
 
   StreamSubscription<String>? _stateSub;
   StreamSubscription<MapEntry<String, String>>? _logSub;
@@ -58,6 +59,7 @@ class AppState extends ChangeNotifier {
     required this.supervisor,
     required this.metricsService,
     required this.diagnosticService,
+    this.enableAutoWizard = true,
   }) {
     signalConfig = configRepo.signalConfig;
     appSettings = configRepo.settings;
@@ -167,6 +169,32 @@ class AppState extends ChangeNotifier {
   bool get autoDpi => appSettings.autoDpi;
   double get customDpiScale => appSettings.customDpiScale;
   String get githubMirror => appSettings.githubMirror;
+  bool get onboardingCompleted => appSettings.onboardingCompleted;
+
+  bool get shouldShowFirstRunWizard {
+    if (!enableAutoWizard || appSettings.onboardingCompleted) return false;
+    final hasConfiguredSignal =
+        signalConfig.signalSecret.trim().isNotEmpty || signalConfig.autoStart;
+    if (hasConfiguredSignal) return false;
+    final hasConfiguredAgent = profiles.any((p) {
+      final sig = p.signalUrl.trim().toLowerCase();
+      final isCustomSignal =
+          sig.isNotEmpty &&
+          !sig.startsWith('ws://127.0.0.1') &&
+          !sig.startsWith('ws://localhost');
+      return p.accessSecret.trim().isNotEmpty ||
+          p.allowPublic ||
+          isCustomSignal;
+    });
+    return !hasConfiguredAgent;
+  }
+
+  void setOnboardingCompleted(bool completed) {
+    if (appSettings.onboardingCompleted == completed) return;
+    appSettings.onboardingCompleted = completed;
+    configRepo.updateSettings(appSettings);
+    notifyListeners();
+  }
 
   void setFontScale(double scale) {
     appSettings.fontScale = scale.clamp(0.80, 1.40);
