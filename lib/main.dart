@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'core/ui_scale.dart';
 import 'models/app_settings.dart';
 import 'services/binary_manager.dart';
 import 'services/config_repository.dart';
@@ -74,39 +75,47 @@ class WebRTCGatewayApp extends StatelessWidget {
     }
   }
 
+  ThemeData _buildTheme(Brightness brightness, double uiScale) {
+    final isDark = brightness == Brightness.dark;
+    final base = ThemeData(
+      useMaterial3: true,
+      fontFamily: 'MiSans',
+      fontFamilyFallback: _fontFallbacks,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+        brightness: brightness,
+      ),
+      cardTheme: CardThemeData(
+        color: isDark ? null : Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
+    );
+    return applyAdaptiveUiScale(base, uiScale);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final themePref = context.select<AppState, AppThemePreference>(
-      (s) => s.themePreference,
+    final appearance = context.select<
+        AppState,
+        ({
+          AppThemePreference themePref,
+          bool autoDpi,
+          double customDpiScale,
+        })>(
+      (s) => (
+        themePref: s.themePreference,
+        autoDpi: s.autoDpi,
+        customDpiScale: s.customDpiScale,
+      ),
     );
+    final uiScale = appearance.autoDpi ? 1.0 : appearance.customDpiScale;
 
     return MaterialApp(
       title: 'WebRTC Gateway',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'MiSans',
-        fontFamilyFallback: _fontFallbacks,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0284C7),
-          brightness: Brightness.light,
-        ),
-        cardTheme: const CardThemeData(
-          color: Colors.white,
-          surfaceTintColor: Colors.transparent,
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        fontFamily: 'MiSans',
-        fontFamilyFallback: _fontFallbacks,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF38BDF8),
-          brightness: Brightness.dark,
-        ),
-        cardTheme: const CardThemeData(surfaceTintColor: Colors.transparent),
-      ),
-      themeMode: _resolveThemeMode(themePref),
+      theme: _buildTheme(Brightness.light, uiScale),
+      darkTheme: _buildTheme(Brightness.dark, uiScale),
+      themeMode: _resolveThemeMode(appearance.themePref),
       builder: (context, child) {
         final display = context
             .select<
@@ -120,35 +129,21 @@ class WebRTCGatewayApp extends StatelessWidget {
               ),
             );
         final mediaQuery = MediaQuery.of(context);
-        final uiScale = display.autoDpi ? 1.0 : display.customDpiScale;
+        final effectiveTextScale = computeEffectiveTextScale(
+          fontScale: display.fontScale,
+          autoDpi: display.autoDpi,
+          customDpiScale: display.customDpiScale,
+        );
 
-        if (uiScale == 1.0) {
-          return MediaQuery(
-            data: mediaQuery.copyWith(
-              textScaler: TextScaler.linear(display.fontScale),
-            ),
-            child: child ?? const SizedBox(),
-          );
-        }
-
-        final scaledWidth = mediaQuery.size.width / uiScale;
-        final scaledHeight = mediaQuery.size.height / uiScale;
-        final scaledSize = Size(scaledWidth, scaledHeight);
-
+        // Preserve native viewport size & devicePixelRatio so Flutter renders
+        // crisply at 100% window bounds with accurate hit-testing and overlays,
+        // while typography, control density, icons, and responsive layouts
+        // adapt via ThemeData + UiScaleTheme + TextScaler.
         return MediaQuery(
           data: mediaQuery.copyWith(
-            size: scaledSize,
-            textScaler: TextScaler.linear(display.fontScale),
+            textScaler: TextScaler.linear(effectiveTextScale),
           ),
-          child: Transform.scale(
-            scale: uiScale,
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: scaledWidth,
-              height: scaledHeight,
-              child: child ?? const SizedBox(),
-            ),
-          ),
+          child: child ?? const SizedBox(),
         );
       },
       home: const MainWindow(),

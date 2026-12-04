@@ -277,6 +277,13 @@ class ConfigRepository {
     'portal_url',
     'identity_key',
     'state_file',
+    'ephemeral_identity',
+    'force_rekey',
+    'hide_dotfiles',
+    'file_inline_active',
+    'follow_symlinks',
+    'ice_mdns',
+    'cross_origin_isolated',
     'max_streams',
     'stun_servers',
     'turn_url',
@@ -300,12 +307,17 @@ class ConfigRepository {
     'dev',
     'portal_origin',
     'sandbox_origin',
+    'allow_same_site_sandbox',
+    'allow_all_origins',
     'allow_anonymous_agents',
+    'allow_force_rekey',
     'node_secrets_file',
     'bound_keys_file',
     'signal_secret',
     'trusted_proxies',
+    'client_ip_header',
     'max_ip_conns',
+    'max_ip_msgs',
     'metrics_addr',
   };
 
@@ -374,7 +386,7 @@ class ConfigRepository {
         proxy: map.containsKey('proxy') || map.containsKey('proxy_url')
             ? null
             : existing?.proxy,
-        identityKey: map.containsKey('identity_key')
+        identityKey: incoming.ephemeralIdentity || map.containsKey('identity_key')
             ? null
             : existing?.identityKey,
         stateFile: map.containsKey('state_file') ? null : existing?.stateFile,

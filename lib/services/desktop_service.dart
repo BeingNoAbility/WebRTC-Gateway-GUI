@@ -40,8 +40,8 @@ class DesktopService with TrayListener, WindowListener {
     try {
       await windowManager.ensureInitialized();
       const windowOptions = WindowOptions(
-        size: Size(1220, 780),
-        minimumSize: Size(1024, 640),
+        size: Size(1160, 720),
+        minimumSize: Size(840, 560),
         center: true,
         backgroundColor: Colors.transparent,
         skipTaskbar: false,

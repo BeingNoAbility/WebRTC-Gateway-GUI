@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/ui_scale.dart';
 import '../../models/runtime_state.dart';
 import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
@@ -33,11 +34,17 @@ class _SignalServerViewState extends State<SignalServerView> {
   late TextEditingController _sandboxOriginCtrl;
   late TextEditingController _portalOriginCtrl;
   late TextEditingController _nodeSecretsFileCtrl;
+  late TextEditingController _boundKeysFileCtrl;
   late bool _dev;
+  late bool _allowSameSiteSandbox;
+  late bool _allowAllOrigins;
   late bool _allowAnonymousAgents;
+  bool? _allowForceRekey;
   late TextEditingController _signalSecretCtrl;
   late TextEditingController _trustedProxiesCtrl;
+  late TextEditingController _clientIpHeaderCtrl;
   late TextEditingController _maxIpConnsCtrl;
+  late TextEditingController _maxIpMsgsCtrl;
 
   bool _showSignalSecret = false;
   bool _isProbingHealth = false;
@@ -61,11 +68,17 @@ class _SignalServerViewState extends State<SignalServerView> {
     _sandboxOriginCtrl = TextEditingController(text: cfg.sandboxOrigin);
     _portalOriginCtrl = TextEditingController(text: cfg.portalOrigin);
     _nodeSecretsFileCtrl = TextEditingController(text: cfg.nodeSecretsFile);
+    _boundKeysFileCtrl = TextEditingController(text: cfg.boundKeysFile);
     _dev = cfg.dev;
+    _allowSameSiteSandbox = cfg.allowSameSiteSandbox;
+    _allowAllOrigins = cfg.allowAllOrigins;
     _allowAnonymousAgents = cfg.allowAnonymousAgents;
+    _allowForceRekey = cfg.allowForceRekey;
     _signalSecretCtrl = TextEditingController(text: cfg.signalSecret);
     _trustedProxiesCtrl = TextEditingController(text: cfg.trustedProxies);
+    _clientIpHeaderCtrl = TextEditingController(text: cfg.clientIpHeader);
     _maxIpConnsCtrl = TextEditingController(text: cfg.maxIpConns.toString());
+    _maxIpMsgsCtrl = TextEditingController(text: cfg.maxIpMsgs.toString());
   }
 
   @override
@@ -78,9 +91,12 @@ class _SignalServerViewState extends State<SignalServerView> {
     _sandboxOriginCtrl.dispose();
     _portalOriginCtrl.dispose();
     _nodeSecretsFileCtrl.dispose();
+    _boundKeysFileCtrl.dispose();
     _signalSecretCtrl.dispose();
     _trustedProxiesCtrl.dispose();
+    _clientIpHeaderCtrl.dispose();
     _maxIpConnsCtrl.dispose();
+    _maxIpMsgsCtrl.dispose();
     _signalLogScrollCtrl.dispose();
     super.dispose();
   }
@@ -105,12 +121,19 @@ class _SignalServerViewState extends State<SignalServerView> {
     state.signalConfig.sandboxOrigin = _sandboxOriginCtrl.text.trim();
     state.signalConfig.portalOrigin = _portalOriginCtrl.text.trim();
     state.signalConfig.nodeSecretsFile = _nodeSecretsFileCtrl.text.trim();
+    state.signalConfig.boundKeysFile = _boundKeysFileCtrl.text.trim();
     state.signalConfig.dev = _dev;
+    state.signalConfig.allowSameSiteSandbox = _allowSameSiteSandbox;
+    state.signalConfig.allowAllOrigins = _allowAllOrigins;
     state.signalConfig.allowAnonymousAgents = _allowAnonymousAgents;
+    state.signalConfig.allowForceRekey = _allowForceRekey;
     state.signalConfig.signalSecret = _signalSecretCtrl.text.trim();
     state.signalConfig.trustedProxies = _trustedProxiesCtrl.text.trim();
+    state.signalConfig.clientIpHeader = _clientIpHeaderCtrl.text.trim();
     state.signalConfig.maxIpConns =
         (int.tryParse(_maxIpConnsCtrl.text.trim()) ?? 64).clamp(1, 10000);
+    state.signalConfig.maxIpMsgs =
+        (int.tryParse(_maxIpMsgsCtrl.text.trim()) ?? 120).clamp(1, 100000);
     state.syncSignalConfig();
   }
 
@@ -132,6 +155,22 @@ class _SignalServerViewState extends State<SignalServerView> {
     final res = await FilePicker.pickFiles();
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsKeyCtrl.text = res.first.path!);
+    }
+  }
+
+  Future<void> _pickNodeSecretsFile(AppState state) async {
+    final res = await FilePicker.pickFiles();
+    if (res.isNotEmpty && res.first.path != null && mounted) {
+      setState(() => _nodeSecretsFileCtrl.text = res.first.path!);
+      _syncConfig(state);
+    }
+  }
+
+  Future<void> _pickBoundKeysFile(AppState state) async {
+    final res = await FilePicker.pickFiles();
+    if (res.isNotEmpty && res.first.path != null && mounted) {
+      setState(() => _boundKeysFileCtrl.text = res.first.path!);
+      _syncConfig(state);
     }
   }
 
@@ -214,11 +253,17 @@ class _SignalServerViewState extends State<SignalServerView> {
         _sandboxOriginCtrl.text = cfg.sandboxOrigin;
         _portalOriginCtrl.text = cfg.portalOrigin;
         _nodeSecretsFileCtrl.text = cfg.nodeSecretsFile;
+        _boundKeysFileCtrl.text = cfg.boundKeysFile;
         _dev = cfg.dev;
+        _allowSameSiteSandbox = cfg.allowSameSiteSandbox;
+        _allowAllOrigins = cfg.allowAllOrigins;
         _allowAnonymousAgents = cfg.allowAnonymousAgents;
+        _allowForceRekey = cfg.allowForceRekey;
         _signalSecretCtrl.text = cfg.signalSecret;
         _trustedProxiesCtrl.text = cfg.trustedProxies;
+        _clientIpHeaderCtrl.text = cfg.clientIpHeader;
         _maxIpConnsCtrl.text = cfg.maxIpConns.toString();
+        _maxIpMsgsCtrl.text = cfg.maxIpMsgs.toString();
       });
       if (mounted) {
         final signalUpdated = summary['signal'] as bool? ?? false;
@@ -569,45 +614,40 @@ class _SignalServerViewState extends State<SignalServerView> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
+                    AdaptiveFieldRow(
                       children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _addrCtrl,
-                            enabled: !busy,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                'HTTP/WS 监听地址 (-addr)',
-                                'Listen Address (-addr)',
-                              ),
-                              hintText: ':8888 或 0.0.0.0:8888',
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(
-                                Icons.settings_input_component_rounded,
-                              ),
+                        TextFormField(
+                          controller: _addrCtrl,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              'HTTP/WS 监听地址 (-addr)',
+                              'Listen Address (-addr)',
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? i18n.pick('监听地址不能为空', 'Required')
-                                : null,
-                            onChanged: (_) => _syncConfig(state),
+                            hintText: ':8888 或 0.0.0.0:8888',
+                            border: const OutlineInputBorder(),
+                            prefixIcon: const Icon(
+                              Icons.settings_input_component_rounded,
+                            ),
                           ),
+                          validator: (v) => (v == null || v.trim().isEmpty)
+                              ? i18n.pick('监听地址不能为空', 'Required')
+                              : null,
+                          onChanged: (_) => _syncConfig(state),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _metricsCtrl,
-                            enabled: !busy,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                'Prometheus 指标地址 (-metrics-addr)',
-                                'Metrics Addr (-metrics-addr)',
-                              ),
-                              hintText: ':9090',
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(Icons.analytics_outlined),
+                        TextFormField(
+                          controller: _metricsCtrl,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              'Prometheus 指标地址 (-metrics-addr)',
+                              'Metrics Addr (-metrics-addr)',
                             ),
-                            onChanged: (_) => _syncConfig(state),
+                            hintText: '127.0.0.1:9090',
+                            border: const OutlineInputBorder(),
+                            prefixIcon: const Icon(Icons.analytics_outlined),
                           ),
+                          onChanged: (_) => _syncConfig(state),
                         ),
                       ],
                     ),
@@ -818,24 +858,114 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
 
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _nodeSecretsFileCtrl,
-                      enabled: !busy,
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '节点密钥文件 (-node-secrets-file)',
-                          'Node secrets file (-node-secrets-file)',
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _nodeSecretsFileCtrl,
+                            enabled: !busy,
+                            decoration: InputDecoration(
+                              labelText: i18n.pick(
+                                '节点独立密钥文件 (-node-secrets-file)',
+                                'Node secrets file (-node-secrets-file)',
+                              ),
+                              hintText: i18n.pick(
+                                'YAML/JSON 格式的 node_id -> secret 映射文件',
+                                'YAML/JSON map of node_id -> per-node secret',
+                              ),
+                              border: const OutlineInputBorder(),
+                            ),
+                            onChanged: (_) {
+                              setState(() {});
+                              _syncConfig(state);
+                            },
+                          ),
                         ),
-                        border: const OutlineInputBorder(),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_pickNodeSecretsFile(state)),
+                          child: Text(i18n.t('common_browse')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _boundKeysFileCtrl,
+                            enabled: !busy,
+                            decoration: InputDecoration(
+                              labelText: i18n.pick(
+                                '节点公钥绑定持久化文件 (-bound-keys-file)',
+                                'Bound Ed25519 keys file (-bound-keys-file)',
+                              ),
+                              hintText: i18n.pick(
+                                '留空默认保存在 GUI 数据目录 bound-keys.json',
+                                'Empty defaults to bound-keys.json in GUI data dir',
+                              ),
+                              border: const OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => _syncConfig(state),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(_pickBoundKeysFile(state)),
+                          child: Text(i18n.t('common_browse')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        i18n.pick(
+                          '允许节点强制轮换公钥策略 (-allow-force-rekey)',
+                          'Node Key Rotation Policy (-allow-force-rekey)',
+                        ),
                       ),
-                      onChanged: (_) => _syncConfig(state),
+                      subtitle: Text(
+                        i18n.pick(
+                          '自动模式下仅在启用 -node-secrets-file 且未设共享密钥时允许轮换',
+                          'Auto enables rotation only with node_secrets_file and no shared secret',
+                        ),
+                      ),
+                      trailing: DropdownButton<bool?>(
+                        value: _allowForceRekey,
+                        underline: const SizedBox(),
+                        items: [
+                          DropdownMenuItem<bool?>(
+                            value: null,
+                            child: Text(i18n.pick('自动 (Auto)', 'Auto')),
+                          ),
+                          DropdownMenuItem<bool?>(
+                            value: true,
+                            child: Text(i18n.pick('允许 (true)', 'Allow (true)')),
+                          ),
+                          DropdownMenuItem<bool?>(
+                            value: false,
+                            child: Text(i18n.pick('禁止 (false)', 'Deny (false)')),
+                          ),
+                        ],
+                        onChanged: busy
+                            ? null
+                            : (value) {
+                                setState(() => _allowForceRekey = value);
+                                _syncConfig(state);
+                              },
+                      ),
                     ),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text(
                         i18n.pick(
-                          '允许匿名节点注册',
-                          'Allow anonymous agent registration',
+                          '允许匿名节点注册 (-allow-anonymous-agents)',
+                          'Allow anonymous agent registration (-allow-anonymous-agents)',
                         ),
                       ),
                       value: _allowAnonymousAgents,
@@ -873,70 +1003,172 @@ class _SignalServerViewState extends State<SignalServerView> {
                               _syncConfig(state);
                             },
                     ),
-                    TextFormField(
-                      controller: _portalOriginCtrl,
-                      enabled: !busy && !_dev,
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '访客门户来源 (-portal-origin)',
-                          'Portal origin (-portal-origin)',
+                    AdaptiveFieldRow(
+                      children: [
+                        TextFormField(
+                          controller: _portalOriginCtrl,
+                          enabled: !busy && !_dev,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '访客门户来源 (-portal-origin)',
+                              'Portal origin (-portal-origin)',
+                            ),
+                            hintText: 'https://portal.example.com',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) {
+                            setState(() {});
+                            _syncConfig(state);
+                          },
                         ),
-                        hintText: 'https://portal.example.com',
-                        border: const OutlineInputBorder(),
+                        TextFormField(
+                          controller: _sandboxOriginCtrl,
+                          enabled: !busy && !_dev,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '隔离页面来源 (-sandbox-origin)',
+                              'Sandbox origin (-sandbox-origin)',
+                            ),
+                            hintText: 'https://*.sandbox.example.net',
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) {
+                            setState(() {});
+                            _syncConfig(state);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        i18n.pick(
+                          '允许同站通配符沙箱 (-allow-same-site-sandbox)',
+                          'Allow same-site wildcard sandbox (-allow-same-site-sandbox)',
+                        ),
                       ),
-                      onChanged: (_) => _syncConfig(state),
+                      subtitle: Text(
+                        i18n.pick(
+                          '单域名 Tier 2 模式（如 portal.example.com + *.sbx.example.com），启用 Origin-Agent-Cluster 隔离',
+                          'Single-domain Tier 2 mode with Origin-Agent-Cluster isolation',
+                        ),
+                      ),
+                      value: _allowSameSiteSandbox,
+                      onChanged: busy || _dev
+                          ? null
+                          : (value) {
+                              setState(
+                                () => _allowSameSiteSandbox = value ?? false,
+                              );
+                              _syncConfig(state);
+                            },
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        i18n.pick(
+                          '允许所有 WebSocket Origin (-allow-all-origins)',
+                          'Allow all WebSocket Origins (-allow-all-origins)',
+                        ),
+                      ),
+                      subtitle: Text(
+                        i18n.pick(
+                          '仅限开发/测试环境使用，生产环境切勿开启',
+                          'Dev/testing only; do not enable in production',
+                        ),
+                      ),
+                      value: _allowAllOrigins,
+                      onChanged: busy
+                          ? null
+                          : (value) {
+                              setState(
+                                () => _allowAllOrigins = value ?? false,
+                              );
+                              _syncConfig(state);
+                            },
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _sandboxOriginCtrl,
-                      enabled: !busy && !_dev,
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '隔离页面来源 (-sandbox-origin)',
-                          'Sandbox origin (-sandbox-origin)',
+                    AdaptiveFieldRow(
+                      children: [
+                        TextFormField(
+                          controller: _maxIpConnsCtrl,
+                          enabled: !busy,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '单 IP 最大并发连接 (-max-ip-conns)',
+                              'Max connections per IP (-max-ip-conns)',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            final count = int.tryParse(value?.trim() ?? '');
+                            return count == null || count < 1 || count > 10000
+                                ? i18n.pick('请输入 1～10000', 'Enter 1–10000')
+                                : null;
+                          },
+                          onChanged: (_) => _syncConfig(state),
                         ),
-                        hintText: 'https://*.sandbox.example.net',
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => _syncConfig(state),
+                        TextFormField(
+                          controller: _maxIpMsgsCtrl,
+                          enabled: !busy,
+                          keyboardType: TextInputType.number,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '单 IP 每 10 秒最大信令消息 (-max-ip-msgs)',
+                              'Max msgs / 10s per IP (-max-ip-msgs)',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                          validator: (value) {
+                            final count = int.tryParse(value?.trim() ?? '');
+                            return count == null || count < 1 || count > 100000
+                                ? i18n.pick('请输入 1～100000', 'Enter 1–100000')
+                                : null;
+                          },
+                          onChanged: (_) => _syncConfig(state),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _maxIpConnsCtrl,
-                      enabled: !busy,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '单 IP 最大并发 (-max-ip-conns)',
-                          'Max connections per IP',
+                    AdaptiveFieldRow(
+                      children: [
+                        TextFormField(
+                          controller: _trustedProxiesCtrl,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '受信任的反代 CIDR 网段 (-trusted-proxies)',
+                              'Trusted Proxies (-trusted-proxies)',
+                            ),
+                            hintText: '127.0.0.0/8,::1/128',
+                            helperText: i18n.pick(
+                              '用于提取真实客户端 IP，直接暴露公网时填 none',
+                              'CIDRs trusted for forwarded IPs, or "none"',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => _syncConfig(state),
                         ),
-                        border: const OutlineInputBorder(),
-                      ),
-                      validator: (value) {
-                        final count = int.tryParse(value?.trim() ?? '');
-                        return count == null || count < 1 || count > 10000
-                            ? i18n.pick('请输入 1～10000', 'Enter 1–10000')
-                            : null;
-                      },
-                      onChanged: (_) => _syncConfig(state),
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _trustedProxiesCtrl,
-                      enabled: !busy,
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '受信任的反代 CIDR 网段 (-trusted-proxies)',
-                          'Trusted Proxies (-trusted-proxies)',
+                        TextFormField(
+                          controller: _clientIpHeaderCtrl,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '客户端真实 IP 请求头 (-client-ip-header)',
+                              'Client IP Header (-client-ip-header)',
+                            ),
+                            hintText: 'CF-Connecting-IP / X-Real-IP',
+                            helperText: i18n.pick(
+                              '反代/CDN 透传的单值 IP 请求头，留空默认使用 X-Forwarded-For',
+                              'Single-value proxy/CDN header (e.g. CF-Connecting-IP, Fastly-Client-IP)',
+                            ),
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => _syncConfig(state),
                         ),
-                        hintText: '127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128',
-                        helperText: i18n.pick(
-                          '用于提取真实客户端 IP，直接暴露公网时填 none',
-                          'CIDRs trusted for X-Forwarded-For, or "none"',
-                        ),
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => _syncConfig(state),
+                      ],
                     ),
                   ],
                 ),

@@ -301,4 +301,38 @@ void main() {
     await tester.tap(find.text(AppI18n().t('common_cancel')));
     await tester.pump(const Duration(milliseconds: 200));
   });
+
+  testWidgets('Adaptive UI scaling avoids Transform.scale and renders cleanly across scales', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 680);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final appState = await createTestAppState(themeMode: AppThemePreference.light);
+    addTearDown(appState.dispose);
+
+    appState.setAutoDpi(false);
+    appState.setCustomDpiScale(1.5);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const WebRTCGatewayApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Adaptive scaling must not wrap the root widget tree in Transform.scale.
+    final scaledTransforms = find.byWidgetPredicate(
+      (w) => w is Transform && w.transform.getMaxScaleOnAxis() != 1.0,
+    );
+    expect(scaledTransforms, findsNothing);
+
+    appState.setCustomDpiScale(0.75);
+    await tester.pumpAndSettle();
+    expect(scaledTransforms, findsNothing);
+  });
 }

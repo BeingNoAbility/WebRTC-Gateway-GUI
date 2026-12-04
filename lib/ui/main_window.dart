@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 import '../core/i18n.dart';
+import '../core/ui_scale.dart';
 import '../models/app_settings.dart';
 import '../services/desktop_service.dart';
 import '../state/app_state.dart';
@@ -53,7 +54,11 @@ class _MainWindowState extends State<MainWindow> {
               children: [
                 const Icon(Icons.help_outline_rounded, color: Colors.blueAccent),
                 const SizedBox(width: 10),
-                Text(i18n.pick('关闭 WebRTC Gateway', 'Close WebRTC Gateway')),
+                Flexible(
+                  child: Text(
+                    i18n.pick('关闭 WebRTC Gateway', 'Close WebRTC Gateway'),
+                  ),
+                ),
               ],
             ),
             content: ConstrainedBox(
@@ -168,24 +173,33 @@ class _MainWindowState extends State<MainWindow> {
       ),
     );
     final state = context.read<AppState>();
+    final uiScale = UiScaleTheme.of(context);
 
     return Scaffold(
-      body: Row(
-        children: [
-          _DesktopSidebar(
-            selectedIndex: nav.tabIndex,
-            runningCount: nav.runningCount,
-            signalRunning: nav.signalRunning,
-            locale: nav.locale,
-            onSelect: state.setTabIndex,
-            onToggleLocale: state.toggleLocale,
-          ),
-          Expanded(
-            child: _SmoothTabStack(
-              selectedIndex: nav.tabIndex,
-            ),
-          ),
-        ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact =
+              constraints.maxWidth < (760 * uiScale.clamp(1.0, 1.35));
+          return Row(
+            children: [
+              _DesktopSidebar(
+                selectedIndex: nav.tabIndex,
+                runningCount: nav.runningCount,
+                signalRunning: nav.signalRunning,
+                locale: nav.locale,
+                compact: compact,
+                uiScale: uiScale,
+                onSelect: state.setTabIndex,
+                onToggleLocale: state.toggleLocale,
+              ),
+              Expanded(
+                child: _SmoothTabStack(
+                  selectedIndex: nav.tabIndex,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -218,6 +232,8 @@ class _DesktopSidebar extends StatelessWidget {
   final int runningCount;
   final bool signalRunning;
   final String locale;
+  final bool compact;
+  final double uiScale;
   final ValueChanged<int> onSelect;
   final VoidCallback onToggleLocale;
 
@@ -226,6 +242,8 @@ class _DesktopSidebar extends StatelessWidget {
     required this.runningCount,
     required this.signalRunning,
     required this.locale,
+    required this.compact,
+    required this.uiScale,
     required this.onSelect,
     required this.onToggleLocale,
   });
@@ -235,6 +253,10 @@ class _DesktopSidebar extends StatelessWidget {
     final i18n = AppI18n();
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sidebarWidth = compact
+        ? (72.0 * uiScale).clamp(64.0, 96.0)
+        : (212.0 * uiScale).clamp(184.0, 280.0);
+    final logoSize = (36.0 * uiScale).clamp(28.0, 48.0);
 
     final entries = [
       _SidebarEntry(
@@ -286,8 +308,10 @@ class _DesktopSidebar extends StatelessWidget {
     ];
 
     return RepaintBoundary(
-      child: Container(
-        width: 212,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        width: sidebarWidth,
         decoration: BoxDecoration(
           color: isDark
               ? colorScheme.surfaceContainerLow
@@ -301,81 +325,118 @@ class _DesktopSidebar extends StatelessWidget {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 22, 16, 20),
-              child: Row(
-                children: [
-                  Image.asset(
-                    'assets/icons/logo.png',
-                    width: 36,
-                    height: 36,
-                  ),
-                  const SizedBox(width: 12),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'WebRTC',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                          height: 1.1,
-                        ),
+              padding: compact
+                  ? const EdgeInsets.symmetric(vertical: 18)
+                  : const EdgeInsets.fromLTRB(18, 22, 16, 20),
+              child: compact
+                  ? Center(
+                      child: Image.asset(
+                        'assets/icons/logo.png',
+                        width: logoSize,
+                        height: logoSize,
                       ),
-                      Text(
-                        'Gateway',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12.5,
-                          color: Colors.blueAccent,
+                    )
+                  : Row(
+                      children: [
+                        Image.asset(
+                          'assets/icons/logo.png',
+                          width: logoSize,
+                          height: logoSize,
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                        const SizedBox(width: 12),
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'WebRTC',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                  height: 1.1,
+                                ),
+                              ),
+                              Text(
+                                'Gateway',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12.5,
+                                  color: Colors.blueAccent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
             ),
             Expanded(
               child: ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
                 itemCount: entries.length,
                 itemBuilder: (context, idx) {
                   final item = entries[idx];
                   return _SidebarNavItem(
                     entry: item,
                     selected: selectedIndex == item.index,
+                    compact: compact,
+                    uiScale: uiScale,
                     onTap: () => onSelect(item.index),
                   );
                 },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 18),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
+              padding: compact
+                  ? const EdgeInsets.fromLTRB(8, 8, 8, 16)
+                  : const EdgeInsets.fromLTRB(14, 8, 14, 18),
+              child: compact
+                  ? Tooltip(
+                      message: locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
+                      child: IconButton(
+                        onPressed: onToggleLocale,
+                        icon: Icon(
+                          Icons.translate_rounded,
+                          size: (18 * uiScale).clamp(16.0, 24.0),
+                        ),
+                      ),
+                    )
+                  : SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          side: BorderSide(
+                            color:
+                                colorScheme.outlineVariant.withValues(alpha: 0.7),
+                          ),
+                        ),
+                        onPressed: onToggleLocale,
+                        icon: Icon(
+                          Icons.translate_rounded,
+                          size: (16 * uiScale).clamp(14.0, 22.0),
+                        ),
+                        label: Text(
+                          locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    side: BorderSide(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  onPressed: onToggleLocale,
-                  icon: const Icon(Icons.translate_rounded, size: 16),
-                  label: Text(
-                    locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
             ),
           ],
         ),
@@ -387,11 +448,15 @@ class _DesktopSidebar extends StatelessWidget {
 class _SidebarNavItem extends StatelessWidget {
   final _SidebarEntry entry;
   final bool selected;
+  final bool compact;
+  final double uiScale;
   final VoidCallback onTap;
 
   const _SidebarNavItem({
     required this.entry,
     required this.selected,
+    required this.compact,
+    required this.uiScale,
     required this.onTap,
   });
 
@@ -403,7 +468,7 @@ class _SidebarNavItem extends StatelessWidget {
 
     Widget iconWidget = Icon(
       selected ? entry.selectedIcon : entry.icon,
-      size: 20,
+      size: (20.0 * uiScale).clamp(16.0, 28.0),
       color: selected ? entry.activeColor : unselectedColor,
     );
 
@@ -422,7 +487,7 @@ class _SidebarNavItem extends StatelessWidget {
       );
     }
 
-    return Padding(
+    final itemWidget = Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Material(
         color: Colors.transparent,
@@ -436,45 +501,55 @@ class _SidebarNavItem extends StatelessWidget {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            padding: compact
+                ? const EdgeInsets.symmetric(horizontal: 8, vertical: 11)
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
               color: selected ? activeBg : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Row(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  width: 3,
-                  height: selected ? 18 : 0,
-                  margin: const EdgeInsets.only(right: 10),
-                  decoration: BoxDecoration(
-                    color: selected ? entry.activeColor : Colors.transparent,
-                    borderRadius: BorderRadius.circular(2),
+            child: compact
+                ? Center(child: iconWidget)
+                : Row(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        width: 3,
+                        height: selected ? 18 : 0,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? entry.activeColor
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      iconWidget,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          entry.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w500,
+                            color: selected
+                                ? colorScheme.onSurface
+                                : unselectedColor,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                iconWidget,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color:
-                          selected ? colorScheme.onSurface : unselectedColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
     );
+
+    return compact ? Tooltip(message: entry.label, child: itemWidget) : itemWidget;
   }
 }
 

@@ -206,12 +206,24 @@ class ProcessSupervisor {
     },
     if (profile.allowPublic && profile.accessSecret.isEmpty) '-allow-public',
     if (profile.allowInsecureSignal) '-allow-insecure-signal',
-    if (profile.insecureTarget) '-insecure-target',
-    ..._option('-identity-key', profile.identityKey),
+    if (profile.forceRekey) '-force-rekey',
+    if (profile.ephemeralIdentity)
+      '-ephemeral-identity'
+    else
+      ..._option('-identity-key', profile.identityKey),
     ..._option('-state-file', profile.stateFile),
     ..._option('-portal-url', profile.resolvedPortalBaseUrl),
-    ..._option('-sni', profile.sni),
-    ..._option('-upstream-host', profile.upstreamHost),
+    if (profile.mode == TunnelMode.target) ...[
+      if (profile.insecureTarget) '-insecure-target',
+      ..._option('-sni', profile.sni),
+      ..._option('-upstream-host', profile.upstreamHost),
+    ] else ...[
+      if (!profile.hideDotfiles) '-hide-dotfiles=false',
+      if (profile.fileInlineActive) '-file-inline-active',
+      if (profile.followSymlinks) '-follow-symlinks',
+    ],
+    if (!profile.iceMdns) '-ice-mdns=false',
+    if (profile.crossOriginIsolated) '-cross-origin-isolated',
     ..._option('-stun-servers', profile.stunServers.join(',')),
     ..._option('-turn-url', profile.turnUrl),
     if (profile.turnUrl.isNotEmpty) ..._option('-turn-user', profile.turnUser),
@@ -222,6 +234,8 @@ class ProcessSupervisor {
     config.addr,
     '-max-ip-conns',
     config.maxIpConns.toString(),
+    '-max-ip-msgs',
+    config.maxIpMsgs.toString(),
     ..._option('-static', config.staticDir),
     ..._option('-metrics-addr', _loopbackMetricsAddr(config.metricsAddr)),
     if (config.tlsAuto)
@@ -235,8 +249,13 @@ class ProcessSupervisor {
     ..._option('-portal-origin', config.portalOrigin),
     ..._option('-sandbox-origin', config.sandboxOrigin),
     ..._option('-trusted-proxies', config.trustedProxies),
+    ..._option('-client-ip-header', config.clientIpHeader),
     if (config.dev) '-dev',
+    if (config.allowSameSiteSandbox) '-allow-same-site-sandbox',
+    if (config.allowAllOrigins) '-allow-all-origins',
     if (config.allowAnonymousAgents) '-allow-anonymous-agents',
+    if (config.allowForceRekey != null)
+      '-allow-force-rekey=${config.allowForceRekey}',
   ];
 
   static List<String> _option(String name, String value) =>
@@ -256,6 +275,13 @@ class ProcessSupervisor {
   }
 
   AgentProfile _agentSnapshot(AgentProfile profile) {
+    final state = profile.stateFile.trim();
+    if (profile.ephemeralIdentity) {
+      return profile.copyWith(
+        identityKey: '',
+        stateFile: state.isNotEmpty ? p.normalize(p.absolute(state)) : '',
+      );
+    }
     final directory = dataDirectory;
     final profileDir = directory == null
         ? null
@@ -265,7 +291,6 @@ class ProcessSupervisor {
             sha256.convert(utf8.encode(profile.id)).toString(),
           );
     final identity = profile.identityKey.trim();
-    final state = profile.stateFile.trim();
     final identityPath = identity.isNotEmpty
         ? p.normalize(p.absolute(identity))
         : profileDir == null
@@ -567,7 +592,8 @@ class ProcessSupervisor {
     if (agent != null) ...{
       if (agent.signalSecret.isNotEmpty) 'SIGNAL_SECRET': agent.signalSecret,
       if (agent.accessSecret.isNotEmpty) 'ACCESS_SECRET': agent.accessSecret,
-      if (agent.proxy.isNotEmpty) 'PROXY_URL': agent.proxy,
+      if (agent.mode == TunnelMode.target && agent.proxy.isNotEmpty)
+        'PROXY_URL': agent.proxy,
       if (agent.turnUrl.isNotEmpty && agent.turnPass.isNotEmpty)
         'TURN_PASS': agent.turnPass,
     },
@@ -731,6 +757,9 @@ class ProcessSupervisor {
     }
 
     final snapshot = live?.agent ?? _agentSnapshot(profile);
+    if (snapshot.ephemeralIdentity) {
+      throw StateError('临时身份模式 (-ephemeral-identity) 不支持签发或撤销持久化能力链接');
+    }
     if (snapshot.nodeId != profile.nodeId ||
         snapshot.resolvedPortalBaseUrl != profile.resolvedPortalBaseUrl) {
       throw StateError('节点配置已变更，请重新打开分享窗口');

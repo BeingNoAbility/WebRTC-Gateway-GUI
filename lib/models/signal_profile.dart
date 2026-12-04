@@ -9,12 +9,17 @@ class SignalServerConfig {
   bool dev;
   String portalOrigin;
   String sandboxOrigin;
+  bool allowSameSiteSandbox;
+  bool allowAllOrigins;
   bool allowAnonymousAgents;
+  bool? allowForceRekey;
   String nodeSecretsFile;
   String boundKeysFile;
   String signalSecret;
   String trustedProxies;
+  String clientIpHeader;
   int maxIpConns;
+  int maxIpMsgs;
   String metricsAddr;
   bool autoStart;
 
@@ -27,12 +32,17 @@ class SignalServerConfig {
     this.dev = true,
     this.portalOrigin = '',
     this.sandboxOrigin = '',
+    this.allowSameSiteSandbox = false,
+    this.allowAllOrigins = false,
     this.allowAnonymousAgents = false,
+    this.allowForceRekey,
     this.nodeSecretsFile = '',
     this.boundKeysFile = '',
     this.signalSecret = '',
     this.trustedProxies = '',
+    this.clientIpHeader = '',
     this.maxIpConns = 64,
+    this.maxIpMsgs = 120,
     this.metricsAddr = '127.0.0.1:9090',
     this.autoStart = false,
   });
@@ -46,12 +56,17 @@ class SignalServerConfig {
     'dev': dev,
     'portal_origin': portalOrigin,
     'sandbox_origin': sandboxOrigin,
+    'allow_same_site_sandbox': allowSameSiteSandbox,
+    'allow_all_origins': allowAllOrigins,
     'allow_anonymous_agents': allowAnonymousAgents,
+    'allow_force_rekey': ?allowForceRekey,
     'node_secrets_file': nodeSecretsFile,
     'bound_keys_file': boundKeysFile,
     if (includeSecrets) 'signal_secret': signalSecret,
     'trusted_proxies': trustedProxies,
+    'client_ip_header': clientIpHeader,
     'max_ip_conns': maxIpConns,
+    'max_ip_msgs': maxIpMsgs,
     'metrics_addr': metricsAddr,
     'auto_start': autoStart,
   };
@@ -74,12 +89,17 @@ class SignalServerConfig {
         dev: json['dev'] as bool? ?? false,
         portalOrigin: json['portal_origin'] as String? ?? '',
         sandboxOrigin: json['sandbox_origin'] as String? ?? '',
+        allowSameSiteSandbox: json['allow_same_site_sandbox'] as bool? ?? false,
+        allowAllOrigins: json['allow_all_origins'] as bool? ?? false,
         allowAnonymousAgents: json['allow_anonymous_agents'] as bool? ?? false,
+        allowForceRekey: json['allow_force_rekey'] as bool?,
         nodeSecretsFile: json['node_secrets_file'] as String? ?? '',
         boundKeysFile: json['bound_keys_file'] as String? ?? '',
         signalSecret: json['signal_secret'] as String? ?? '',
         trustedProxies: json['trusted_proxies'] as String? ?? '',
+        clientIpHeader: json['client_ip_header'] as String? ?? '',
         maxIpConns: (json['max_ip_conns'] as int? ?? 64).clamp(1, 10000),
+        maxIpMsgs: (json['max_ip_msgs'] as int? ?? 120).clamp(1, 100000),
         metricsAddr: json['metrics_addr'] as String? ?? '127.0.0.1:9090',
         autoStart: json['auto_start'] as bool? ?? false,
       );
@@ -94,13 +114,18 @@ class SignalServerConfig {
       if (dev) 'dev': true,
       if (portalOrigin.isNotEmpty) 'portal_origin': portalOrigin,
       if (sandboxOrigin.isNotEmpty) 'sandbox_origin': sandboxOrigin,
+      if (allowSameSiteSandbox) 'allow_same_site_sandbox': true,
+      if (allowAllOrigins) 'allow_all_origins': true,
       if (allowAnonymousAgents) 'allow_anonymous_agents': true,
+      'allow_force_rekey': ?allowForceRekey,
       if (nodeSecretsFile.isNotEmpty) 'node_secrets_file': nodeSecretsFile,
       if (boundKeysFile.isNotEmpty) 'bound_keys_file': boundKeysFile,
       if (includeSecrets && signalSecret.isNotEmpty)
         'signal_secret': signalSecret,
       if (trustedProxies.isNotEmpty) 'trusted_proxies': trustedProxies,
+      if (clientIpHeader.isNotEmpty) 'client_ip_header': clientIpHeader,
       'max_ip_conns': maxIpConns,
+      'max_ip_msgs': maxIpMsgs,
       if (metricsAddr.isNotEmpty) 'metrics_addr': metricsAddr,
     };
     return fields.entries

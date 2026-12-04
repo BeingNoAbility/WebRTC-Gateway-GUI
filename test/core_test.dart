@@ -9,6 +9,7 @@ import 'package:webrtc_gateway_gui/models/app_settings.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/diagnostic_service.dart';
+import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
 import 'package:webrtc_gateway_gui/services/update_service.dart';
 import 'package:yaml/yaml.dart';
 
@@ -89,6 +90,108 @@ void main() {
       expect(yaml['static_dir'], imported.staticDir);
       expect(yaml.containsKey('signal_secret'), isFalse);
     });
+
+    test(
+      'agent & signal models and CLI args align with upstream v5.0.0 schema',
+      () {
+        final staticAgent = AgentProfile(
+          id: 'static_node',
+          name: 'Static',
+          nodeId: 'static-node',
+          mode: TunnelMode.dir,
+          dirPath: '/srv/static',
+          ephemeralIdentity: true,
+          forceRekey: true,
+          hideDotfiles: false,
+          fileInlineActive: true,
+          followSymlinks: true,
+          iceMdns: false,
+          crossOriginIsolated: true,
+          upstreamHost: 'ignored.in.static.mode',
+          sni: 'ignored.sni',
+          insecureTarget: true,
+          proxy: 'socks5://127.0.0.1:1080',
+        );
+        final staticYaml = loadYaml(staticAgent.toYamlString()) as YamlMap;
+        expect(staticYaml['ephemeral_identity'], isTrue);
+        expect(staticYaml['force_rekey'], isTrue);
+        expect(staticYaml['hide_dotfiles'], isFalse);
+        expect(staticYaml['file_inline_active'], isTrue);
+        expect(staticYaml['follow_symlinks'], isTrue);
+        expect(staticYaml['ice_mdns'], isFalse);
+        expect(staticYaml['cross_origin_isolated'], isTrue);
+        expect(staticYaml.containsKey('identity_key'), isFalse);
+        expect(staticYaml.containsKey('upstream_host'), isFalse);
+        expect(staticYaml.containsKey('sni'), isFalse);
+        expect(staticYaml.containsKey('insecure_target'), isFalse);
+        expect(staticYaml.containsKey('proxy_url'), isFalse);
+
+        final agentArgs = ProcessSupervisor.buildAgentArgs(
+          staticAgent,
+          metricsPort: 9091,
+        );
+        expect(agentArgs, contains('-ephemeral-identity'));
+        expect(agentArgs, contains('-force-rekey'));
+        expect(agentArgs, contains('-hide-dotfiles=false'));
+        expect(agentArgs, contains('-file-inline-active'));
+        expect(agentArgs, contains('-follow-symlinks'));
+        expect(agentArgs, contains('-ice-mdns=false'));
+        expect(agentArgs, contains('-cross-origin-isolated'));
+        expect(agentArgs, isNot(contains('-upstream-host')));
+        expect(agentArgs, isNot(contains('-sni')));
+        expect(agentArgs, isNot(contains('-insecure-target')));
+
+        final signal = SignalServerConfig(
+          addr: '0.0.0.0:8888',
+          dev: false,
+          portalOrigin: 'https://portal.example.com',
+          sandboxOrigin: 'https://*.sbx.example.com',
+          allowSameSiteSandbox: true,
+          allowAllOrigins: true,
+          allowForceRekey: true,
+          maxIpConns: 128,
+          maxIpMsgs: 240,
+          clientIpHeader: 'CF-Connecting-IP',
+          boundKeysFile: '/var/lib/webrtc-gateway/bound-keys.json',
+        );
+        final signalYaml = loadYaml(signal.toYamlString()) as YamlMap;
+        expect(signalYaml['allow_same_site_sandbox'], isTrue);
+        expect(signalYaml['allow_all_origins'], isTrue);
+        expect(signalYaml['allow_force_rekey'], isTrue);
+        expect(signalYaml['max_ip_msgs'], 240);
+        expect(signalYaml['client_ip_header'], 'CF-Connecting-IP');
+        expect(
+          signalYaml['bound_keys_file'],
+          '/var/lib/webrtc-gateway/bound-keys.json',
+        );
+
+        final signalArgs = ProcessSupervisor.buildSignalArgs(signal);
+        expect(signalArgs, contains('-allow-same-site-sandbox'));
+        expect(signalArgs, contains('-allow-all-origins'));
+        expect(signalArgs, contains('-allow-force-rekey=true'));
+        expect(signalArgs, containsAllInOrder(['-max-ip-msgs', '240']));
+        expect(
+          signalArgs,
+          containsAllInOrder(['-client-ip-header', 'CF-Connecting-IP']),
+        );
+      },
+    );
+
+    test(
+      'fromUpstreamMap rejects mutually exclusive ephemeral_identity and identity_key',
+      () {
+        expect(
+          () => AgentProfile.fromUpstreamMap({
+            'node_id': 'conflict',
+            'signal_url': 'wss://signal.example.com/ws',
+            'target_url': 'http://127.0.0.1:8080',
+            'ephemeral_identity': true,
+            'identity_key': '/tmp/id.pem',
+          }),
+          throwsFormatException,
+        );
+      },
+    );
   });
   group('ConfigRepository Atomic Persistence & Import Tests', () {
     late Directory tempDir;
