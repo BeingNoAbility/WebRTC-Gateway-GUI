@@ -314,7 +314,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        i18n.pick('桌面与系统行为 (System & Behavior)', 'System & Desktop Behavior'),
+                        i18n.pick('桌面与系统行为', 'System & Desktop Behavior'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -331,7 +331,7 @@ class _SettingsViewState extends State<SettingsView> {
                       color: Colors.blueAccent,
                     ),
                     title: Text(
-                      i18n.pick('开机静默自启动 (Launch at Startup)', 'Launch Minimized at Startup'),
+                      i18n.pick('开机静默自启动', 'Launch Minimized at Startup'),
                     ),
                     subtitle: Text(
                       i18n.pick(
@@ -366,7 +366,7 @@ class _SettingsViewState extends State<SettingsView> {
                       color: Colors.blueAccent,
                     ),
                     title: Text(
-                      i18n.pick('点击主窗口关闭按钮时 (On Window Close)', 'On Window Close'),
+                      i18n.pick('点击主窗口关闭按钮时', 'On Window Close'),
                     ),
                     subtitle: Text(
                       i18n.pick('配置点击右上角 "X" 按钮时的默认行为', 'Action when clicking the close button'),
@@ -377,15 +377,15 @@ class _SettingsViewState extends State<SettingsView> {
                       items: [
                         DropdownMenuItem(
                           value: CloseAction.prompt,
-                          child: Text(i18n.pick('每次询问确认 (Prompt)', 'Ask every time')),
+                          child: Text(i18n.pick('每次询问确认', 'Ask every time')),
                         ),
                         DropdownMenuItem(
                           value: CloseAction.minimizeToTray,
-                          child: Text(i18n.pick('最小化到托盘 (Minimize to Tray)', 'Minimize to Tray')),
+                          child: Text(i18n.pick('最小化到托盘', 'Minimize to Tray')),
                         ),
                         DropdownMenuItem(
                           value: CloseAction.exitApp,
-                          child: Text(i18n.pick('直接退出程序 (Exit)', 'Exit Application')),
+                          child: Text(i18n.pick('直接退出程序', 'Exit Application')),
                         ),
                       ],
                       onChanged: (action) {
@@ -433,7 +433,7 @@ class _SettingsViewState extends State<SettingsView> {
                       color: Colors.green,
                     ),
                     title: Text(
-                      i18n.pick('存储模式 (Storage Mode)', 'Storage Mode'),
+                      i18n.pick('存储模式', 'Storage Mode'),
                     ),
                     subtitle: Text(
                       isPortable
@@ -452,7 +452,7 @@ class _SettingsViewState extends State<SettingsView> {
                           (isPortable ? Colors.green : muted).withValues(alpha: 0.12),
                       label: Text(
                         isPortable
-                            ? i18n.pick('便携免安装 (Portable)', 'Portable')
+                            ? i18n.pick('便携免安装', 'Portable')
                             : i18n.pick('标准目录', 'Standard'),
                         style: TextStyle(
                           color: isPortable ? Colors.green : muted,
@@ -500,7 +500,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        i18n.pick('界面缩放与字体显示 (Display & MiSans)', 'Display & Font Scaling'),
+                        i18n.pick('界面缩放与字体显示', 'Display & Font Scaling'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -534,7 +534,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      i18n.pick('自动跟随系统 DPI 缩放 (Auto-detect DPI)', 'Follow OS DPI Scaling'),
+                      i18n.pick('自动跟随系统 DPI 缩放', 'Follow OS DPI Scaling'),
                     ),
                     subtitle: Text(
                       i18n.pick(
@@ -617,7 +617,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        i18n.pick('底层核心可执行程序管理 (Core Binaries)', 'Core Binary Management'),
+                        i18n.pick('核心可执行程序管理', 'Core Binary Management'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -748,7 +748,7 @@ class _SettingsViewState extends State<SettingsView> {
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       border: Border.all(
-                        color: Colors.purpleAccent.withValues(alpha: 0.25),
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.25),
                       ),
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -759,7 +759,7 @@ class _SettingsViewState extends State<SettingsView> {
                           children: [
                             const Icon(
                               Icons.dns_outlined,
-                              color: Colors.purpleAccent,
+                              color: Color(0xFF6366F1),
                               size: 18,
                             ),
                             const SizedBox(width: 8),
@@ -1071,7 +1071,7 @@ class _SettingsViewState extends State<SettingsView> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.purpleAccent.withValues(alpha: 0.05),
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(

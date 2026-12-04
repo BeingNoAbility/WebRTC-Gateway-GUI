@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -11,10 +12,49 @@ import 'stream_inspector_view.dart';
 class DashboardView extends StatelessWidget {
   const DashboardView({super.key});
 
+  String _generateClusterSecret([int length = 24]) {
+    const chars =
+        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    final rand = Random.secure();
+    return List<String>.generate(
+      length,
+      (_) => chars[rand.nextInt(chars.length)],
+    ).join();
+  }
+
+  void _quickInitLocalSetup(BuildContext context, AppState state) {
+    final i18n = AppI18n();
+    final secret = state.signalConfig.signalSecret.trim().isNotEmpty
+        ? state.signalConfig.signalSecret.trim()
+        : _generateClusterSecret();
+    if (state.signalConfig.signalSecret.trim().isEmpty) {
+      state.signalConfig.signalSecret = secret;
+      state.syncSignalConfig();
+    }
+    var syncedNodes = 0;
+    for (final profile in state.profiles) {
+      if (profile.signalSecret.trim().isEmpty) {
+        state.updateProfile(profile.copyWith(signalSecret: secret));
+        syncedNodes++;
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          i18n.pick(
+            '已生成本地集群密钥并同步至 $syncedNodes 个节点，可直接启动本地信令与穿透节点。',
+            'Cluster secret initialized and synced to $syncedNodes node(s). Ready to start.',
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final i18n = AppI18n();
+    final colorScheme = Theme.of(context).colorScheme;
     final running = state.profiles.where((p) => state.isRunning(p.id)).toList();
     final public = running
         .where((p) {
@@ -26,17 +66,22 @@ class DashboardView extends StatelessWidget {
     final signalRunning = state.isSignalRunning();
     final signal = state.supervisor.activeSignalConfig ?? state.signalConfig;
     const missing = '—';
+    final showQuickStart = running.isEmpty && !signalRunning;
 
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
         Text(
           i18n.t('dashboard_title'),
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
         ),
-        if (public.isNotEmpty || (signalRunning && signal.allowAnonymousAgents))
+        if (public.isNotEmpty ||
+            (signalRunning && signal.allowAnonymousAgents)) ...[
+          const SizedBox(height: 12),
           Card(
-            color: Theme.of(context).colorScheme.tertiaryContainer,
+            color: colorScheme.tertiaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -57,12 +102,23 @@ class DashboardView extends StatelessWidget {
               ),
             ),
           ),
+        ],
+        if (showQuickStart) ...[
+          const SizedBox(height: 14),
+          _QuickStartCard(
+            needsSecret: state.signalConfig.signalSecret.trim().isEmpty,
+            onQuickInit: () => _quickInitLocalSetup(context, state),
+            onOpenAgents: () => state.setTabIndex(1),
+            onOpenSignal: () => state.setTabIndex(2),
+          ),
+        ],
         const SizedBox(height: 16),
         _SectionHeader(
           title: i18n.t('dashboard_agent_section'),
           action: i18n.t('dashboard_manage_nodes'),
           onPressed: () => state.setTabIndex(1),
         ),
+        const SizedBox(height: 8),
         AnimatedBuilder(
           animation: state.metricsNotifier,
           builder: (context, _) {
@@ -90,7 +146,7 @@ class DashboardView extends StatelessWidget {
             return _MetricCards(
               cards: [
                 _MetricCard(
-                  label: i18n.pick('运行中的 Agent 进程', 'Running agent processes'),
+                  label: i18n.pick('运行中的 Agent 进程', 'Running agents'),
                   value: '${running.length} / ${state.profiles.length}',
                   icon: Icons.devices_rounded,
                 ),
@@ -121,6 +177,7 @@ class DashboardView extends StatelessWidget {
           action: i18n.t('dashboard_signal_workspace'),
           onPressed: () => state.setTabIndex(2),
         ),
+        const SizedBox(height: 8),
         AnimatedBuilder(
           animation: state.metricsNotifier,
           builder: (context, _) {
@@ -161,24 +218,25 @@ class DashboardView extends StatelessWidget {
                 '在信令设置中指定指标监听地址即可查看信令指标。',
                 'Set a metrics listen address in signaling settings to see these metrics.',
               ),
+              style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12.5),
             ),
           ),
         const SizedBox(height: 12),
         Card(
           margin: EdgeInsets.zero,
           clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
           child: SwitchListTile(
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
             ),
             contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 4,
+              horizontal: 18,
+              vertical: 6,
             ),
-            title: Text(i18n.pick('本地信令进程', 'Local signaling process')),
+            title: Text(
+              i18n.pick('本地信令进程', 'Local signaling process'),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             subtitle: Text(state.signalState.lastError ?? signal.addr),
             value: signalRunning,
             onChanged: (value) {
@@ -191,6 +249,95 @@ class DashboardView extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _QuickStartCard extends StatelessWidget {
+  final bool needsSecret;
+  final VoidCallback onQuickInit;
+  final VoidCallback onOpenAgents;
+  final VoidCallback onOpenSignal;
+
+  const _QuickStartCard({
+    required this.needsSecret,
+    required this.onQuickInit,
+    required this.onOpenAgents,
+    required this.onOpenSignal,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = AppI18n();
+    final colorScheme = Theme.of(context).colorScheme;
+    final muted = colorScheme.onSurfaceVariant;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: colorScheme.primary.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.rocket_launch_rounded,
+                  size: 18,
+                  color: colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  i18n.pick('3 步快速开始穿透', 'Quick Start in 3 Steps'),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              i18n.pick(
+                '1. 准备信令服务（启用下方本地信令或填写公网信令地址）  ·  2. 配置本地服务或静态目录  ·  3. 启动节点并复制分享链接',
+                '1. Start local signaling or set a remote signal URL  ·  2. Configure a target service or folder  ·  3. Start your agent and share the link',
+              ),
+              style: TextStyle(color: muted, fontSize: 13, height: 1.45),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                if (needsSecret)
+                  FilledButton.icon(
+                    onPressed: onQuickInit,
+                    icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
+                    label: Text(
+                      i18n.pick('一键初始化本地密钥', 'Init Local Cluster Secret'),
+                    ),
+                  ),
+                FilledButton.tonalIcon(
+                  onPressed: onOpenAgents,
+                  icon: const Icon(Icons.hub_outlined, size: 16),
+                  label: Text(i18n.pick('配置穿透节点', 'Configure Agents')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: onOpenSignal,
+                  icon: const Icon(Icons.dns_outlined, size: 16),
+                  label: Text(i18n.pick('信令服务设置', 'Signal Settings')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -210,11 +357,16 @@ class _SectionHeader extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+        child: Text(
+          title,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
       ),
       TextButton.icon(
         onPressed: onPressed,
-        icon: const Icon(Icons.arrow_forward_rounded),
+        icon: const Icon(Icons.arrow_forward_rounded, size: 16),
         label: Text(action),
       ),
     ],
@@ -229,20 +381,35 @@ class _MetricCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 8.0;
+      const gap = 12.0;
       final columns = constraints.maxWidth >= 760
           ? 4
-          : constraints.maxWidth >= 320
+          : constraints.maxWidth >= 360
           ? 2
           : 1;
-      final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        children: [
-          for (final card in cards) SizedBox(width: width, child: card),
-        ],
-      );
+      final rows = <Widget>[];
+      for (var i = 0; i < cards.length; i += columns) {
+        final slice = cards.sublist(i, (i + columns).clamp(0, cards.length));
+        if (rows.isNotEmpty) rows.add(const SizedBox(height: gap));
+        rows.add(
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = 0; j < columns; j++) ...[
+                  if (j > 0) const SizedBox(width: gap),
+                  Expanded(
+                    child: j < slice.length
+                        ? slice[j]
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      }
+      return Column(children: rows);
     },
   );
 }
@@ -259,25 +426,52 @@ class _MetricCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Row(
-        children: [
-          Icon(icon, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(value, style: Theme.of(context).textTheme.titleMedium),
-                Text(label, style: Theme.of(context).textTheme.bodySmall),
-              ],
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: colorScheme.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 20, color: colorScheme.primary),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

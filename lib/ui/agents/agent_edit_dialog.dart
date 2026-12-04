@@ -262,7 +262,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                 children: [
                   // 1. Basic Information
                   Text(
-                    i18n.pick('1. 基础标识 (Core Info)', '1. Basic Identity'),
+                    i18n.pick('1. 基础标识', '1. Basic Identity'),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -344,7 +344,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 2. Operational Mode
                   Text(
                     i18n.pick(
-                      '2. 穿透工作模式 (Operational Mode)',
+                      '2. 穿透工作模式',
                       '2. Tunnel Mode',
                     ),
                     style: const TextStyle(
@@ -669,7 +669,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 3. Signaling, Auth & Identity
                   Text(
                     i18n.pick(
-                      '3. 信令连接、安全鉴权与节点身份 (Signaling, Auth & Identity)',
+                      '3. 信令连接与访问安全',
                       '3. Signaling, Security & Identity',
                     ),
                     style: const TextStyle(
@@ -911,7 +911,49 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                   ],
 
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .outlineVariant
+                            .withValues(alpha: 0.6),
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Theme(
+                      data: Theme.of(context).copyWith(
+                        dividerColor: Colors.transparent,
+                      ),
+                      child: ExpansionTile(
+                        initiallyExpanded: false,
+                        tilePadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 2,
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          14,
+                          4,
+                          14,
+                          14,
+                        ),
+                        leading: Icon(
+                          Icons.tune_rounded,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        title: Text(
+                          i18n.pick(
+                            '高级配置（节点身份、并发隔离、STUN/TURN 与核心覆盖）',
+                            'Advanced Options (Identity, Isolation, STUN/TURN & Binary)',
+                          ),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        children: [
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
@@ -1064,7 +1106,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 4. Limits & Browser Isolation
                   Text(
                     i18n.pick(
-                      '4. 并发限制与浏览器隔离 (Limits & Isolation)',
+                      '并发限制与浏览器隔离',
                       '4. Limits & Browser Isolation',
                     ),
                     style: const TextStyle(
@@ -1118,7 +1160,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 5. Network & ICE Traversal
                   Text(
                     i18n.pick(
-                      '5. 网络穿越与 STUN/TURN (Network & Traversal)',
+                      '网络穿越与 STUN/TURN',
                       '5. Network & ICE Traversal',
                     ),
                     style: const TextStyle(
@@ -1220,7 +1262,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 6. Advanced Custom Binary
                   Text(
                     i18n.pick(
-                      '6. 高级与专属核心覆盖 (Custom Binary Override)',
+                      '专属核心覆盖',
                       '6. Custom Binary Override',
                     ),
                     style: const TextStyle(
@@ -1250,6 +1292,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: Text(i18n.t('common_browse')),
                       ),
                     ],
+                  ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),

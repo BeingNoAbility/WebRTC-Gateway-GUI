@@ -280,9 +280,9 @@ class _DesktopSidebar extends StatelessWidget {
         icon: Icons.dns_outlined,
         selectedIcon: Icons.dns_rounded,
         label: i18n.t('nav_signal'),
-        activeColor: Colors.purpleAccent,
+        activeColor: const Color(0xFF6366F1),
         showDotBadge: signalRunning,
-        badgeColor: Colors.purpleAccent,
+        badgeColor: const Color(0xFF6366F1),
       ),
       _SidebarEntry(
         index: 3,
@@ -482,7 +482,7 @@ class _SidebarNavItem extends StatelessWidget {
     } else if (entry.index == 2) {
       iconWidget = Badge(
         isLabelVisible: entry.showDotBadge,
-        backgroundColor: entry.badgeColor ?? Colors.purpleAccent,
+        backgroundColor: entry.badgeColor ?? const Color(0xFF6366F1),
         child: iconWidget,
       );
     }

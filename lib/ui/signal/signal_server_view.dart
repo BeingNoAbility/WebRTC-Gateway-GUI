@@ -360,13 +360,9 @@ class _SignalServerViewState extends State<SignalServerView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 12,
-            children: [
-              Column(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final titleBlock = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -379,11 +375,11 @@ class _SignalServerViewState extends State<SignalServerView> {
                   const SizedBox(height: 2),
                   Text(
                     i18n.t('signal_server_desc'),
-                    style: TextStyle(color: muted, fontSize: 12),
+                    style: TextStyle(color: muted, fontSize: 12.5),
                   ),
                 ],
-              ),
-              Wrap(
+              );
+              final actionsBlock = Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -419,7 +415,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     style: FilledButton.styleFrom(
                       backgroundColor: canStop
                           ? Colors.redAccent
-                          : Colors.purpleAccent,
+                          : const Color(0xFF6366F1),
                     ),
                     onPressed: runtime.status == ProcessStatus.stopping
                         ? null
@@ -443,8 +439,26 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
                   ),
                 ],
-              ),
-            ],
+              );
+              if (constraints.maxWidth >= 760) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: titleBlock),
+                    const SizedBox(width: 16),
+                    actionsBlock,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  titleBlock,
+                  const SizedBox(height: 12),
+                  actionsBlock,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 20),
 
@@ -599,12 +613,12 @@ class _SignalServerViewState extends State<SignalServerView> {
                       children: [
                         const Icon(
                           Icons.tune_rounded,
-                          color: Colors.purpleAccent,
+                          color: Color(0xFF6366F1),
                         ),
                         const SizedBox(width: 8),
                         Text(
                           i18n.pick(
-                            '信令服务参数配置 (CLI Options)',
+                            '信令服务参数配置',
                             'Signal Server Options',
                           ),
                           style: const TextStyle(
@@ -637,7 +651,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     // Section A
                     Text(
                       i18n.pick(
-                        'A. 服务与监听配置 (Server & Network)',
+                        '基础服务与安全配置',
                         'A. Server & Network',
                       ),
                       style: const TextStyle(
@@ -684,6 +698,62 @@ class _SignalServerViewState extends State<SignalServerView> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _signalSecretCtrl,
+                      enabled: !busy,
+                      obscureText: !_showSignalSecret,
+                      onChanged: (_) {
+                        setState(() {});
+                        _syncConfig(state);
+                      },
+                      decoration: InputDecoration(
+                        labelText: i18n.pick(
+                          '集群准入预共享密钥 (-signal-secret)',
+                          'Cluster Pre-Shared Secret (-signal-secret)',
+                        ),
+                        helperText: i18n.pick(
+                          '连接的 Agent 必须匹配此密钥才允许注册节点',
+                          'Agents must match this secret to register',
+                        ),
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.key_rounded),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!isRunning)
+                              IconButton(
+                                tooltip: i18n.pick(
+                                  '生成随机集群密钥',
+                                  'Generate Random Secret',
+                                ),
+                                icon: const Icon(
+                                  Icons.casino_outlined,
+                                  size: 19,
+                                ),
+                                onPressed: () {
+                                  setState(() {
+                                    _signalSecretCtrl.text = _generateSecret();
+                                    _showSignalSecret = true;
+                                  });
+                                  _syncConfig(state);
+                                },
+                              ),
+                            IconButton(
+                              icon: Icon(
+                                _showSignalSecret
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                              ),
+                              onPressed: () => setState(
+                                () => _showSignalSecret = !_showSignalSecret,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -718,19 +788,61 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
 
                     const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 8),
-
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .outlineVariant
+                              .withValues(alpha: 0.6),
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Theme(
+                        data: Theme.of(context).copyWith(
+                          dividerColor: Colors.transparent,
+                        ),
+                        child: ExpansionTile(
+                          initiallyExpanded: false,
+                          tilePadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 2,
+                          ),
+                          childrenPadding: const EdgeInsets.fromLTRB(
+                            14,
+                            4,
+                            14,
+                            14,
+                          ),
+                          leading: const Icon(
+                            Icons.tune_rounded,
+                            size: 18,
+                            color: Color(0xFF6366F1),
+                          ),
+                          title: Text(
+                            i18n.pick(
+                              '高级配置（TLS 证书、鉴权、反代与限流）',
+                              'Advanced Options (TLS, Auth, Proxy & Rate Limits)',
+                            ),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          children: [
                     // Section B
-                    Text(
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
                       i18n.pick(
-                        'B. TLS / HTTPS 安全凭据 (TLS & HTTPS)',
-                        'B. TLS & HTTPS',
+                        'TLS / HTTPS 证书',
+                        'TLS & HTTPS',
                       ),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
                       ),
+                    ),
                     ),
                     const SizedBox(height: 8),
                     CheckboxListTile(
@@ -825,7 +937,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     // Section C
                     Text(
                       i18n.pick(
-                        'C. 安全鉴权与防劫持 (Security & Origins)',
+                        '安全鉴权、反代与限流',
                         'C. Security & Origins',
                       ),
                       style: const TextStyle(
@@ -834,62 +946,6 @@ class _SignalServerViewState extends State<SignalServerView> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    TextFormField(
-                      controller: _signalSecretCtrl,
-                      enabled: !busy,
-                      obscureText: !_showSignalSecret,
-                      onChanged: (_) {
-                        setState(() {});
-                        _syncConfig(state);
-                      },
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '集群准入预共享密钥 (-signal-secret)',
-                          'Cluster Pre-Shared Secret (-signal-secret)',
-                        ),
-                        helperText: i18n.pick(
-                          '连接的 Agent 必须匹配此密钥才允许注册节点',
-                          'Agents must match this secret to register',
-                        ),
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.key_rounded),
-                        suffixIcon: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!isRunning)
-                              IconButton(
-                                tooltip: i18n.pick(
-                                  '生成随机集群密钥',
-                                  'Generate Random Secret',
-                                ),
-                                icon: const Icon(
-                                  Icons.casino_outlined,
-                                  size: 19,
-                                ),
-                                onPressed: () {
-                                  setState(() {
-                                    _signalSecretCtrl.text = _generateSecret();
-                                    _showSignalSecret = true;
-                                  });
-                                  _syncConfig(state);
-                                },
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                _showSignalSecret
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                              onPressed: () => setState(
-                                () => _showSignalSecret = !_showSignalSecret,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -1202,6 +1258,10 @@ class _SignalServerViewState extends State<SignalServerView> {
                         ),
                       ],
                     ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -1242,12 +1302,12 @@ class _SignalServerViewState extends State<SignalServerView> {
                         children: [
                           const Icon(
                             Icons.receipt_long_rounded,
-                            color: Colors.purpleAccent,
+                            color: Color(0xFF6366F1),
                           ),
                           const SizedBox(width: 8),
                           Text(
                             i18n.pick(
-                              '信令服务实时日志 (Signal Logs)',
+                              '信令服务实时日志',
                               'Signal Live Logs',
                             ),
                             style: const TextStyle(

@@ -77,17 +77,30 @@ class WebRTCGatewayApp extends StatelessWidget {
 
   ThemeData _buildTheme(Brightness brightness, double uiScale) {
     final isDark = brightness == Brightness.dark;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
+      brightness: brightness,
+    );
     final base = ThemeData(
       useMaterial3: true,
       fontFamily: 'MiSans',
       fontFamilyFallback: _fontFallbacks,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7),
-        brightness: brightness,
-      ),
+      colorScheme: colorScheme,
+      scaffoldBackgroundColor: isDark
+          ? const Color(0xFF0F172A)
+          : const Color(0xFFF6F8FB),
       cardTheme: CardThemeData(
-        color: isDark ? null : Colors.white,
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        elevation: 0,
         surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(
+              alpha: isDark ? 0.45 : 0.65,
+            ),
+          ),
+        ),
       ),
     );
     return applyAdaptiveUiScale(base, uiScale);
