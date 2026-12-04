@@ -20,15 +20,25 @@ This is the official desktop manager for [WebRTC-Gateway](https://github.com/Bei
 - **Full Upstream v5.0.0 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.0.0—common fields up front, advanced options tucked cleanly into collapsible panels—with full import/export for upstream `agent.yaml` and `server.yaml`.
 - **Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, Chinese/English UI toggle, system tray background mode, silent launch on boot, live log filtering, and STUN/NAT diagnostics.
 
+## How the Two Roles Work
+
+WebRTC Gateway consists of two separate programs that **normally run on two different machines**:
+
+- **Signaling Server (`signal`)**: Runs on a VPS with a public IP and domain to serve the web portal and coordinate WebRTC handshakes (it does not relay traffic).
+- **Agent (`agent`, the primary use of this desktop app)**: Runs on your home PC or NAS with no public IP required, connecting to a public signaling server to share local services or files to remote browsers.
+
 ## Quick Start
 
-1. **Download & Launch**: Grab the archive for your OS from [Releases](https://github.com/BeingNoAbility/WebRTC-Gateway-GUI/releases), unzip, and run—core binaries are already included.
-2. **Set Up Signaling**:
-   - **Using your own public server**: Proceed to step 3 and enter your `wss://...` signaling URL and cluster secret.
-   - **Trying locally**: Click **Init Local Cluster Secret** on the Dashboard and toggle on **Local signaling process**.
-3. **Add a Node & Share**: Open **Agents**, click **Add Agent**, pick a local service or folder, set a visitor password, and toggle it on. Once the Dashboard shows **Registered with signaling**, click **Share** to copy the access URL or mint a temporary link.
+### Option A: Remote Access (Most Users — Run Agent)
 
-> For public server deployments, see the [Upstream Configuration Generator](https://beingnoability.github.io/WebRTC-Gateway/guide/config-generator).
+1. **Download & Launch**: Grab the archive for your OS from [Releases](https://github.com/BeingNoAbility/WebRTC-Gateway-GUI/releases), unzip, and run—core binaries are already included.
+2. **Connect to a Signaling Server**: Enter a publicly reachable `wss://...` signaling URL and cluster secret (provided by someone else or self-hosted on your own VPS). Don't have one yet? Use the [Upstream Configuration Generator](https://beingnoability.github.io/WebRTC-Gateway/guide/config-generator) to generate server and agent configs.
+3. **Add a Node & Share**: Open **Agents**, add a node (or import `agent.yaml`), pick your local service or folder, set a visitor password, and toggle it on. Once the Dashboard shows **Registered with signaling**, click **Share** to copy the access URL or mint a temporary link.
+
+### Option B: Local Loopback Demo / Self-Hosted Signal
+
+- To try the workflow on a single machine (**loopback `127.0.0.1` only—not for public internet access**), click **Local Loopback Demo Only** on the Dashboard to initialize a test secret and expand **Local Signaling Server** to toggle it on.
+- If this machine has a public IP/domain or reverse proxy, you can also configure and manage a self-hosted signaling instance directly from the **Signal Server** tab.
 
 ## Storage & Portable Mode
 

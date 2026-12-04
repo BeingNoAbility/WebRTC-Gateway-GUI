@@ -399,4 +399,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(AppI18n().t('agent_list_title')), findsOneWidget);
   });
+
+  testWidgets('Dashboard collapses inactive local signaling by default and expands when autoStart is on', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1160, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final appState = await createTestAppState();
+    addTearDown(appState.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const WebRTCGatewayApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('本地信令服务（未启用）'), findsOneWidget);
+    expect(find.text('已注册 Agent'), findsNothing);
+
+    appState.signalConfig.autoStart = true;
+    appState.syncSignalConfig();
+    await tester.pumpAndSettle();
+
+    expect(find.text('已注册 Agent'), findsOneWidget);
+  });
 }
