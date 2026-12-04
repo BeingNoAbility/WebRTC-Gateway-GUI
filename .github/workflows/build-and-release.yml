@@ -136,7 +136,7 @@ jobs:
             fi
             build_args+=(--build-name "${GITHUB_REF_NAME#v}")
           fi
-          flutter build "$TARGET_PLATFORM" --release --no-pub "${build_args[@]}"
+          flutter build "$TARGET_PLATFORM" --release --no-pub ${build_args[@]+"${build_args[@]}"}
 
       - name: Package desktop bundle
         shell: bash
