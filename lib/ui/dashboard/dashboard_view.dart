@@ -163,18 +163,32 @@ class DashboardView extends StatelessWidget {
               ),
             ),
           ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(i18n.pick('本地信令进程', 'Local signaling process')),
-          subtitle: Text(state.signalState.lastError ?? signal.addr),
-          value: signalRunning,
-          onChanged: (value) {
-            if (value) {
-              unawaited(state.startSignalServer());
-            } else {
-              unawaited(state.stopSignalServer());
-            }
-          },
+        const SizedBox(height: 12),
+        Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: SwitchListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+            title: Text(i18n.pick('本地信令进程', 'Local signaling process')),
+            subtitle: Text(state.signalState.lastError ?? signal.addr),
+            value: signalRunning,
+            onChanged: (value) {
+              if (value) {
+                unawaited(state.startSignalServer());
+              } else {
+                unawaited(state.stopSignalServer());
+              }
+            },
+          ),
         ),
       ],
     );

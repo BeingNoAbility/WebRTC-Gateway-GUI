@@ -516,37 +516,18 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(height: 12),
 
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 170,
-                        child: Text(
-                          i18n.pick('全局字体大小缩放:', 'Font Scale:'),
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: state.fontScale,
-                          min: 0.80,
-                          max: 1.40,
-                          divisions: 12,
-                          label: '${(state.fontScale * 100).toInt()}%',
-                          onChanged: state.setFontScale,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 60,
-                        child: Text(
-                          '${(state.fontScale * 100).toInt()}%',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: Colors.blueAccent,
-                          ),
-                          textAlign: TextAlign.end,
-                        ),
-                      ),
-                    ],
+                  _AdaptiveSliderRow(
+                    label: i18n.pick('全局字体大小缩放:', 'Font Scale:'),
+                    valueText: '${(state.fontScale * 100).round()}%',
+                    accentColor: Colors.blueAccent,
+                    slider: Slider(
+                      value: state.fontScale,
+                      min: 0.80,
+                      max: 1.40,
+                      divisions: 12,
+                      label: '${(state.fontScale * 100).round()}%',
+                      onChanged: state.setFontScale,
+                    ),
                   ),
                   const Divider(height: 16),
 
@@ -557,8 +538,8 @@ class _SettingsViewState extends State<SettingsView> {
                     ),
                     subtitle: Text(
                       i18n.pick(
-                        '开启后由系统原生 Per-Monitor DPI 负责清晰渲染，推荐保持开启',
-                        'Uses native OS Per-Monitor DPI scaling (recommended)',
+                        '开启后遵循系统原生 Per-Monitor DPI；关闭后按自定义倍率自适应调整字体、控件密度与响应式布局',
+                        'Uses native OS Per-Monitor DPI; disable to adapt typography, control density, and layout',
                       ),
                     ),
                     trailing: Switch(
@@ -570,45 +551,32 @@ class _SettingsViewState extends State<SettingsView> {
 
                   if (!state.autoDpi) ...[
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 170,
-                          child: Text(
-                            i18n.pick('自定义界面缩放倍率:', 'Custom UI Scale:'),
-                            style: const TextStyle(fontWeight: FontWeight.w500),
-                          ),
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: state.customDpiScale,
-                            min: 0.75,
-                            max: 2.00,
-                            divisions: 25,
-                            label: '${(state.customDpiScale * 100).toInt()}%',
-                            onChanged: state.setCustomDpiScale,
-                          ),
-                        ),
-                        SizedBox(
-                          width: 60,
-                          child: Text(
-                            '${(state.customDpiScale * 100).toInt()}%',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.indigoAccent,
-                            ),
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                      ],
+                    _AdaptiveSliderRow(
+                      label: i18n.pick('自定义界面自适应倍率:', 'Custom Adaptive UI Scale:'),
+                      valueText: '${(state.customDpiScale * 100).round()}%',
+                      accentColor: Colors.indigoAccent,
+                      slider: Slider(
+                        value: state.customDpiScale,
+                        min: 0.75,
+                        max: 2.00,
+                        divisions: 25,
+                        label: '${(state.customDpiScale * 100).round()}%',
+                        onChanged: state.setCustomDpiScale,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           i18n.pick('快捷档位: ', 'Quick presets: '),
                           style: TextStyle(color: muted, fontSize: 12),
+                        ),
+                        ActionChip(
+                          label: const Text('75%'),
+                          onPressed: () => state.setCustomDpiScale(0.75),
                         ),
                         ActionChip(
                           label: const Text('100%'),
@@ -1149,6 +1117,79 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AdaptiveSliderRow extends StatelessWidget {
+  final String label;
+  final String valueText;
+  final Color accentColor;
+  final Widget slider;
+
+  const _AdaptiveSliderRow({
+    required this.label,
+    required this.valueText,
+    required this.accentColor,
+    required this.slider,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: const TextStyle(fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  Text(
+                    valueText,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: accentColor,
+                    ),
+                  ),
+                ],
+              ),
+              slider,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Flexible(
+              flex: 2,
+              child: Text(
+                label,
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(flex: 5, child: slider),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 52),
+              child: Text(
+                valueText,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: accentColor,
+                ),
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

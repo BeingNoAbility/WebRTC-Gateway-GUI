@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n.dart';
+import '../../core/ui_scale.dart';
 import '../../models/agent_profile.dart';
 
 class AgentEditDialog extends StatefulWidget {
@@ -59,6 +60,15 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   late bool _allowPublic;
   late bool _autoStart;
   late TextEditingController _portalUrlCtrl;
+  late TextEditingController _identityKeyCtrl;
+  late TextEditingController _stateFileCtrl;
+  late bool _ephemeralIdentity;
+  late bool _forceRekey;
+  late bool _hideDotfiles;
+  late bool _fileInlineActive;
+  late bool _followSymlinks;
+  late bool _iceMdns;
+  late bool _crossOriginIsolated;
   late TextEditingController _maxStreamsCtrl;
   late TextEditingController _stunServersCtrl;
   late TextEditingController _turnUrlCtrl;
@@ -68,6 +78,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   late bool _insecureTarget;
   late TextEditingController _proxyCtrl;
   late TextEditingController _sniCtrl;
+  late TextEditingController _upstreamHostCtrl;
   late TextEditingController _customBinaryCtrl;
 
   bool _showSignalSecret = false;
@@ -97,13 +108,22 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _allowPublic = p?.allowPublic ?? false;
     _autoStart = p?.autoStart ?? false;
     _portalUrlCtrl = TextEditingController(text: p?.portalUrl ?? '');
+    _identityKeyCtrl = TextEditingController(text: p?.identityKey ?? '');
+    _stateFileCtrl = TextEditingController(text: p?.stateFile ?? '');
+    _ephemeralIdentity = p?.ephemeralIdentity ?? false;
+    _forceRekey = p?.forceRekey ?? false;
+    _hideDotfiles = p?.hideDotfiles ?? true;
+    _fileInlineActive = p?.fileInlineActive ?? false;
+    _followSymlinks = p?.followSymlinks ?? false;
+    _iceMdns = p?.iceMdns ?? true;
+    _crossOriginIsolated = p?.crossOriginIsolated ?? false;
     _maxStreamsCtrl = TextEditingController(
       text: (p?.maxStreams ?? 512).toString(),
     );
     _stunServersCtrl = TextEditingController(
       text:
           p?.stunServers.join(',') ??
-          'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302',
+          AgentProfile.defaultStunServers.join(','),
     );
     _turnUrlCtrl = TextEditingController(text: p?.turnUrl ?? '');
     _turnUserCtrl = TextEditingController(text: p?.turnUser ?? '');
@@ -112,6 +132,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _insecureTarget = p?.insecureTarget ?? false;
     _proxyCtrl = TextEditingController(text: p?.proxy ?? '');
     _sniCtrl = TextEditingController(text: p?.sni ?? '');
+    _upstreamHostCtrl = TextEditingController(text: p?.upstreamHost ?? '');
     _customBinaryCtrl = TextEditingController(text: p?.customBinaryPath ?? '');
   }
 
@@ -126,6 +147,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _signalSecretCtrl.dispose();
     _accessSecretCtrl.dispose();
     _portalUrlCtrl.dispose();
+    _identityKeyCtrl.dispose();
+    _stateFileCtrl.dispose();
     _maxStreamsCtrl.dispose();
     _stunServersCtrl.dispose();
     _turnUrlCtrl.dispose();
@@ -133,6 +156,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _turnPassCtrl.dispose();
     _proxyCtrl.dispose();
     _sniCtrl.dispose();
+    _upstreamHostCtrl.dispose();
     _customBinaryCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -162,6 +186,20 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     }
   }
 
+  Future<void> _pickIdentityKey() async {
+    final result = await FilePicker.pickFiles();
+    if (result.isNotEmpty && result.first.path != null && mounted) {
+      setState(() => _identityKeyCtrl.text = result.first.path!);
+    }
+  }
+
+  Future<void> _pickStateFile() async {
+    final result = await FilePicker.pickFiles();
+    if (result.isNotEmpty && result.first.path != null && mounted) {
+      setState(() => _stateFileCtrl.text = result.first.path!);
+    }
+  }
+
   Future<void> _pickCustomBinary() async {
     final result = await FilePicker.pickFiles();
     if (result.isNotEmpty && result.first.path != null && mounted) {
@@ -172,9 +210,16 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
-    final screenHeight = MediaQuery.sizeOf(context).height;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final uiScale = UiScaleTheme.of(context);
+    final maxDialogWidth = min(
+      viewportSize.width * 0.90,
+      760.0 * uiScale.clamp(0.90, 1.35),
+    );
+    final dialogContentWidth = max(280.0, maxDialogWidth - 12);
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     final isPublicNoPassword = _accessSecretCtrl.text.trim().isEmpty;
+
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
@@ -189,17 +234,19 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
             color: Colors.blueAccent,
           ),
           const SizedBox(width: 8),
-          Text(
-            widget.initialProfile == null
-                ? i18n.pick('添加新穿透节点', 'Add Tunnel Agent')
-                : i18n.pick('编辑穿透节点配置', 'Edit Tunnel Agent'),
+          Flexible(
+            child: Text(
+              widget.initialProfile == null
+                  ? i18n.pick('添加新穿透节点', 'Add Tunnel Agent')
+                  : i18n.pick('编辑穿透节点配置', 'Edit Tunnel Agent'),
+            ),
           ),
         ],
       ),
       content: ConstrainedBox(
         constraints: BoxConstraints(
-          maxWidth: 740,
-          maxHeight: screenHeight * 0.82,
+          maxWidth: maxDialogWidth,
+          maxHeight: viewportSize.height * 0.82,
         ),
         child: Form(
           key: _formKey,
@@ -222,65 +269,60 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  AdaptiveFieldRow(
+                    availableWidth: dialogContentWidth,
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          controller: _nameCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick('节点友好名称', 'Display Name'),
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.label_outline),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? i18n.pick('请输入名称', 'Please enter a name')
-                              : null,
+                      TextFormField(
+                        controller: _nameCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick('节点友好名称', 'Display Name'),
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.label_outline),
                         ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? i18n.pick('请输入名称', 'Please enter a name')
+                            : null,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          controller: _nodeIdCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'Node ID (唯一标识 -id)',
-                              'Node ID (-id)',
-                            ),
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.fingerprint),
+                      TextFormField(
+                        controller: _nodeIdCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            'Node ID (唯一标识 -id)',
+                            'Node ID (-id)',
                           ),
-                          validator: (v) {
-                            final trimmed = v?.trim() ?? '';
-                            if (trimmed.isEmpty) {
-                              return i18n.pick(
-                                '请输入 Node ID',
-                                'Node ID is required',
-                              );
-                            }
-                            if (!RegExp(r'^[a-zA-Z0-9._-]{1,64}$')
-                                .hasMatch(trimmed)) {
-                              return i18n.pick(
-                                '仅限 1~64 位字母、数字、点(.)、下划线(_)或横杠(-)',
-                                '1-64 chars: letters, digits, ., _, -',
-                              );
-                            }
-                            final duplicate = widget.existingProfiles.any(
-                              (other) =>
-                                  other.id != _id &&
-                                  other.nodeId.toLowerCase() ==
-                                      trimmed.toLowerCase(),
-                            );
-                            if (duplicate) {
-                              return i18n.pick(
-                                '该 Node ID 已被其他节点占用，请更换',
-                                'Duplicate Node ID already exists',
-                              );
-                            }
-                            return null;
-                          },
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.fingerprint),
                         ),
+                        validator: (v) {
+                          final trimmed = v?.trim() ?? '';
+                          if (trimmed.isEmpty) {
+                            return i18n.pick(
+                              '请输入 Node ID',
+                              'Node ID is required',
+                            );
+                          }
+                          if (!RegExp(
+                            r'^[a-zA-Z0-9._-]{1,64}$',
+                          ).hasMatch(trimmed)) {
+                            return i18n.pick(
+                              '仅限 1~64 位字母、数字、点(.)、下划线(_)或横杠(-)',
+                              '1-64 chars: letters, digits, ., _, -',
+                            );
+                          }
+                          final duplicate = widget.existingProfiles.any(
+                            (other) =>
+                                other.id != _id &&
+                                other.nodeId.toLowerCase() ==
+                                    trimmed.toLowerCase(),
+                          );
+                          if (duplicate) {
+                            return i18n.pick(
+                              '该 Node ID 已被其他节点占用，请更换',
+                              'Duplicate Node ID already exists',
+                            );
+                          }
+                          return null;
+                        },
                       ),
                     ],
                   ),
@@ -301,7 +343,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
 
                   // 2. Operational Mode
                   Text(
-                    i18n.pick('2. 穿透工作模式 (Operational Mode)', '2. Tunnel Mode'),
+                    i18n.pick(
+                      '2. 穿透工作模式 (Operational Mode)',
+                      '2. Tunnel Mode',
+                    ),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -377,6 +422,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           i18n.pick('常用预设: ', 'Presets: '),
@@ -429,66 +475,190 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         ),
                       ],
                     ),
-                  ] else if (_mode == TunnelMode.dir) ...[
-                    Row(
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _upstreamHostCtrl,
+                      decoration: InputDecoration(
+                        labelText: i18n.pick(
+                          '上游 Host 请求头覆盖 (-upstream-host)',
+                          'Upstream Host Override (-upstream-host)',
+                        ),
+                        hintText: 'app.internal.example',
+                        helperText: i18n.pick(
+                          '可选，用于本地 Nginx/Caddy 虚拟主机（RFC 9110 host[:port]，不含协议和路径）',
+                          'Optional RFC 9110 host[:port] override for local virtual hosts',
+                        ),
+                        border: const OutlineInputBorder(),
+                        prefixIcon: const Icon(Icons.dns_outlined),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    AdaptiveFieldRow(
+                    availableWidth: dialogContentWidth,
                       children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _dirPathCtrl,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '静态目录路径 (-dir)',
-                                'Directory Path (-dir)',
-                              ),
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(
-                                Icons.folder_shared_outlined,
-                              ),
+                        TextFormField(
+                          controller: _proxyCtrl,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              '目标出站代理 (-proxy)',
+                              'Target Outbound Proxy (-proxy)',
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? i18n.pick(
-                                    '请选择目录',
-                                    'Please select a directory',
-                                  )
-                                : null,
+                            hintText: 'socks5://127.0.0.1:1080',
+                            border: const OutlineInputBorder(),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          onPressed: () => unawaited(_pickDirectory()),
-                          icon: const Icon(Icons.folder_open),
-                          label: Text(i18n.t('common_browse')),
+                        TextFormField(
+                          controller: _sniCtrl,
+                          decoration: InputDecoration(
+                            labelText: i18n.pick(
+                              'HTTPS 目标 TLS SNI (-sni)',
+                              'Target TLS SNI (-sni)',
+                            ),
+                            hintText: 'app.internal.example',
+                            border: const OutlineInputBorder(),
+                          ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        i18n.pick(
+                          '信任目标服务自签证书 (-insecure-target)',
+                          'Skip Target TLS Verify (-insecure-target)',
+                        ),
+                      ),
+                      subtitle: Text(
+                        i18n.pick(
+                          '反代局域网自签 HTTPS 服务（如 TrueNAS/PVE/路由器）时开启',
+                          'For self-signed LAN HTTPS backends',
+                        ),
+                      ),
+                      value: _insecureTarget,
+                      onChanged: (v) =>
+                          setState(() => _insecureTarget = v ?? false),
+                    ),
                   ] else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _filePathCtrl,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '单文件路径 (-file)',
-                                'File Path (-file)',
+                    if (_mode == TunnelMode.dir)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _dirPathCtrl,
+                              decoration: InputDecoration(
+                                labelText: i18n.pick(
+                                  '静态目录路径 (-dir)',
+                                  'Directory Path (-dir)',
+                                ),
+                                border: const OutlineInputBorder(),
+                                prefixIcon: const Icon(
+                                  Icons.folder_shared_outlined,
+                                ),
                               ),
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(
-                                Icons.file_present_outlined,
-                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? i18n.pick(
+                                      '请选择目录',
+                                      'Please select a directory',
+                                    )
+                                  : null,
                             ),
-                            validator: (v) => (v == null || v.trim().isEmpty)
-                                ? i18n.pick('请选择文件', 'Please select a file')
-                                : null,
                           ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: () => unawaited(_pickDirectory()),
+                            icon: const Icon(Icons.folder_open),
+                            label: Text(i18n.t('common_browse')),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _filePathCtrl,
+                              decoration: InputDecoration(
+                                labelText: i18n.pick(
+                                  '单文件路径 (-file)',
+                                  'File Path (-file)',
+                                ),
+                                border: const OutlineInputBorder(),
+                                prefixIcon: const Icon(
+                                  Icons.file_present_outlined,
+                                ),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty)
+                                  ? i18n.pick('请选择文件', 'Please select a file')
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: () => unawaited(_pickFile()),
+                            icon: const Icon(Icons.file_open),
+                            label: Text(i18n.t('common_select')),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 8),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        i18n.pick(
+                          '隐藏点文件及指向点文件的符号链接 (-hide-dotfiles)',
+                          'Hide dotfiles & dotfile symlinks (-hide-dotfiles)',
                         ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          onPressed: () => unawaited(_pickFile()),
-                          icon: const Icon(Icons.file_open),
-                          label: Text(i18n.t('common_select')),
+                      ),
+                      subtitle: Text(
+                        i18n.pick(
+                          '默认开启，防止意外暴露 .git / .env 等隐藏文件',
+                          'Enabled by default to protect hidden files like .git or .env',
                         ),
-                      ],
+                      ),
+                      value: _hideDotfiles,
+                      onChanged: (v) =>
+                          setState(() => _hideDotfiles = v ?? true),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        i18n.pick(
+                          '允许跟随根目录内的符号链接 (-follow-symlinks)',
+                          'Follow in-root symlinks (-follow-symlinks)',
+                        ),
+                      ),
+                      subtitle: Text(
+                        i18n.pick(
+                          '默认关闭（Fail-Closed O_NOFOLLOW）',
+                          'Disabled by default (Fail-Closed O_NOFOLLOW)',
+                        ),
+                      ),
+                      value: _followSymlinks,
+                      onChanged: (v) =>
+                          setState(() => _followSymlinks = v ?? false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        i18n.pick(
+                          '允许静态文件执行内联脚本 (-file-inline-active)',
+                          'Allow inline scripts on static files (-file-inline-active)',
+                        ),
+                      ),
+                      subtitle: Text(
+                        i18n.pick(
+                          '关闭默认的 CSP: sandbox，仅对完全受信任的静态前端应用开启',
+                          'Disables default CSP: sandbox; enable only for trusted static apps',
+                        ),
+                      ),
+                      value: _fileInlineActive,
+                      onChanged: (v) =>
+                          setState(() => _fileInlineActive = v ?? false),
                     ),
                   ],
 
@@ -496,11 +666,11 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   const Divider(),
                   const SizedBox(height: 8),
 
-                  // 3. Signaling & Auth
+                  // 3. Signaling, Auth & Identity
                   Text(
                     i18n.pick(
-                      '3. 信令连接与安全鉴权 (Signaling & Auth)',
-                      '3. Signaling & Security',
+                      '3. 信令连接、安全鉴权与节点身份 (Signaling, Auth & Identity)',
+                      '3. Signaling, Security & Identity',
                     ),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
@@ -508,169 +678,150 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  AdaptiveFieldRow(
+                    availableWidth: dialogContentWidth,
+                    flexes: const [3, 2],
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextFormField(
-                          controller: _signalUrlCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '信令服务地址 (-signal)',
-                              'Signaling URL (-signal)',
-                            ),
-                            hintText: 'wss://signal.example.com/ws',
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.hub_outlined),
+                      TextFormField(
+                        controller: _signalUrlCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            '信令服务地址 (-signal)',
+                            'Signaling URL (-signal)',
                           ),
-                          validator: (v) {
-                            final text = v?.trim() ?? '';
-                            if (text.isEmpty) {
-                              return i18n.pick(
-                                '请输入信令 URL',
-                                'Signaling URL is required',
-                              );
-                            }
-                            final uri = Uri.tryParse(text);
-                            if (uri == null ||
-                                (uri.scheme != 'ws' && uri.scheme != 'wss') ||
-                                uri.host.isEmpty) {
-                              return i18n.pick(
-                                '信令地址必须以 ws:// 或 wss:// 开头',
-                                'Must start with ws:// or wss://',
-                              );
-                            }
-                            return null;
-                          },
+                          hintText: 'wss://signal.example.com/ws',
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.hub_outlined),
                         ),
+                        validator: (v) {
+                          final text = v?.trim() ?? '';
+                          if (text.isEmpty) {
+                            return i18n.pick(
+                              '请输入信令 URL',
+                              'Signaling URL is required',
+                            );
+                          }
+                          final uri = Uri.tryParse(text);
+                          if (uri == null ||
+                              (uri.scheme != 'ws' && uri.scheme != 'wss') ||
+                              uri.host.isEmpty) {
+                            return i18n.pick(
+                              '信令地址必须以 ws:// 或 wss:// 开头',
+                              'Must start with ws:// or wss://',
+                            );
+                          }
+                          return null;
+                        },
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: TextFormField(
-                          controller: _portalUrlCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'Web 门户基础地址 (-portal-url)',
-                              'Portal Base URL (-portal-url)',
-                            ),
-                            hintText: 'https://portal.example.com',
-                            helperText: i18n.pick(
-                              '可选，留空自动从信令地址推导',
-                              'Optional, inferred from signal URL',
-                            ),
-                            border: const OutlineInputBorder(),
+                      TextFormField(
+                        controller: _portalUrlCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            'Web 门户基础地址 (-portal-url)',
+                            'Portal Base URL (-portal-url)',
                           ),
-                          validator: (v) {
-                            final text = v?.trim() ?? '';
-                            if (text.isEmpty) return null;
-                            final uri = Uri.tryParse(text);
-                            if (uri == null ||
-                                (uri.scheme != 'http' &&
-                                    uri.scheme != 'https') ||
-                                uri.host.isEmpty) {
-                              return i18n.pick(
-                                '需为 http(s):// 地址',
-                                'Must be http(s):// URL',
-                              );
-                            }
-                            return null;
-                          },
+                          hintText: 'https://portal.example.com',
+                          helperText: i18n.pick(
+                            '可选，留空自动从信令地址推导',
+                            'Optional, inferred from signal URL',
+                          ),
+                          border: const OutlineInputBorder(),
                         ),
+                        validator: (v) {
+                          final text = v?.trim() ?? '';
+                          if (text.isEmpty) return null;
+                          final uri = Uri.tryParse(text);
+                          if (uri == null ||
+                              (uri.scheme != 'http' && uri.scheme != 'https') ||
+                              uri.host.isEmpty) {
+                            return i18n.pick(
+                              '需为 http(s):// 地址',
+                              'Must be http(s):// URL',
+                            );
+                          }
+                          return null;
+                        },
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  AdaptiveFieldRow(
+                    availableWidth: dialogContentWidth,
                     children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _signalSecretCtrl,
-                          obscureText: !_showSignalSecret,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '集群准入密钥 (-signal-secret)',
-                              'Cluster Secret (-signal-secret)',
+                      TextFormField(
+                        controller: _signalSecretCtrl,
+                        obscureText: !_showSignalSecret,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            '集群准入密钥 (-signal-secret)',
+                            'Cluster Secret (-signal-secret)',
+                          ),
+                          helperText: i18n.pick(
+                            '控制面鉴权，防未授权节点入群',
+                            'Control-plane cluster auth',
+                          ),
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.vpn_key_outlined),
+                          suffixIcon: IconButton(
+                            tooltip: i18n.pick('显示/隐藏', 'Show/Hide'),
+                            icon: Icon(
+                              _showSignalSecret
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
                             ),
-                            helperText: i18n.pick(
-                              '控制面鉴权，防未授权节点入群',
-                              'Control-plane cluster auth',
-                            ),
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.vpn_key_outlined),
-                            suffixIcon: IconButton(
-                              tooltip: i18n.pick('显示/隐藏', 'Show/Hide'),
-                              icon: Icon(
-                                _showSignalSecret
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                              onPressed: () => setState(
-                                () => _showSignalSecret = !_showSignalSecret,
-                              ),
+                            onPressed: () => setState(
+                              () => _showSignalSecret = !_showSignalSecret,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TextFormField(
-                              controller: _accessSecretCtrl,
-                              obscureText: !_showAccessSecret,
-                              onChanged: (_) => setState(() {}),
-                              decoration: InputDecoration(
-                                labelText: i18n.pick(
-                                  '访客访问密码 (-access-secret)',
-                                  'Visitor Password (-access-secret)',
+                      TextFormField(
+                        controller: _accessSecretCtrl,
+                        obscureText: !_showAccessSecret,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            '访客访问密码 (-access-secret)',
+                            'Visitor Password (-access-secret)',
+                          ),
+                          helperText: i18n.pick(
+                            '强烈建议设置，可配合分享弹窗生成免密签名链接',
+                            'Strongly recommended for safety',
+                          ),
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.lock_person_outlined),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: i18n.pick(
+                                  '生成随机强密码',
+                                  'Generate Random Password',
                                 ),
-                                helperText: i18n.pick(
-                                  '强烈建议设置，可配合分享弹窗生成免密签名链接',
-                                  'Strongly recommended for safety',
+                                icon: const Icon(
+                                  Icons.casino_outlined,
+                                  size: 19,
                                 ),
-                                border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(
-                                  Icons.lock_person_outlined,
+                                onPressed: () => setState(() {
+                                  _accessSecretCtrl.text =
+                                      _generateRandomSecret();
+                                  _allowPublic = false;
+                                  _showAccessSecret = true;
+                                }),
+                              ),
+                              IconButton(
+                                tooltip: i18n.pick('显示/隐藏', 'Show/Hide'),
+                                icon: Icon(
+                                  _showAccessSecret
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
                                 ),
-                                suffixIcon: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      tooltip: i18n.pick(
-                                        '生成随机强密码',
-                                        'Generate Random Password',
-                                      ),
-                                      icon: const Icon(
-                                        Icons.casino_outlined,
-                                        size: 19,
-                                      ),
-                                      onPressed: () => setState(() {
-                                        _accessSecretCtrl.text =
-                                            _generateRandomSecret();
-                                        _allowPublic = false;
-                                        _showAccessSecret = true;
-                                      }),
-                                    ),
-                                    IconButton(
-                                      tooltip: i18n.pick('显示/隐藏', 'Show/Hide'),
-                                      icon: Icon(
-                                        _showAccessSecret
-                                            ? Icons.visibility_off_outlined
-                                            : Icons.visibility_outlined,
-                                      ),
-                                      onPressed: () => setState(
-                                        () => _showAccessSecret =
-                                            !_showAccessSecret,
-                                      ),
-                                    ),
-                                  ],
+                                onPressed: () => setState(
+                                  () => _showAccessSecret = !_showAccessSecret,
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -760,107 +911,90 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                   ],
 
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  TextFormField(
-                    controller: _maxStreamsCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: i18n.pick(
-                        '最大并发流 (-max-streams)',
-                        'Max Concurrent Streams (-max-streams)',
+                  const SizedBox(height: 10),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '允许信令密钥经非本机 ws:// 传输 (-allow-insecure-signal)',
+                        'Allow Signal secret over remote ws:// (-allow-insecure-signal)',
                       ),
-                      border: const OutlineInputBorder(),
                     ),
-                    validator: (value) {
-                      final count = int.tryParse(value?.trim() ?? '');
-                      return count == null || count < 1 || count > 16384
-                          ? i18n.pick('请输入 1～16384', 'Enter 1–16384')
-                          : null;
-                    },
+                    subtitle: Text(
+                      i18n.pick(
+                        '仅用于隔离测试网络，密钥将明文传输',
+                        'Isolated test networks only; secret is sent in cleartext',
+                      ),
+                    ),
+                    value: _allowInsecureSignal,
+                    onChanged: (v) =>
+                        setState(() => _allowInsecureSignal = v ?? false),
                   ),
-                  const SizedBox(height: 16),
-                  // 5. Network & ICE Traversal
-                  Text(
-                    i18n.pick(
-                      '5. 网络穿越与 STUN/TURN (Network & Traversal)',
-                      '5. Network & ICE Traversal',
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '强制轮换信令端绑定的 Ed25519 公钥 (-force-rekey)',
+                        'Force rotate bound Ed25519 key on signal server (-force-rekey)',
+                      ),
                     ),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                    subtitle: Text(
+                      i18n.pick(
+                        '需要配置集群密钥且信令端允许轮换，用于重装/更换节点密钥后覆盖旧绑定',
+                        'Requires signal secret and server support; overwrites existing node key binding',
+                      ),
                     ),
+                    value: _forceRekey,
+                    onChanged: (v) => setState(() => _forceRekey = v ?? false),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '使用临时内存 Ed25519 身份 (-ephemeral-identity)',
+                        'Use ephemeral in-memory Ed25519 identity (-ephemeral-identity)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      i18n.pick(
+                        '与 -identity-key 互斥；每次重启都会更换公钥指纹，不支持持久化分享链接',
+                        'Mutually exclusive with -identity-key; breaks pinned links across restarts',
+                      ),
+                    ),
+                    value: _ephemeralIdentity,
+                    onChanged: (v) =>
+                        setState(() => _ephemeralIdentity = v ?? false),
                   ),
                   const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _stunServersCtrl,
-                    decoration: InputDecoration(
-                      labelText: i18n.pick(
-                        '自定义 STUN 服务器列表 (-stun-servers)',
-                        'STUN Servers (-stun-servers)',
-                      ),
-                      hintText: 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302',
-                      helperText: i18n.pick(
-                        '逗号分隔的 STUN 地址（可在“网络诊断”测速后一键应用）',
-                        'Comma-separated STUN URLs (can be auto-filled from Diagnostics)',
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
-                        flex: 2,
                         child: TextFormField(
-                          controller: _turnUrlCtrl,
+                          controller: _identityKeyCtrl,
+                          enabled: !_ephemeralIdentity,
                           decoration: InputDecoration(
                             labelText: i18n.pick(
-                              'TURN 中继 URL (-turn-url)',
-                              'TURN URL (-turn-url)',
+                              '持久化 Ed25519 身份私钥路径 (-identity-key)',
+                              'Persistent Ed25519 Key Path (-identity-key)',
                             ),
-                            hintText: 'turn:relay.example.com:3478',
+                            hintText: i18n.pick(
+                              '留空自动在 GUI 数据目录生成并持久化',
+                              'Empty auto-manages key in GUI data directory',
+                            ),
                             border: const OutlineInputBorder(),
+                            prefixIcon: const Icon(Icons.key_outlined),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _turnUserCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'TURN 用户名 (-turn-user)',
-                              'TURN User',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _turnPassCtrl,
-                          obscureText: !_showTurnPass,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'TURN 凭证 (-turn-pass)',
-                              'TURN Pass',
-                            ),
-                            border: const OutlineInputBorder(),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                _showTurnPass
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                                size: 18,
-                              ),
-                              onPressed: () => setState(
-                                () => _showTurnPass = !_showTurnPass,
-                              ),
-                            ),
-                          ),
-                        ),
+                      OutlinedButton(
+                        onPressed: _ephemeralIdentity
+                            ? null
+                            : () => unawaited(_pickIdentityKey()),
+                        child: Text(i18n.t('common_browse')),
                       ),
                     ],
                   ),
@@ -869,79 +1003,32 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     children: [
                       Expanded(
                         child: TextFormField(
-                          controller: _proxyCtrl,
+                          controller: _stateFileCtrl,
                           decoration: InputDecoration(
                             labelText: i18n.pick(
-                              '出站代理 (-proxy)',
-                              'Outbound Proxy (-proxy)',
+                              '能力链接撤销状态文件路径 (-state-file)',
+                              'Capability Revocation State File (-state-file)',
                             ),
-                            hintText: 'socks5://127.0.0.1:1080',
+                            hintText: i18n.pick(
+                              '留空自动使用 <identity-key>.state.json',
+                              'Empty defaults to <identity-key>.state.json',
+                            ),
                             border: const OutlineInputBorder(),
+                            prefixIcon: const Icon(Icons.fact_check_outlined),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _sniCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'TLS SNI 混淆域名 (-sni)',
-                              'TLS SNI (-sni)',
-                            ),
-                            hintText: 'cdn.example.com',
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () => unawaited(_pickStateFile()),
+                        child: Text(i18n.t('common_browse')),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            i18n.pick(
-                              '允许信令密钥经非本机 ws:// 传输',
-                              'Allow the Signal secret over remote ws://',
-                            ),
-                          ),
-                          subtitle: Text(
-                            i18n.pick(
-                              '仅用于隔离测试网络，密钥将明文传输',
-                              'Isolated test networks only. The secret is sent in cleartext.',
-                            ),
-                          ),
-                          value: _allowInsecureSignal,
-                          onChanged: (v) =>
-                              setState(() => _allowInsecureSignal = v ?? false),
-                        ),
-                      ),
-                      Expanded(
-                        child: CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            i18n.pick(
-                              '信任目标服务证书 (-insecure-target)',
-                              'Skip Target TLS Verify (-insecure-target)',
-                            ),
-                          ),
-                          subtitle: Text(
-                            i18n.pick(
-                              '反代私有自签 HTTPS 服务时开启',
-                              'For self-signed HTTPS backends',
-                            ),
-                          ),
-                          value: _insecureTarget,
-                          onChanged: (v) =>
-                              setState(() => _insecureTarget = v ?? false),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_allowInsecureSignal || _insecureTarget) ...[
+
+                  if (_allowInsecureSignal ||
+                      (_mode == TunnelMode.target && _insecureTarget)) ...[
+                    const SizedBox(height: 10),
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -969,6 +1056,162 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       ),
                     ),
                   ],
+
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 8),
+
+                  // 4. Limits & Browser Isolation
+                  Text(
+                    i18n.pick(
+                      '4. 并发限制与浏览器隔离 (Limits & Isolation)',
+                      '4. Limits & Browser Isolation',
+                    ),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _maxStreamsCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: i18n.pick(
+                        '最大并发流 (-max-streams)',
+                        'Max Concurrent Streams (-max-streams)',
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final count = int.tryParse(value?.trim() ?? '');
+                      return count == null || count < 1 || count > 16384
+                          ? i18n.pick('请输入 1～16384', 'Enter 1–16384')
+                          : null;
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '请求跨源隔离 COOP/COEP (-cross-origin-isolated)',
+                        'Request Cross-Origin Isolation (-cross-origin-isolated)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      i18n.pick(
+                        '为需要 SharedArrayBuffer / 多线程 WASM 的前端应用启用 Portal COOP+COEP',
+                        'Enables Portal COOP/COEP for SharedArrayBuffer & threaded WASM apps',
+                      ),
+                    ),
+                    value: _crossOriginIsolated,
+                    onChanged: (v) =>
+                        setState(() => _crossOriginIsolated = v ?? false),
+                  ),
+
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  const SizedBox(height: 8),
+
+                  // 5. Network & ICE Traversal
+                  Text(
+                    i18n.pick(
+                      '5. 网络穿越与 STUN/TURN (Network & Traversal)',
+                      '5. Network & ICE Traversal',
+                    ),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '通过 mDNS 混淆局域网/Docker/VPN 本机 ICE 候选 (-ice-mdns)',
+                        'Obfuscate local host ICE candidates via mDNS (-ice-mdns)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      i18n.pick(
+                        '默认开启以隐藏内网 IP；仅在内网直连异常时关闭',
+                        'Enabled by default to hide LAN/Docker/VPN IPs',
+                      ),
+                    ),
+                    value: _iceMdns,
+                    onChanged: (v) => setState(() => _iceMdns = v ?? true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    controller: _stunServersCtrl,
+                    decoration: InputDecoration(
+                      labelText: i18n.pick(
+                        '自定义 STUN 服务器列表 (-stun-servers)',
+                        'STUN Servers (-stun-servers)',
+                      ),
+                      hintText: AgentProfile.defaultStunServers.join(','),
+                      helperText: i18n.pick(
+                        '逗号分隔的 STUN 地址，填 none 可禁用（也可在“网络诊断”测速后一键应用）',
+                        'Comma-separated STUN URLs, or "none" to disable',
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  AdaptiveFieldRow(
+                    availableWidth: dialogContentWidth,
+                    flexes: const [2, 1, 1],
+                    minItemWidth: 160,
+                    children: [
+                      TextFormField(
+                        controller: _turnUrlCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            'TURN 中继 URL (-turn-url)',
+                            'TURN URL (-turn-url)',
+                          ),
+                          hintText: 'turn:relay.example.com:3478',
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      TextFormField(
+                        controller: _turnUserCtrl,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            'TURN 用户名 (-turn-user)',
+                            'TURN User',
+                          ),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      TextFormField(
+                        controller: _turnPassCtrl,
+                        obscureText: !_showTurnPass,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick(
+                            'TURN 凭证 (-turn-pass)',
+                            'TURN Pass',
+                          ),
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _showTurnPass
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 18,
+                            ),
+                            onPressed: () => setState(
+                              () => _showTurnPass = !_showTurnPass,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
 
                   const SizedBox(height: 16),
                   const Divider(),
@@ -1058,9 +1301,18 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   ? _allowPublic
                   : false,
               portalUrl: _portalUrlCtrl.text.trim(),
-              identityKey: widget.initialProfile?.identityKey ?? '',
-              stateFile: widget.initialProfile?.stateFile ?? '',
-              upstreamHost: widget.initialProfile?.upstreamHost ?? '',
+              identityKey: _ephemeralIdentity
+                  ? ''
+                  : _identityKeyCtrl.text.trim(),
+              stateFile: _stateFileCtrl.text.trim(),
+              ephemeralIdentity: _ephemeralIdentity,
+              forceRekey: _forceRekey,
+              hideDotfiles: _hideDotfiles,
+              fileInlineActive: _fileInlineActive,
+              followSymlinks: _followSymlinks,
+              iceMdns: _iceMdns,
+              crossOriginIsolated: _crossOriginIsolated,
+              upstreamHost: _upstreamHostCtrl.text.trim(),
               maxStreams: int.tryParse(_maxStreamsCtrl.text.trim()) ?? 512,
               stunServers: stunList.isEmpty ? null : stunList,
               turnUrl: _turnUrlCtrl.text.trim(),

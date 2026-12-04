@@ -17,6 +17,13 @@ class AgentProfile {
   final String portalUrl;
   final String identityKey;
   final String stateFile;
+  final bool ephemeralIdentity;
+  final bool forceRekey;
+  final bool hideDotfiles;
+  final bool fileInlineActive;
+  final bool followSymlinks;
+  final bool iceMdns;
+  final bool crossOriginIsolated;
   final int maxStreams;
   final List<String> stunServers;
   final String turnUrl;
@@ -31,8 +38,8 @@ class AgentProfile {
   final bool autoStart;
 
   static const defaultStunServers = [
+    'stun:stun.cloudflare.com:3478',
     'stun:stun.l.google.com:19302',
-    'stun:stun1.l.google.com:19302',
   ];
 
   AgentProfile({
@@ -50,6 +57,13 @@ class AgentProfile {
     this.portalUrl = '',
     this.identityKey = '',
     this.stateFile = '',
+    this.ephemeralIdentity = false,
+    this.forceRekey = false,
+    this.hideDotfiles = true,
+    this.fileInlineActive = false,
+    this.followSymlinks = false,
+    this.iceMdns = true,
+    this.crossOriginIsolated = false,
     this.maxStreams = 512,
     List<String>? stunServers,
     this.turnUrl = '',
@@ -73,6 +87,13 @@ class AgentProfile {
     bool? allowPublic,
     String? identityKey,
     String? stateFile,
+    bool? ephemeralIdentity,
+    bool? forceRekey,
+    bool? hideDotfiles,
+    bool? fileInlineActive,
+    bool? followSymlinks,
+    bool? iceMdns,
+    bool? crossOriginIsolated,
     List<String>? stunServers,
     String? turnPass,
     String? proxy,
@@ -94,6 +115,13 @@ class AgentProfile {
     portalUrl: portalUrl,
     identityKey: identityKey ?? this.identityKey,
     stateFile: stateFile ?? this.stateFile,
+    ephemeralIdentity: ephemeralIdentity ?? this.ephemeralIdentity,
+    forceRekey: forceRekey ?? this.forceRekey,
+    hideDotfiles: hideDotfiles ?? this.hideDotfiles,
+    fileInlineActive: fileInlineActive ?? this.fileInlineActive,
+    followSymlinks: followSymlinks ?? this.followSymlinks,
+    iceMdns: iceMdns ?? this.iceMdns,
+    crossOriginIsolated: crossOriginIsolated ?? this.crossOriginIsolated,
     maxStreams: maxStreams,
     stunServers: stunServers ?? this.stunServers,
     turnUrl: turnUrl,
@@ -129,6 +157,13 @@ class AgentProfile {
     'portal_url': portalUrl,
     'identity_key': identityKey,
     'state_file': stateFile,
+    'ephemeral_identity': ephemeralIdentity,
+    'force_rekey': forceRekey,
+    'hide_dotfiles': hideDotfiles,
+    'file_inline_active': fileInlineActive,
+    'follow_symlinks': followSymlinks,
+    'ice_mdns': iceMdns,
+    'cross_origin_isolated': crossOriginIsolated,
     'max_streams': maxStreams,
     'stun_servers': stunServers,
     'turn_url': turnUrl,
@@ -155,6 +190,13 @@ class AgentProfile {
     if (node.isEmpty || signal is! String || signal.isEmpty || backends != 1) {
       throw const FormatException(
         'agent.yaml requires node_id, signal_url and exactly one backend.',
+      );
+    }
+    final ephemeral = map['ephemeral_identity'] as bool? ?? false;
+    final identityKey = (map['identity_key'] as String? ?? '').trim();
+    if (ephemeral && identityKey.isNotEmpty) {
+      throw const FormatException(
+        'ephemeral_identity and identity_key are mutually exclusive.',
       );
     }
     final stun = map['stun_servers'];
@@ -184,6 +226,7 @@ class AgentProfile {
     final wasSignedOnly =
         accessSecret.isEmpty &&
         ((json['sign_link'] as String?)?.trim().isNotEmpty ?? false);
+    final ephemeral = json['ephemeral_identity'] as bool? ?? false;
     return AgentProfile(
       id:
           json['id'] as String? ??
@@ -199,8 +242,15 @@ class AgentProfile {
       accessSecret: accessSecret,
       allowPublic: !wasSignedOnly && (json['allow_public'] as bool? ?? false),
       portalUrl: json['portal_url'] as String? ?? '',
-      identityKey: json['identity_key'] as String? ?? '',
+      identityKey: ephemeral ? '' : (json['identity_key'] as String? ?? ''),
       stateFile: json['state_file'] as String? ?? '',
+      ephemeralIdentity: ephemeral,
+      forceRekey: json['force_rekey'] as bool? ?? false,
+      hideDotfiles: json['hide_dotfiles'] as bool? ?? true,
+      fileInlineActive: json['file_inline_active'] as bool? ?? false,
+      followSymlinks: json['follow_symlinks'] as bool? ?? false,
+      iceMdns: json['ice_mdns'] as bool? ?? true,
+      crossOriginIsolated: json['cross_origin_isolated'] as bool? ?? false,
       maxStreams: (json['max_streams'] as int? ?? 512).clamp(1, 16384),
       stunServers: (json['stun_servers'] as List<dynamic>?)
           ?.cast<String>()
@@ -238,14 +288,25 @@ class AgentProfile {
       if (includeSecrets && accessSecret.isNotEmpty)
         'access_secret': accessSecret,
       if (allowPublic) 'allow_public': true,
-      if (identityKey.isNotEmpty) 'identity_key': identityKey,
+      if (forceRekey) 'force_rekey': true,
+      if (ephemeralIdentity) 'ephemeral_identity': true,
+      if (!ephemeralIdentity && identityKey.isNotEmpty)
+        'identity_key': identityKey,
       if (stateFile.isNotEmpty) 'state_file': stateFile,
       if (allowInsecureSignal) 'allow_insecure_signal': true,
-      if (insecureTarget) 'insecure_target': true,
-      if (proxy.isNotEmpty && (includeSecrets || !_proxyHasCredentials))
-        'proxy_url': proxy,
-      if (sni.isNotEmpty) 'sni': sni,
-      if (upstreamHost.isNotEmpty) 'upstream_host': upstreamHost,
+      if (mode == TunnelMode.target) ...{
+        if (insecureTarget) 'insecure_target': true,
+        if (proxy.isNotEmpty && (includeSecrets || !_proxyHasCredentials))
+          'proxy_url': proxy,
+        if (sni.isNotEmpty) 'sni': sni,
+        if (upstreamHost.isNotEmpty) 'upstream_host': upstreamHost,
+      } else ...{
+        if (!hideDotfiles) 'hide_dotfiles': false,
+        if (fileInlineActive) 'file_inline_active': true,
+        if (followSymlinks) 'follow_symlinks': true,
+      },
+      if (!iceMdns) 'ice_mdns': false,
+      if (crossOriginIsolated) 'cross_origin_isolated': true,
       'max_streams': maxStreams,
       'stun_servers': stunServers.join(','),
       if (turnUrl.isNotEmpty) 'turn_url': turnUrl,
