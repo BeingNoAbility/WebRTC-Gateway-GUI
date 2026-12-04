@@ -10,7 +10,7 @@ class UpdateService {
     'https://ghproxy.net/',
     'https://mirror.ghproxy.com/',
     'https://cf.ghproxy.cc/',
-    '直接访问 (Direct)',
+    '',
   ];
 
   static String guiReleasePage(String tag) =>

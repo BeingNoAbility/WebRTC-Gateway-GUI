@@ -335,4 +335,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(scaledTransforms, findsNothing);
   });
+
+  testWidgets('ShareDialog disables capability minting for ephemeral identity nodes', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final profile = AgentProfile(
+      id: 'p_ephemeral',
+      name: 'Temp Node',
+      nodeId: 'temp-node',
+      signalUrl: 'wss://signal.example.com/ws',
+      accessSecret: 'secret',
+      ephemeralIdentity: true,
+    );
+    final appState = await createTestAppState(activeAgent: profile);
+    addTearDown(appState.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: MaterialApp(
+          home: Scaffold(body: ShareDialog(profile: profile)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('-ephemeral-identity'), findsOneWidget);
+    final issueButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '签发链接'),
+    );
+    expect(issueButton.onPressed, isNull);
+  });
+
+  testWidgets('AgentListView adapts cleanly to narrow viewport at 1.5x UI scale', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final appState = await createTestAppState();
+    addTearDown(appState.dispose);
+    appState.setAutoDpi(false);
+    appState.setCustomDpiScale(1.5);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const WebRTCGatewayApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    appState.setTabIndex(1);
+    await tester.pumpAndSettle();
+    expect(find.text(AppI18n().t('agent_list_title')), findsOneWidget);
+  });
 }

@@ -37,6 +37,8 @@ class AppState extends ChangeNotifier {
   String? get selectedLogProfileId => _selectedLogProfileId;
 
   late SignalServerConfig signalConfig;
+  int _signalConfigRevision = 0;
+  int get signalConfigRevision => _signalConfigRevision;
   late AppSettings appSettings;
 
   Timer? _metricsTimer;
@@ -327,6 +329,7 @@ class AppState extends ChangeNotifier {
       },
     );
     signalConfig = configRepo.signalConfig;
+    if (res['signal'] == true) _signalConfigRevision++;
     appSettings = configRepo.settings;
     AppI18n().setLocale(appSettings.locale);
     notifyListeners();

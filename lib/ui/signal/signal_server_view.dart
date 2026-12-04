@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../core/ui_scale.dart';
 import '../../models/runtime_state.dart';
+import '../../models/signal_profile.dart';
 import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
 import '../logs/live_log_dialog.dart';
@@ -53,11 +54,38 @@ class _SignalServerViewState extends State<SignalServerView> {
   final ScrollController _signalLogScrollCtrl = ScrollController();
   bool _signalLogsAutoScroll = true;
   int _lastSignalLogVersion = -1;
+  int _syncedConfigRevision = -1;
+
+  void _applyConfigToControllers(SignalServerConfig cfg) {
+    _addrCtrl.text = cfg.addr;
+    _staticCtrl.text = cfg.staticDir;
+    _metricsCtrl.text = cfg.metricsAddr;
+    _tlsAuto = cfg.tlsAuto;
+    _autoStart = cfg.autoStart;
+    _tlsCertCtrl.text = cfg.tlsCert;
+    _tlsKeyCtrl.text = cfg.tlsKey;
+    _sandboxOriginCtrl.text = cfg.sandboxOrigin;
+    _portalOriginCtrl.text = cfg.portalOrigin;
+    _nodeSecretsFileCtrl.text = cfg.nodeSecretsFile;
+    _boundKeysFileCtrl.text = cfg.boundKeysFile;
+    _dev = cfg.dev;
+    _allowSameSiteSandbox = cfg.allowSameSiteSandbox;
+    _allowAllOrigins = cfg.allowAllOrigins;
+    _allowAnonymousAgents = cfg.allowAnonymousAgents;
+    _allowForceRekey = cfg.allowForceRekey;
+    _signalSecretCtrl.text = cfg.signalSecret;
+    _trustedProxiesCtrl.text = cfg.trustedProxies;
+    _clientIpHeaderCtrl.text = cfg.clientIpHeader;
+    _maxIpConnsCtrl.text = cfg.maxIpConns.toString();
+    _maxIpMsgsCtrl.text = cfg.maxIpMsgs.toString();
+  }
 
   @override
   void initState() {
     super.initState();
-    final cfg = context.read<AppState>().signalConfig;
+    final appState = context.read<AppState>();
+    _syncedConfigRevision = appState.signalConfigRevision;
+    final cfg = appState.signalConfig;
     _addrCtrl = TextEditingController(text: cfg.addr);
     _staticCtrl = TextEditingController(text: cfg.staticDir);
     _metricsCtrl = TextEditingController(text: cfg.metricsAddr);
@@ -295,6 +323,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    if (_syncedConfigRevision != state.signalConfigRevision) {
+      _syncedConfigRevision = state.signalConfigRevision;
+      _applyConfigToControllers(state.signalConfig);
+    }
     final i18n = AppI18n();
     final isRunning = state.isSignalRunning();
     final runtime = state.signalState;
@@ -1316,6 +1348,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                                   itemBuilder: (ctx, idx) {
                                     final line = logs[idx];
                                     return InkWell(
+                                      borderRadius: BorderRadius.circular(6),
                                       onTap: () {
                                         unawaited(
                                           Clipboard.setData(

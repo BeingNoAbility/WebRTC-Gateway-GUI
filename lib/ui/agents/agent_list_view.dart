@@ -362,9 +362,309 @@ class _AgentCard extends StatelessWidget {
 
     final isPublic = profile.allowPublic;
     final hasPassword = profile.accessSecret.isNotEmpty;
+    final statusDot = Container(
+      width: 12,
+      height: 12,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: statusColor,
+        boxShadow: isRunning
+            ? [
+                BoxShadow(
+                  color: Colors.green.withValues(alpha: 0.5),
+                  blurRadius: 8,
+                  spreadRadius: 2,
+                ),
+              ]
+            : null,
+      ),
+    );
+
+    final profileInfo = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              profile.name,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
+              overflow: TextOverflow.ellipsis,
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.blueAccent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                profile.nodeId,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.blueAccent,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: (isPublic ? Colors.amber : Colors.green)
+                    .withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                isPublic
+                    ? i18n.t('agent_public_badge')
+                    : hasPassword
+                    ? i18n.t('agent_protected_badge')
+                    : i18n.pick('待设置访问权限', 'Access setup required'),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: isPublic
+                      ? Colors.amber.shade800
+                      : hasPassword
+                      ? Colors.green
+                      : muted,
+                ),
+              ),
+            ),
+            if (profile.autoStart)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.teal.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  i18n.t('agent_autostart_badge'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.teal,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Icon(modeIcon, size: 16, color: muted),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                modeDesc,
+                style: TextStyle(
+                  color: colorScheme.onSurface,
+                  fontSize: 13,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final runtimeMeta = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${i18n.pick("状态", "Status")}: $statusText',
+          style: TextStyle(
+            color: statusColor,
+            fontWeight: FontWeight.w600,
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 4),
+        if (isRunning && runtime.metricsPort != null) ...[
+          Text(
+            '${i18n.pick("监控端口", "Metrics")}: :${runtime.metricsPort} | PID: ${runtime.pid ?? "-"}',
+            style: TextStyle(color: muted, fontSize: 12),
+          ),
+        ] else if (isError && runtime.lastError != null) ...[
+          Tooltip(
+            message: runtime.lastError!,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () {
+                unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(
+                        i18n.pick('启动错误详情', 'Error Details'),
+                      ),
+                      content: SelectableText(runtime.lastError!),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(i18n.t('common_close')),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+              child: Text(
+                runtime.lastError!,
+                style: const TextStyle(
+                  color: Colors.redAccent,
+                  fontSize: 11.5,
+                  decoration: TextDecoration.underline,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final actionWidgets = <Widget>[
+      IconButton(
+        tooltip: i18n.pick('快速分享', 'Quick Share'),
+        icon: const Icon(
+          Icons.qr_code_2_rounded,
+          color: Colors.blueAccent,
+        ),
+        onPressed: () => ShareDialog.show(context, profile),
+      ),
+      IconButton(
+        tooltip: i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
+        icon: const Icon(Icons.save_alt_rounded, color: Colors.teal),
+        onPressed: () async {
+          final yamlStr = profile.toYamlString();
+          final bytes = Uint8List.fromList(utf8.encode(yamlStr));
+          final uri = await FilePicker.saveFile(
+            dialogTitle: i18n.pick(
+              '导出 agent.yaml（不含密码）',
+              'Export agent.yaml',
+            ),
+            fileName: 'agent.${profile.nodeId}.yaml',
+            bytes: bytes,
+          );
+          if (uri != null && context.mounted) {
+            final displayPath = uri.scheme == 'file'
+                ? uri.toFilePath()
+                : uri.toString();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  i18n.pick(
+                    '已导出到: $displayPath',
+                    'Exported to: $displayPath',
+                  ),
+                ),
+              ),
+            );
+          }
+        },
+      ),
+      IconButton(
+        tooltip: i18n.pick('查看实时日志', 'Live Logs'),
+        icon: const Icon(
+          Icons.receipt_long_rounded,
+          color: Colors.indigo,
+        ),
+        onPressed: () {
+          LiveLogDialog.show(
+            context,
+            title: '${profile.name} (${profile.nodeId})',
+            profileId: profile.id,
+          );
+        },
+      ),
+      IconButton(
+        tooltip: isBusy
+            ? i18n.pick('运行中无法编辑，请先停止节点', 'Stop node before editing')
+            : i18n.pick('编辑配置', 'Edit'),
+        icon: const Icon(Icons.edit_outlined),
+        onPressed: isBusy
+            ? null
+            : () {
+                AgentEditDialog.show(
+                  context,
+                  profile: profile,
+                  existingProfiles: state.profiles,
+                  onSave: state.updateProfile,
+                );
+              },
+      ),
+      IconButton(
+        tooltip: isBusy
+            ? i18n.pick('运行中无法删除，请先停止节点', 'Stop node before deleting')
+            : i18n.pick('删除节点', 'Delete'),
+        icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+        onPressed: isBusy
+            ? null
+            : () {
+                unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text(
+                        i18n.pick('确认删除节点', 'Confirm Deletion'),
+                      ),
+                      content: Text(
+                        i18n.pick(
+                          '确定要删除 "${profile.name}" 吗？此操作无法撤销。',
+                          'Delete "${profile.name}"? This cannot be undone.',
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(i18n.t('common_cancel')),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: Colors.redAccent,
+                          ),
+                          onPressed: () {
+                            unawaited(state.deleteProfile(profile.id));
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Text(i18n.t('common_delete')),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+      ),
+      const SizedBox(width: 8),
+      Switch(
+        value: isRunning || isStarting,
+        activeThumbColor: Colors.green,
+        onChanged: isStopping
+            ? null
+            : (val) => unawaited(onToggleStart(val)),
+      ),
+    ];
+
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
@@ -376,314 +676,55 @@ class _AgentCard extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Row(
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: statusColor,
-                boxShadow: isRunning
-                    ? [
-                        BoxShadow(
-                          color: Colors.green.withValues(alpha: 0.5),
-                          blurRadius: 8,
-                          spreadRadius: 2,
-                        ),
-                      ]
-                    : null,
-              ),
-            ),
-            const SizedBox(width: 16),
-
-            // Profile info
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= 720) {
+              return Row(
                 children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        profile.name,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.blueAccent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          profile.nodeId,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.blueAccent,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: (isPublic ? Colors.amber : Colors.green)
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          isPublic
-                              ? i18n.t('agent_public_badge')
-                              : hasPassword
-                              ? i18n.t('agent_protected_badge')
-                              : i18n.pick('待设置访问权限', 'Access setup required'),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: isPublic
-                                ? Colors.amber.shade800
-                                : hasPassword
-                                ? Colors.green
-                                : muted,
-                          ),
-                        ),
-                      ),
-                      if (profile.autoStart)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.teal.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            i18n.t('agent_autostart_badge'),
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.teal,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(modeIcon, size: 16, color: muted),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          modeDesc,
-                          style: TextStyle(
-                            color: colorScheme.onSurface,
-                            fontSize: 13,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
+                  statusDot,
+                  const SizedBox(width: 16),
+                  Expanded(flex: 3, child: profileInfo),
+                  Expanded(flex: 2, child: runtimeMeta),
+                  ...actionWidgets,
                 ],
-              ),
-            ),
-
-            // Runtime metadata
-            Expanded(
-              flex: 2,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${i18n.pick("状态", "Status")}: $statusText',
-                    style: TextStyle(
-                      color: statusColor,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: statusDot,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  if (isRunning && runtime.metricsPort != null) ...[
-                    Text(
-                      '${i18n.pick("监控端口", "Metrics")}: :${runtime.metricsPort} | PID: ${runtime.pid ?? "-"}',
-                      style: TextStyle(color: muted, fontSize: 12),
-                    ),
-                  ] else if (isError && runtime.lastError != null) ...[
-                    Tooltip(
-                      message: runtime.lastError!,
-                      child: InkWell(
-                        onTap: () {
-                          unawaited(
-                            showDialog<void>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: Text(
-                                  i18n.pick('启动错误详情', 'Error Details'),
-                                ),
-                                content: SelectableText(runtime.lastError!),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.of(ctx).pop(),
-                                    child: Text(i18n.t('common_close')),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                        child: Text(
-                          runtime.lastError!,
-                          style: const TextStyle(
-                            color: Colors.redAccent,
-                            fontSize: 11.5,
-                            decoration: TextDecoration.underline,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          profileInfo,
+                          const SizedBox(height: 8),
+                          runtimeMeta,
+                        ],
                       ),
                     ),
                   ],
-                ],
-              ),
-            ),
-
-            IconButton(
-              tooltip: i18n.pick('快速分享', 'Quick Share'),
-              icon: const Icon(
-                Icons.qr_code_2_rounded,
-                color: Colors.blueAccent,
-              ),
-              onPressed: () => ShareDialog.show(context, profile),
-            ),
-            IconButton(
-              tooltip: i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
-              icon: const Icon(Icons.save_alt_rounded, color: Colors.teal),
-              onPressed: () async {
-                final yamlStr = profile.toYamlString();
-                final bytes = Uint8List.fromList(utf8.encode(yamlStr));
-                final uri = await FilePicker.saveFile(
-                  dialogTitle: i18n.pick(
-                    '导出 agent.yaml（不含密码）',
-                    'Export agent.yaml',
+                ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 2,
+                    runSpacing: 4,
+                    children: actionWidgets,
                   ),
-                  fileName: 'agent.${profile.nodeId}.yaml',
-                  bytes: bytes,
-                );
-                if (uri != null && context.mounted) {
-                  final displayPath = uri.scheme == 'file'
-                      ? uri.toFilePath()
-                      : uri.toString();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        i18n.pick(
-                          '已导出到: $displayPath',
-                          'Exported to: $displayPath',
-                        ),
-                      ),
-                    ),
-                  );
-                }
-              },
-            ),
-            IconButton(
-              tooltip: i18n.pick('查看实时日志', 'Live Logs'),
-              icon: const Icon(
-                Icons.receipt_long_rounded,
-                color: Colors.indigo,
-              ),
-              onPressed: () {
-                LiveLogDialog.show(
-                  context,
-                  title: '${profile.name} (${profile.nodeId})',
-                  profileId: profile.id,
-                );
-              },
-            ),
-            IconButton(
-              tooltip: isBusy
-                  ? i18n.pick('运行中无法编辑，请先停止节点', 'Stop node before editing')
-                  : i18n.pick('编辑配置', 'Edit'),
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: isBusy
-                  ? null
-                  : () {
-                      AgentEditDialog.show(
-                        context,
-                        profile: profile,
-                        existingProfiles: state.profiles,
-                        onSave: state.updateProfile,
-                      );
-                    },
-            ),
-            IconButton(
-              tooltip: isBusy
-                  ? i18n.pick('运行中无法删除，请先停止节点', 'Stop node before deleting')
-                  : i18n.pick('删除节点', 'Delete'),
-              icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-              onPressed: isBusy
-                  ? null
-                  : () {
-                      unawaited(
-                        showDialog<void>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: Text(
-                              i18n.pick('确认删除节点', 'Confirm Deletion'),
-                            ),
-                            content: Text(
-                              i18n.pick(
-                                '确定要删除 "${profile.name}" 吗？此操作无法撤销。',
-                                'Delete "${profile.name}"? This cannot be undone.',
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.of(ctx).pop(),
-                                child: Text(i18n.t('common_cancel')),
-                              ),
-                              FilledButton(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: Colors.redAccent,
-                                ),
-                                onPressed: () {
-                                  unawaited(state.deleteProfile(profile.id));
-                                  Navigator.of(ctx).pop();
-                                },
-                                child: Text(i18n.t('common_delete')),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-            ),
-
-            const SizedBox(width: 8),
-            Switch(
-              value: isRunning || isStarting,
-              activeThumbColor: Colors.green,
-              onChanged: isStopping
-                  ? null
-                  : (val) => unawaited(onToggleStart(val)),
-            ),
-          ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

@@ -964,9 +964,9 @@ class _SettingsViewState extends State<SettingsView> {
                         child: DropdownButton<String>(
                           isExpanded: true,
                           value: UpdateService.presetMirrors.contains(
-                            _mirrorCtrl.text,
+                            _mirrorCtrl.text.trim(),
                           )
-                              ? _mirrorCtrl.text
+                              ? _mirrorCtrl.text.trim()
                               : null,
                           hint: Text(i18n.pick('选择公共代理预设', 'Mirror preset')),
                           underline: const SizedBox(),
@@ -974,7 +974,9 @@ class _SettingsViewState extends State<SettingsView> {
                             return DropdownMenuItem(
                               value: mirror,
                               child: Text(
-                                mirror,
+                                mirror.isEmpty
+                                    ? i18n.pick('直接访问 (Direct)', 'Direct (No Mirror)')
+                                    : mirror,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontSize: 13),
                               ),

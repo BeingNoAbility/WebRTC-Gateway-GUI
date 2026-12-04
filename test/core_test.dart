@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
+import 'package:webrtc_gateway_gui/services/autostart_service.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/diagnostic_service.dart';
 import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
@@ -449,6 +450,41 @@ max_streams: 1024
           'https://ghproxy.net/',
         ),
         'https://ghproxy.net/https://github.com/project',
+      );
+    });
+
+    test('buildSignalArgs omits non-dev origin flags when dev mode is enabled', () {
+      final devSignal = SignalServerConfig(
+        dev: true,
+        portalOrigin: 'https://portal.example.com',
+        sandboxOrigin: 'https://*.sbx.example.com',
+        allowSameSiteSandbox: true,
+      );
+      final args = ProcessSupervisor.buildSignalArgs(devSignal);
+      expect(args, contains('-dev'));
+      expect(args, isNot(contains('-portal-origin')));
+      expect(args, isNot(contains('-sandbox-origin')));
+      expect(args, isNot(contains('-allow-same-site-sandbox')));
+    });
+
+    test('AutostartService resolves macOS .app bundle root for login items', () {
+      expect(
+        AutostartService.resolveMacOSLoginItemPath(
+          '/Applications/webrtc_gateway_gui.app/Contents/MacOS/webrtc_gateway_gui',
+        ),
+        '/Applications/webrtc_gateway_gui.app',
+      );
+      expect(
+        AutostartService.resolveMacOSLoginItemPath('/usr/local/bin/webrtc-gui'),
+        '/usr/local/bin/webrtc-gui',
+      );
+    });
+
+    test('UpdateService direct preset uses empty string cleanly', () {
+      expect(UpdateService.presetMirrors, contains(''));
+      expect(
+        UpdateService.formatUrlWithMirror('https://github.com/project', ''),
+        'https://github.com/project',
       );
     });
   });

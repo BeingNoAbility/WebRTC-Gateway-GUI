@@ -74,6 +74,10 @@ class _ShareDialogState extends State<ShareDialog> {
         maxConnections: maxConnections,
       );
       if (mounted) setState(() => _share = issued);
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -146,6 +150,10 @@ class _ShareDialogState extends State<ShareDialog> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(i18n.pick('已撤销链接', 'Link revoked'))),
       );
+    } on StateError catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -197,6 +205,8 @@ class _ShareDialogState extends State<ShareDialog> {
         : '${localizations.formatMediumDate(expiry)} '
               '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(expiry))}';
     final shares = GatewayShareService(state.supervisor.runAgentCommand);
+    final isEphemeral = profile.ephemeralIdentity;
+    final capDisabled = _busy || isEphemeral;
     final heading = share != null
         ? i18n.pick('临时访客链接', 'Temporary visitor link')
         : pin != null
@@ -299,6 +309,19 @@ class _ShareDialogState extends State<ShareDialog> {
                 i18n.pick('签发临时分享', 'Issue a temporary link'),
                 style: Theme.of(context).textTheme.titleSmall,
               ),
+              if (isEphemeral) ...[
+                const SizedBox(height: 6),
+                Text(
+                  i18n.pick(
+                    '此节点启用了临时内存身份 (-ephemeral-identity)，不支持签发或撤销持久化临时分享链接。',
+                    'This node uses ephemeral identity (-ephemeral-identity) and cannot issue or revoke persistent share links.',
+                  ),
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               DropdownButtonFormField<int>(
                 initialValue: _expireHours,
@@ -316,7 +339,7 @@ class _ShareDialogState extends State<ShareDialog> {
                       ),
                     ),
                 ],
-                onChanged: _busy
+                onChanged: capDisabled
                     ? null
                     : (value) {
                         if (value != null) setState(() => _expireHours = value);
@@ -325,7 +348,7 @@ class _ShareDialogState extends State<ShareDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: _path,
-                enabled: !_busy,
+                enabled: !capDisabled,
                 decoration: InputDecoration(
                   labelText: i18n.pick('路径范围（可选）', 'Path scope (optional)'),
                   hintText: '/public',
@@ -334,7 +357,7 @@ class _ShareDialogState extends State<ShareDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: _maxConnections,
-                enabled: !_busy,
+                enabled: !capDisabled,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: InputDecoration(
@@ -347,7 +370,7 @@ class _ShareDialogState extends State<ShareDialog> {
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: _readOnly,
-                onChanged: _busy
+                onChanged: capDisabled
                     ? null
                     : (value) => setState(() => _readOnly = value ?? false),
                 title: Text(i18n.pick('只读访问', 'Read-only access')),
@@ -355,7 +378,7 @@ class _ShareDialogState extends State<ShareDialog> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: FilledButton(
-                  onPressed: _busy
+                  onPressed: capDisabled
                       ? null
                       : () => unawaited(_mint(profile, shares)),
                   child: Text(i18n.pick('签发链接', 'Issue link')),
@@ -367,7 +390,7 @@ class _ShareDialogState extends State<ShareDialog> {
                 children: [
                   TextField(
                     controller: _previousLink,
-                    enabled: !_busy,
+                    enabled: !capDisabled,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: InputDecoration(
@@ -375,7 +398,7 @@ class _ShareDialogState extends State<ShareDialog> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _busy
+                    onPressed: capDisabled
                         ? null
                         : () => unawaited(_revoke(profile, shares)),
                     child: Text(i18n.pick('撤销链接', 'Revoke link')),

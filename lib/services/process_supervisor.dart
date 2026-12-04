@@ -246,12 +246,14 @@ class ProcessSupervisor {
     ],
     ..._option('-node-secrets-file', config.nodeSecretsFile),
     ..._option('-bound-keys-file', config.boundKeysFile),
-    ..._option('-portal-origin', config.portalOrigin),
-    ..._option('-sandbox-origin', config.sandboxOrigin),
+    if (!config.dev) ...[
+      ..._option('-portal-origin', config.portalOrigin),
+      ..._option('-sandbox-origin', config.sandboxOrigin),
+      if (config.allowSameSiteSandbox) '-allow-same-site-sandbox',
+    ],
     ..._option('-trusted-proxies', config.trustedProxies),
     ..._option('-client-ip-header', config.clientIpHeader),
     if (config.dev) '-dev',
-    if (config.allowSameSiteSandbox) '-allow-same-site-sandbox',
     if (config.allowAllOrigins) '-allow-all-origins',
     if (config.allowAnonymousAgents) '-allow-anonymous-agents',
     if (config.allowForceRekey != null)

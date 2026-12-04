@@ -4,6 +4,19 @@ import 'package:path/path.dart' as p;
 class AutostartService {
   static const String appKey = 'WebRTCGatewayGUI';
 
+  /// Resolves `.../App.app/Contents/MacOS/binary` to `.../App.app` for macOS
+  /// Login Items, falling back to [executablePath] when not inside a bundle.
+  static String resolveMacOSLoginItemPath(String executablePath) {
+    final normalized = p.normalize(executablePath);
+    final marker = '${p.separator}Contents${p.separator}MacOS${p.separator}';
+    final idx = normalized.indexOf(marker);
+    if (idx > 0) {
+      final candidate = normalized.substring(0, idx);
+      if (candidate.endsWith('.app')) return candidate;
+    }
+    return normalized;
+  }
+
   /// Checks if start-on-boot is currently enabled on the host system.
   Future<bool> isEnabled() async {
     try {
@@ -22,7 +35,7 @@ class AutostartService {
         );
         return await file.exists();
       } else if (Platform.isMacOS) {
-        final exe = Platform.resolvedExecutable.replaceAll('"', r'\"');
+        final exe = resolveMacOSLoginItemPath(Platform.resolvedExecutable).replaceAll('"', r'\"');
         final res = await Process.run('osascript', [
           '-e',
           'tell application "System Events" to get name of every login item whose path contains "$exe"',
@@ -93,7 +106,7 @@ StartupNotify=false
           return true;
         }
       } else if (Platform.isMacOS) {
-        final escapedExe = exePath.replaceAll('"', r'\"');
+        final escapedExe = resolveMacOSLoginItemPath(exePath).replaceAll('"', r'\"');
         if (enable) {
           final script =
               'tell application "System Events" to make login item at end with properties {path:"$escapedExe", hidden:true}';

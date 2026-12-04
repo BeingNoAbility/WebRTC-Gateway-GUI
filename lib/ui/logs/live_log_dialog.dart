@@ -267,6 +267,7 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                         ),
                         const Spacer(),
                         InkWell(
+                          borderRadius: BorderRadius.circular(6),
                           onTap: () => setState(() => _autoScroll = true),
                           child: Text(
                             i18n.pick('恢复', 'Resume'),
@@ -328,6 +329,7 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                                 }
 
                                 return InkWell(
+                                  borderRadius: BorderRadius.circular(6),
                                   onTap: () {
                                     unawaited(
                                       Clipboard.setData(

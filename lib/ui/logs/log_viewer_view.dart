@@ -244,6 +244,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                               }
 
                               return InkWell(
+                                borderRadius: BorderRadius.circular(6),
                                 onTap: () {
                                   unawaited(
                                     Clipboard.setData(ClipboardData(text: line)),

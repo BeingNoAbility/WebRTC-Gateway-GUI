@@ -100,6 +100,9 @@ ThemeData applyAdaptiveUiScale(ThemeData base, double uiScale) {
       ),
     ),
     listTileTheme: base.listTileTheme.copyWith(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10 * s),
+      ),
       horizontalTitleGap: 14 * s,
       minVerticalPadding: 6 * s,
     ),
