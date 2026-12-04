@@ -1,12 +1,6 @@
 import 'dart:collection';
 
-enum ProcessStatus {
-  stopped,
-  starting,
-  running,
-  stopping,
-  error,
-}
+enum ProcessStatus { stopped, starting, running, stopping, error }
 
 class AgentRuntimeState {
   final String profileId;
@@ -15,7 +9,7 @@ class AgentRuntimeState {
   int? metricsPort;
   DateTime? startTime;
   String? lastError;
-  String? generatedShareLink;
+  String? pinnedPortalUrl;
   int generation;
   int logVersion;
   final ListQueue<String> _recentLogs;
@@ -28,7 +22,7 @@ class AgentRuntimeState {
     this.metricsPort,
     this.startTime,
     this.lastError,
-    this.generatedShareLink,
+    this.pinnedPortalUrl,
     this.generation = 0,
     this.logVersion = 0,
     List<String>? logs,

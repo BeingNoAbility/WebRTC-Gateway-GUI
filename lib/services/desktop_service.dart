@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:connectivity_plus/connectivity_plus.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -8,29 +8,27 @@ import 'package:path_provider/path_provider.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
+
 import '../core/i18n.dart';
 import '../models/app_settings.dart';
+import '../models/runtime_state.dart';
 import '../state/app_state.dart';
 
 class DesktopService with TrayListener, WindowListener {
   final AppState appState;
-  final Connectivity _connectivity = Connectivity();
 
   static VoidCallback? onRequestClosePrompt;
   static DesktopService? instance;
 
   int _lastRunningCount = -1;
-  bool _lastSignalRunning = false;
+  ProcessStatus? _lastSignalStatus;
+  bool _lastHasStoppableAgents = false;
   int _lastProfilesCount = -1;
   String _lastLocale = '';
   bool _isUpdatingTray = false;
   bool _trayIconInitialized = false;
+  bool _isExiting = false;
   String? _cachedTrayIconPath;
-
-  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
-  Timer? _networkHealTimer;
-  bool _wasOffline = false;
-  bool _hasSeenConnectivityEvent = false;
 
   DesktopService(this.appState) {
     instance = this;
@@ -68,24 +66,25 @@ class DesktopService with TrayListener, WindowListener {
       await _updateTray();
       appState.addListener(_onAppStateChanged);
     } catch (_) {}
-
-    _setupNetworkWatcher();
   }
 
   void _onAppStateChanged() {
-    final isSignalRunning = appState.isSignalRunning();
+    final signalStatus = appState.signalState.status;
+    final hasStoppableAgents = appState.hasStoppableAgents;
     final runningNodes = appState.runningCount;
     final profilesCount = appState.profiles.length;
     final locale = AppI18n().currentLocale;
 
-    if (isSignalRunning == _lastSignalRunning &&
+    if (signalStatus == _lastSignalStatus &&
+        hasStoppableAgents == _lastHasStoppableAgents &&
         runningNodes == _lastRunningCount &&
         profilesCount == _lastProfilesCount &&
         locale == _lastLocale) {
       return;
     }
 
-    _lastSignalRunning = isSignalRunning;
+    _lastSignalStatus = signalStatus;
+    _lastHasStoppableAgents = hasStoppableAgents;
     _lastRunningCount = runningNodes;
     _lastProfilesCount = profilesCount;
     _lastLocale = locale;
@@ -158,47 +157,46 @@ class DesktopService with TrayListener, WindowListener {
 
       final isEn = AppI18n().currentLocale == 'en';
       final isSignalRunning = appState.isSignalRunning();
+      final signalStatus = appState.signalState.status;
+      final canStopSignal =
+          isSignalRunning || signalStatus == ProcessStatus.starting;
       final runningNodes = appState.runningCount;
       final tooltip = isEn
           ? (isSignalRunning
-              ? 'WebRTC Gateway ($runningNodes agents running | Signal online)'
-              : 'WebRTC Gateway ($runningNodes agents running)')
+                ? 'WebRTC Gateway ($runningNodes agents running | Signal online)'
+                : 'WebRTC Gateway ($runningNodes agents running)')
           : (isSignalRunning
-              ? 'WebRTC Gateway ($runningNodes 节点运行中 | 信令服务在线)'
-              : 'WebRTC Gateway ($runningNodes 节点运行中)');
+                ? 'WebRTC Gateway ($runningNodes 节点运行中 | 信令服务在线)'
+                : 'WebRTC Gateway ($runningNodes 节点运行中)');
       await trayManager.setToolTip(tooltip);
 
       // NOTE: Do NOT attach MenuItem.onClick here because tray_manager invokes BOTH
       // MenuItem.onClick and TrayListener.onTrayMenuItemClick on every click.
       final menuItems = <MenuItem>[
-        MenuItem(
-          key: 'show',
-          label: isEn ? 'Show Window' : '显示主窗口',
-        ),
-        MenuItem(
-          key: 'hide',
-          label: isEn ? 'Hide to Tray' : '隐藏到托盘',
-        ),
+        MenuItem(key: 'show', label: isEn ? 'Show Window' : '显示主窗口'),
+        MenuItem(key: 'hide', label: isEn ? 'Hide to Tray' : '隐藏到托盘'),
         MenuItem.separator(),
         MenuItem(
           key: 'start_all',
           label: isEn
               ? 'Start All Agents (${appState.profiles.length})'
               : '启动全部穿透节点 (${appState.profiles.length} 个)',
-          disabled: appState.profiles.isEmpty ||
+          disabled:
+              appState.profiles.isEmpty ||
               runningNodes == appState.profiles.length,
         ),
         MenuItem(
           key: 'stop_all',
           label: isEn ? 'Stop All Agents' : '停止全部穿透节点',
-          disabled: runningNodes == 0,
+          disabled: !appState.hasStoppableAgents,
         ),
         MenuItem.separator(),
         MenuItem(
           key: 'toggle_signal',
-          label: isSignalRunning
+          label: canStopSignal
               ? (isEn ? 'Stop Signal Server' : '停止信令服务')
               : (isEn ? 'Start Signal Server' : '启动信令服务'),
+          disabled: signalStatus == ProcessStatus.stopping,
         ),
       ];
 
@@ -213,10 +211,7 @@ class DesktopService with TrayListener, WindowListener {
 
       menuItems.addAll([
         MenuItem.separator(),
-        MenuItem(
-          key: 'exit',
-          label: isEn ? 'Exit' : '退出程序',
-        ),
+        MenuItem(key: 'exit', label: isEn ? 'Exit' : '退出程序'),
       ]);
 
       final menu = Menu(items: menuItems);
@@ -225,42 +220,6 @@ class DesktopService with TrayListener, WindowListener {
     } finally {
       _isUpdatingTray = false;
     }
-  }
-
-  void _setupNetworkWatcher() {
-    _connectivitySub = _connectivity.onConnectivityChanged.listen((results) {
-      final isOnline = results.any((r) => r != ConnectivityResult.none);
-      if (!_hasSeenConnectivityEvent) {
-        _hasSeenConnectivityEvent = true;
-        _wasOffline = !isOnline;
-        return;
-      }
-
-      if (!isOnline) {
-        _wasOffline = true;
-        _networkHealTimer?.cancel();
-        return;
-      }
-
-      // Only trigger auto-heal when transitioning back from an actual offline state,
-      // debounced so virtual/VPN adapters do not cause reconnect storms.
-      if (_wasOffline && isOnline) {
-        _wasOffline = false;
-        _networkHealTimer?.cancel();
-        _networkHealTimer = Timer(const Duration(seconds: 2), () async {
-          for (final profile in appState.profiles) {
-            if (appState.isRunning(profile.id)) {
-              appState.supervisor
-                  .getOrCreateState(profile.id)
-                  .addLog('[GUI] 检测到网络恢复上线，正在自动重连节点...');
-              await appState.stopAgent(profile.id);
-              await Future<void>.delayed(const Duration(milliseconds: 500));
-              await appState.startAgent(profile);
-            }
-          }
-        });
-      }
-    });
   }
 
   static Future<bool> openExternalUrl(String rawUrl) async {
@@ -276,7 +235,16 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   Future<void> shutdownAndExit() async {
-    await appState.shutdownForExit();
+    if (_isExiting) return;
+    _isExiting = true;
+    try {
+      await appState.shutdownForExit();
+    } catch (_) {
+      _isExiting = false;
+      await windowManager.show();
+      await windowManager.focus();
+      return;
+    }
     await dispose();
     try {
       await trayManager.destroy();
@@ -316,7 +284,8 @@ class DesktopService with TrayListener, WindowListener {
       case 'stop_all':
         await appState.stopAllAgents();
       case 'toggle_signal':
-        if (appState.isSignalRunning()) {
+        if (appState.isSignalRunning() ||
+            appState.signalState.status == ProcessStatus.starting) {
           await appState.stopSignalServer();
         } else {
           await appState.startSignalServer();
@@ -345,8 +314,6 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   Future<void> dispose() async {
-    _networkHealTimer?.cancel();
-    await _connectivitySub?.cancel();
     appState.removeListener(_onAppStateChanged);
     trayManager.removeListener(this);
     windowManager.removeListener(this);

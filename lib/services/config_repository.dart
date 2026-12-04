@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:yaml/yaml.dart';
+
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
 import '../models/signal_profile.dart';
@@ -22,214 +24,162 @@ class ConfigRepository {
   List<AgentProfile> _profiles = [];
   SignalServerConfig _signalConfig = SignalServerConfig();
   AppSettings _settings = AppSettings();
-  bool _isPortable = false;
-  String? _lastSaveError;
+  ResolvedDataDir? _location;
+  bool _canWrite = true;
   Future<void>? _activeSave;
   bool _savePending = false;
-  Completer<void>? _flushCompleter;
 
   ConfigRepository({this.baseDirOverride, this.inMemory = false});
 
-  List<AgentProfile> get profiles => List<AgentProfile>.unmodifiable(_profiles);
+  List<AgentProfile> get profiles => List.unmodifiable(_profiles);
   SignalServerConfig get signalConfig => _signalConfig;
   AppSettings get settings => _settings;
-  bool get isPortable => _isPortable;
-  String? get lastSaveError => _lastSaveError;
+  Directory? get dataDirectory => _location?.directory ?? baseDirOverride;
+  bool get isPortable => _location?.isPortable ?? false;
+  String? lastLoadError;
+  String? lastSaveError;
 
-  /// Resolves portable data directory next to executable, or falls back to app support dir.
   static Future<ResolvedDataDir> resolveDataDir() async {
-    try {
-      final exe = Platform.resolvedExecutable;
-      final exeDir = File(exe).parent;
-      final portableData = Directory(p.join(exeDir.path, 'data'));
-
-      if (!await portableData.exists()) {
-        await portableData.create(recursive: true);
-      }
-      final testFile = File(p.join(portableData.path, '.test_perm'));
-      await testFile.writeAsString('test');
-      await testFile.delete();
+    final applicationDir = p.dirname(Platform.resolvedExecutable);
+    final portableData = Directory(p.join(applicationDir, 'data'));
+    final existingConfig = File(
+      p.join(portableData.path, 'webrtc_gateway_config.json'),
+    );
+    if (await existingConfig.exists() ||
+        await File(p.join(applicationDir, 'portable.flag')).exists()) {
+      await portableData.create(recursive: true);
       return ResolvedDataDir(portableData, true);
-    } catch (_) {
-      try {
-        final supportDir = await getApplicationSupportDirectory();
-        if (!await supportDir.exists()) {
-          await supportDir.create(recursive: true);
-        }
-        return ResolvedDataDir(supportDir, false);
-      } catch (_) {
-        return ResolvedDataDir(Directory.current, false);
-      }
     }
+    final supportDir = await getApplicationSupportDirectory();
+    await supportDir.create(recursive: true);
+    return ResolvedDataDir(supportDir, false);
   }
 
-  Future<File> _getConfigFile() async {
-    if (baseDirOverride != null) {
-      _isPortable = true;
-      return File(p.join(baseDirOverride!.path, 'webrtc_gateway_config.json'));
-    }
-    final resolved = await resolveDataDir();
-    _isPortable = resolved.isPortable;
-    return File(p.join(resolved.directory.path, 'webrtc_gateway_config.json'));
-  }
+  File get _configFile =>
+      File(p.join(dataDirectory!.path, 'webrtc_gateway_config.json'));
 
-  /// Initializes and loads saved full configurations, or seeds with defaults.
   Future<void> init() async {
-    if (!inMemory) {
-      try {
-        final file = await _getConfigFile();
-        if (await file.exists()) {
-          final content = await file.readAsString();
-          final dynamic decoded = jsonDecode(content);
-
-          if (decoded is Map<String, dynamic>) {
-            if (decoded['settings'] is Map<String, dynamic>) {
-              _settings = AppSettings.fromJson(
-                decoded['settings'] as Map<String, dynamic>,
-              );
-            }
-            if (decoded['signal'] is Map<String, dynamic>) {
-              _signalConfig = SignalServerConfig.fromJson(
-                decoded['signal'] as Map<String, dynamic>,
-              );
-            }
-            if (decoded['agents'] is List<dynamic>) {
-              final list = decoded['agents'] as List<dynamic>;
-              _profiles = list
-                  .whereType<Map<String, dynamic>>()
-                  .map(AgentProfile.fromJson)
-                  .toList();
-            }
-          } else if (decoded is List<dynamic>) {
-            _profiles = decoded
-                .whereType<Map<String, dynamic>>()
-                .map(AgentProfile.fromJson)
-                .toList();
-          }
-        }
-      } catch (_) {
-        // Keep defaults if config is corrupted or unreadable
-      }
+    if (inMemory) {
+      _seedDefaults();
+      return;
     }
-
-    if (_profiles.isEmpty) {
-      _seedDefaultProfiles();
-      if (!inMemory) {
-        await save();
+    final base = baseDirOverride;
+    _location = base == null
+        ? await resolveDataDir()
+        : ResolvedDataDir(base, true);
+    final file = _configFile;
+    if (!await file.exists()) {
+      _seedDefaults();
+      await save();
+      return;
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      final bundle = decoded is List ? {'agents': decoded} : _asMap(decoded);
+      _checkVersion(bundle);
+      if (!bundle.containsKey('agents')) {
+        throw const FormatException('Missing agents list.');
+      }
+      final profiles = _parseProfiles(bundle['agents']);
+      final signal = bundle.containsKey('signal')
+          ? SignalServerConfig.fromJson(_asMap(bundle['signal']))
+          : SignalServerConfig();
+      final settings = bundle.containsKey('settings')
+          ? AppSettings.fromJson(_asMap(bundle['settings']))
+          : AppSettings();
+      _checkProfiles(profiles);
+      _profiles = profiles;
+      _signalConfig = signal;
+      _settings = settings;
+    } catch (_) {
+      final backupPath =
+          '${file.path}.unreadable-'
+          '${DateTime.now().microsecondsSinceEpoch}';
+      try {
+        await file.copy(backupPath);
+        lastLoadError =
+            'Could not load settings. Original saved to $backupPath';
+      } on FileSystemException {
+        _canWrite = false;
+        lastLoadError =
+            'Could not read or back up ${file.path}. Saving is disabled.';
       }
     }
   }
 
-  void _seedDefaultProfiles() {
+  void _seedDefaults() {
     _profiles = [
-      AgentProfile(
-        id: 'default_home',
-        name: '本地应用反代 (Home NAS / Web)',
-        nodeId: 'homeserver',
-        mode: TunnelMode.target,
-        target: 'http://127.0.0.1:8080',
-        signalUrl: 'ws://127.0.0.1:8888/ws',
-        allowPublic: false,
-        maxTrunks: 4,
-      ),
+      AgentProfile(id: 'default_home', name: '本地应用反代 (Home NAS / Web)'),
     ];
   }
 
-  /// Coalesces concurrent save requests and writes atomically in sequence.
   Future<void> save() {
-    if (inMemory) return Future<void>.value();
-    if (_activeSave != null) {
-      _savePending = true;
-      return _activeSave!;
-    }
-    final completer = _flushCompleter ??= Completer<void>();
-    _activeSave = _drainSaveQueue().whenComplete(() {
+    if (inMemory || !_canWrite) return Future.value();
+    _savePending = true;
+    return _activeSave ??= _drainSaveQueue().whenComplete(() {
       _activeSave = null;
-      if (!completer.isCompleted) {
-        completer.complete();
-      }
-      if (_flushCompleter == completer) {
-        _flushCompleter = null;
-      }
     });
-    return _activeSave!;
   }
 
   Future<void> _drainSaveQueue() async {
-    do {
+    while (_savePending) {
       _savePending = false;
-      await _performAtomicSave();
-    } while (_savePending);
+      await _writeConfig();
+    }
   }
 
-  /// Waits for all queued writes to finish.
   Future<void> flush() async {
     while (_activeSave != null) {
       await _activeSave;
     }
   }
 
-  Future<void> _performAtomicSave() async {
+  Map<String, dynamic> _bundle({required bool includeSecrets}) => {
+    'version': 2,
+    'settings': _settings.toJson(),
+    'signal': _signalConfig.toJson(includeSecrets: includeSecrets),
+    'agents': _profiles
+        .map((profile) => profile.toJson(includeSecrets: includeSecrets))
+        .toList(),
+  };
+
+  Future<void> _writeConfig() async {
+    final file = _configFile;
+    final temporary = File('${file.path}.tmp');
     try {
-      final file = await _getConfigFile();
-      if (!await file.parent.exists()) {
-        await file.parent.create(recursive: true);
-      }
-
-      final bundle = {
-        'version': 1,
-        'portable': _isPortable,
-        'settings': _settings.toJson(),
-        'signal': _signalConfig.toJson(),
-        'agents': _profiles.map((p) => p.toJson()).toList(),
-      };
-
-      final jsonStr = const JsonEncoder.withIndent('  ').convert(bundle);
-      final tempFile = File('${file.path}.tmp');
-      await tempFile.writeAsString(jsonStr, flush: true);
-      if (await file.exists()) {
-        try {
-          await tempFile.rename(file.path);
-        } catch (_) {
-          // Some filesystems do not overwrite on rename; fallback to write directly
-          await file.writeAsString(jsonStr, flush: true);
-          if (await tempFile.exists()) {
-            await tempFile.delete();
-          }
-        }
-      } else {
-        await tempFile.rename(file.path);
-      }
-      _lastSaveError = null;
-    } catch (e) {
-      _lastSaveError = e.toString();
+      final content = const JsonEncoder.withIndent('  ')
+          .convert(_bundle(includeSecrets: true));
+      await file.parent.create(recursive: true);
+      await temporary.writeAsString(content, flush: true);
+      await temporary.rename(file.path);
+      lastSaveError = null;
+    } on FileSystemException catch (error) {
+      lastSaveError = error.toString();
     }
   }
 
   void addProfile(AgentProfile profile) {
+    _checkProfiles([..._profiles, profile]);
     _profiles.add(profile);
     unawaited(save());
   }
 
   void updateProfile(AgentProfile profile) {
-    final idx = _profiles.indexWhere((p) => p.id == profile.id);
-    if (idx != -1) {
-      _profiles[idx] = profile;
-      unawaited(save());
-    }
-  }
-
-  void removeProfile(String id) {
-    _profiles.removeWhere((p) => p.id == id);
+    final index = _profiles.indexWhere((item) => item.id == profile.id);
+    if (index == -1) return;
+    final updated = [..._profiles]..[index] = profile;
+    _checkProfiles(updated);
+    _profiles = updated;
     unawaited(save());
   }
 
-  AgentProfile? getById(String id) {
-    for (final profile in _profiles) {
-      if (profile.id == id) return profile;
-    }
-    return null;
+  void removeProfile(String id) {
+    _profiles.removeWhere((profile) => profile.id == id);
+    unawaited(save());
   }
+
+  AgentProfile? getById(String id) =>
+      _profiles.where((profile) => profile.id == id).firstOrNull;
 
   void updateSignalConfig(SignalServerConfig config) {
     _signalConfig = config;
@@ -241,182 +191,263 @@ class ConfigRepository {
     unawaited(save());
   }
 
-  /// Exports all configuration (agents, signal, settings).
-  Future<void> exportAllToFile(String targetPath) async {
-    final file = File(targetPath);
-    final bundle = {
-      'version': 1,
-      'settings': _settings.toJson(),
-      'signal': _signalConfig.toJson(),
-      'agents': _profiles.map((p) => p.toJson()).toList(),
-    };
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(bundle));
+  Future<void> _exportJson(String path, Object data) async {
+    await File(path)
+        .writeAsString(const JsonEncoder.withIndent('  ').convert(data));
   }
 
-  /// Exports only agent profiles.
-  Future<void> exportAgentsToFile(String targetPath) async {
-    final file = File(targetPath);
-    final jsonList = _profiles.map((p) => p.toJson()).toList();
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(jsonList),
-    );
-  }
+  String exportBundleJson() =>
+      const JsonEncoder.withIndent('  ')
+          .convert(_bundle(includeSecrets: false));
 
-  /// Exports only signal server config.
-  Future<void> exportSignalToFile(String targetPath) async {
-    final file = File(targetPath);
-    final jsonMap = _signalConfig.toJson();
-    await file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(jsonMap),
-    );
-  }
+  Future<void> exportAllToFile(String targetPath) =>
+      File(targetPath).writeAsString(exportBundleJson());
 
-  /// Exports profile in standard upstream agent.yaml format.
+  Future<void> exportAgentsToFile(String targetPath) => _exportJson(
+    targetPath,
+    _profiles.map((profile) => profile.toJson(includeSecrets: false)).toList(),
+  );
+
+  Future<void> exportSignalToFile(String targetPath) =>
+      _exportJson(targetPath, _signalConfig.toJson(includeSecrets: false));
+
   Future<void> exportUpstreamAgentYaml(
     String profileId,
     String targetPath,
   ) async {
     final profile = getById(profileId);
-    if (profile == null) return;
-    final file = File(targetPath);
-    await file.writeAsString(profile.toYamlString());
+    if (profile == null) throw StateError('Unknown profile.');
+    await File(targetPath).writeAsString(profile.toYamlString());
   }
 
-  /// Exports signal config in standard upstream server.yaml format.
   Future<void> exportUpstreamSignalYaml(String targetPath) async {
-    final file = File(targetPath);
-    await file.writeAsString(_signalConfig.toYamlString());
+    await File(targetPath).writeAsString(_signalConfig.toYamlString());
   }
 
-  dynamic _toPlainDart(dynamic value) {
-    if (value is YamlMap || value is Map) {
-      final result = <String, dynamic>{};
-      final map = value as Map<dynamic, dynamic>;
-      map.forEach((k, v) {
-        result[k.toString()] = _toPlainDart(v);
-      });
+  static Map<String, dynamic> _asMap(Object? value) {
+    if (value is Map && value.keys.every((key) => key is String)) {
+      return Map<String, dynamic>.from(value);
+    }
+    throw const FormatException('Expected a configuration object.');
+  }
+
+  static List<Map<String, dynamic>> _asProfileMaps(Object? value) {
+    if (value is List) return value.map(_asMap).toList();
+    throw const FormatException('Expected a list of agent profiles.');
+  }
+
+  static List<AgentProfile> _parseProfiles(Object? value) =>
+      _asProfileMaps(value).map(AgentProfile.fromJson).toList();
+
+  static void _checkVersion(Map<String, dynamic> map) {
+    final version = map['version'];
+    if (version != null && version != 1 && version != 2) {
+      throw const FormatException('Unsupported GUI configuration version.');
+    }
+  }
+
+  static void _checkProfiles(List<AgentProfile> profiles) {
+    final ids = <String>{'__signal__'};
+    final nodes = <String>{};
+    for (final profile in profiles) {
+      if (profile.id.isEmpty ||
+          profile.nodeId.isEmpty ||
+          !ids.add(profile.id) ||
+          !nodes.add(profile.nodeId.toLowerCase())) {
+        throw const FormatException(
+          'Agent profile IDs and node IDs must be unique.',
+        );
+      }
+    }
+  }
+
+  static const _agentYamlKeys = {
+    'node_id',
+    'signal_url',
+    'signal',
+    'target_url',
+    'target',
+    'dir_path',
+    'dir',
+    'file_path',
+    'file',
+    'signal_secret',
+    'access_secret',
+    'allow_public',
+    'portal_url',
+    'identity_key',
+    'state_file',
+    'max_streams',
+    'stun_servers',
+    'turn_url',
+    'turn_user',
+    'turn_pass',
+    'insecure_target',
+    'allow_insecure_signal',
+    'proxy_url',
+    'proxy',
+    'sni',
+    'upstream_host',
+    'metrics_addr',
+  };
+  static const _signalYamlKeys = {
+    'addr',
+    'static_dir',
+    'static',
+    'tls_auto',
+    'tls_cert',
+    'tls_key',
+    'dev',
+    'portal_origin',
+    'sandbox_origin',
+    'allow_anonymous_agents',
+    'node_secrets_file',
+    'bound_keys_file',
+    'signal_secret',
+    'trusted_proxies',
+    'max_ip_conns',
+    'metrics_addr',
+  };
+
+  static void _checkYamlKeys(Map<String, dynamic> map, Set<String> supported) {
+    final unsupported = map.keys.where((key) => !supported.contains(key));
+    if (unsupported.isNotEmpty) {
+      throw FormatException(
+        'Unsupported YAML fields: ${unsupported.join(', ')}',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> importFromFile(
+    String filePath, {
+    void Function()? beforeApply,
+  }) async {
+    final content = await File(filePath).readAsString();
+    final isJson = p.extension(filePath).toLowerCase() == '.json';
+    final Object? raw;
+    try {
+      raw = isJson ? jsonDecode(content) : loadYaml(content);
+    } on YamlException catch (error) {
+      throw FormatException(
+        'Invalid YAML near line ${(error.span?.start.line ?? 0) + 1}.',
+      );
+    } on FormatException {
+      throw const FormatException('Invalid JSON configuration.');
+    }
+    final stagedProfiles = [..._profiles];
+    SignalServerConfig? signal;
+    AppSettings? settings;
+    var agentCount = 0;
+    var type = 'bundle';
+
+    void mergeProfile(Map<String, dynamic> map, {required bool upstream}) {
+      final incoming = upstream
+          ? AgentProfile.fromUpstreamMap(map)
+          : AgentProfile.fromJson(map);
+      final byId = stagedProfiles.indexWhere(
+        (profile) => profile.id == incoming.id,
+      );
+      final byNode = stagedProfiles.indexWhere(
+        (profile) =>
+            profile.nodeId.toLowerCase() == incoming.nodeId.toLowerCase(),
+      );
+      if (byId != -1 && byNode != -1 && byId != byNode) {
+        throw const FormatException(
+          'An imported ID and node refer to different profiles.',
+        );
+      }
+      final index = byId == -1 ? byNode : byId;
+      final existing = index == -1 ? null : stagedProfiles[index];
+      final profile = incoming.copyWith(
+        id: existing?.id,
+        name: upstream ? existing?.name : null,
+        autoStart: upstream ? existing?.autoStart : null,
+        customBinaryPath: existing?.customBinaryPath,
+        clearCustomBinaryPath: existing?.customBinaryPath == null,
+        signalSecret: map.containsKey('signal_secret')
+            ? null
+            : existing?.signalSecret,
+        accessSecret: incoming.allowPublic || map.containsKey('access_secret')
+            ? null
+            : existing?.accessSecret,
+        turnPass: map.containsKey('turn_pass') ? null : existing?.turnPass,
+        proxy: map.containsKey('proxy') || map.containsKey('proxy_url')
+            ? null
+            : existing?.proxy,
+        identityKey: map.containsKey('identity_key')
+            ? null
+            : existing?.identityKey,
+        stateFile: map.containsKey('state_file') ? null : existing?.stateFile,
+      );
+      if (index == -1) {
+        stagedProfiles.add(profile);
+      } else {
+        stagedProfiles[index] = profile;
+      }
+      agentCount++;
+    }
+
+    SignalServerConfig parseSignal(Map<String, dynamic> map) {
+      final result = SignalServerConfig.fromUpstreamMap(map);
+      if (map['auto_start'] is bool) {
+        result.autoStart = map['auto_start'] as bool;
+      }
+      if (!map.containsKey('signal_secret')) {
+        result.signalSecret = _signalConfig.signalSecret;
+      }
       return result;
     }
-    if (value is YamlList || value is List) {
-      return (value as List<dynamic>).map(_toPlainDart).toList();
-    }
-    return value;
-  }
 
-  /// Imports from file and returns summary (supports upstream agent.yaml / server.yaml and JSON).
-  ///
-  /// Throws [FormatException] if the file is empty or cannot be parsed.
-  Future<Map<String, dynamic>> importFromFile(String filePath) async {
-    final file = File(filePath);
-    final content = await file.readAsString();
-    if (content.trim().isEmpty) {
-      throw const FormatException('配置文件内容为空');
-    }
-
-    final dynamic rawDecoded = loadYaml(content);
-    final dynamic decoded = _toPlainDart(rawDecoded);
-
-    var agentCount = 0;
-    var signalImported = false;
-    var settingsImported = false;
-    var detectedType = 'unknown';
-
-    if (decoded is Map<String, dynamic>) {
-      // 1. Upstream Agent config (e.g. agent.example.yaml or agent.yaml)
-      if (decoded.containsKey('signal') &&
-          decoded['signal'] is! Map &&
-          (decoded.containsKey('target') ||
-              decoded.containsKey('dir') ||
-              decoded.containsKey('file') ||
-              decoded.containsKey('node_id'))) {
-        final imported = AgentProfile.fromUpstreamMap(decoded);
-        final idx = _profiles.indexWhere((p) => p.nodeId == imported.nodeId);
-        if (idx != -1) {
-          final existing = _profiles[idx];
-          _profiles[idx] = imported.copyWith(
-            id: existing.id,
-            name: existing.name,
-            autoStart: existing.autoStart,
-            customBinaryPath: existing.customBinaryPath,
-          );
-        } else {
-          _profiles.add(imported);
-        }
-        agentCount++;
-        detectedType = 'upstream_agent';
+    if (raw is List) {
+      type = 'agent_list';
+      final imported = _asProfileMaps(raw);
+      _checkProfiles(imported.map(AgentProfile.fromJson).toList());
+      for (final map in imported) {
+        mergeProfile(map, upstream: false);
       }
-      // 2. Upstream Signal Server config (e.g. server.example.yaml or server.yaml)
-      else if (decoded.containsKey('addr') &&
-          (decoded.containsKey('static') ||
-              decoded.containsKey('portal_domain') ||
-              decoded.containsKey('signal_secret') ||
-              decoded.containsKey('tls_auto') ||
-              decoded.containsKey('max_ip_conns'))) {
-        _signalConfig = SignalServerConfig.fromUpstreamMap(decoded);
-        signalImported = true;
-        detectedType = 'upstream_signal';
-      }
-      // 3. Modern GUI configuration bundle
-      else {
-        if (decoded['agents'] is List) {
-          final list = decoded['agents'] as List<dynamic>;
-          for (final item in list) {
-            if (item is Map<String, dynamic>) {
-              final profile = AgentProfile.fromJson(item);
-              final idx = _profiles.indexWhere(
-                (p) => p.id == profile.id || p.nodeId == profile.nodeId,
-              );
-              if (idx != -1) {
-                _profiles[idx] = profile;
-              } else {
-                _profiles.add(profile);
-              }
-              agentCount++;
-            }
-          }
-          detectedType = 'bundle';
-        }
-
-        if (decoded['signal'] is Map<String, dynamic>) {
-          _signalConfig = SignalServerConfig.fromJson(
-            decoded['signal'] as Map<String, dynamic>,
-          );
-          signalImported = true;
-        }
-
-        if (decoded['settings'] is Map<String, dynamic>) {
-          _settings = AppSettings.fromJson(
-            decoded['settings'] as Map<String, dynamic>,
-          );
-          settingsImported = true;
-        }
-      }
-    } else if (decoded is List<dynamic>) {
-      for (final item in decoded) {
-        if (item is Map<String, dynamic>) {
-          final profile = AgentProfile.fromJson(item);
-          final idx = _profiles.indexWhere(
-            (p) => p.id == profile.id || p.nodeId == profile.nodeId,
-          );
-          if (idx != -1) {
-            _profiles[idx] = profile;
-          } else {
-            _profiles.add(profile);
-          }
-          agentCount++;
-        }
-      }
-      detectedType = 'agent_list';
     } else {
-      throw const FormatException('无法识别的配置文件结构，仅支持 YAML/JSON 格式');
+      final map = _asMap(raw);
+      if (map.containsKey('signal_url') ||
+          (map.containsKey('node_id') && map['signal'] is String)) {
+        type = 'upstream_agent';
+        _checkYamlKeys(map, _agentYamlKeys);
+        mergeProfile(map, upstream: true);
+      } else if (map.containsKey('addr')) {
+        type = 'upstream_signal';
+        if (!isJson) _checkYamlKeys(map, _signalYamlKeys);
+        signal = parseSignal(map);
+      } else {
+        _checkVersion(map);
+        if (map.containsKey('agents')) {
+          final imported = _asProfileMaps(map['agents']);
+          _checkProfiles(imported.map(AgentProfile.fromJson).toList());
+          for (final profile in imported) {
+            mergeProfile(profile, upstream: false);
+          }
+        }
+        if (map.containsKey('signal')) {
+          signal = parseSignal(_asMap(map['signal']));
+        }
+        if (map.containsKey('settings')) {
+          settings = AppSettings.fromJson(_asMap(map['settings']));
+        }
+        if (!map.containsKey('agents') && signal == null && settings == null) {
+          throw const FormatException('Unrecognized configuration structure.');
+        }
+      }
     }
 
+    _checkProfiles(stagedProfiles);
+    beforeApply?.call();
+    _profiles = stagedProfiles;
+    if (signal != null) _signalConfig = signal;
+    if (settings != null) _settings = settings;
     await save();
     return {
       'agents': agentCount,
-      'signal': signalImported,
-      'settings': settingsImported,
-      'type': detectedType,
+      'signal': signal != null,
+      'settings': settings != null,
+      'type': type,
     };
   }
 }

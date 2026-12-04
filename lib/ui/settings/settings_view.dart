@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 import '../../models/app_settings.dart';
+import '../../services/binary_manager.dart';
 import '../../services/desktop_service.dart';
 import '../../services/update_service.dart';
 import '../../state/app_state.dart';
@@ -29,13 +29,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   late TextEditingController _mirrorCtrl;
   bool _isCheckingGui = false;
-  bool _isCheckingCore = false;
-  ReleaseInfo? _guiRelease;
-  ReleaseInfo? _coreRelease;
-  Map<String, String> _coreChecksums = const {};
-
-  double? _coreDownloadProgress;
-  String? _coreDownloadStatus;
+  String? _latestGuiTag;
 
   @override
   void initState() {
@@ -55,19 +49,25 @@ class _SettingsViewState extends State<SettingsView> {
     final state = context.read<AppState>();
 
     final agentPath = await state.binaryManager.resolveAgentPath();
-    final agentInfo = await state.binaryManager.inspectBinary(agentPath);
+    final agentInfo = await state.binaryManager.inspectBinary(
+      agentPath,
+      expectedRole: CoreRole.agent,
+    );
 
     final signalPath = await state.binaryManager.resolveSignalPath();
-    final signalInfo = await state.binaryManager.inspectBinary(signalPath);
+    final signalInfo = await state.binaryManager.inspectBinary(
+      signalPath,
+      expectedRole: CoreRole.signal,
+    );
 
     if (mounted) {
       setState(() {
         _agentValid = agentInfo.isValid;
         _signalValid = signalInfo.isValid;
         _detectedAgentVersion =
-            agentInfo.version ?? agentInfo.error ?? '未检测到可用程序';
+            agentInfo.error ?? agentInfo.version ?? '未检测到可用程序';
         _detectedSignalVersion =
-            signalInfo.version ?? signalInfo.error ?? '未检测到可用程序';
+            signalInfo.error ?? signalInfo.version ?? '未检测到可用程序';
       });
     }
   }
@@ -109,21 +109,19 @@ class _SettingsViewState extends State<SettingsView> {
   Future<void> _checkGuiUpdate() async {
     final i18n = AppI18n();
     setState(() => _isCheckingGui = true);
-    final mirror = _mirrorCtrl.text.trim();
-    final info = await UpdateService.fetchLatestRelease(
-      UpdateService.repoGui,
-      mirrorPrefix: mirror,
+    final tag = await UpdateService.fetchLatestGuiTag(
+      mirrorPrefix: _mirrorCtrl.text,
     );
     if (mounted) {
       setState(() {
         _isCheckingGui = false;
-        _guiRelease = info;
+        _latestGuiTag = tag;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            info != null
-                ? i18n.pick('已获取 GUI 最新版本: ${info.tagName}', 'Latest GUI: ${info.tagName}')
+            tag != null
+                ? i18n.pick('已获取 GUI 最新版本 $tag', 'Latest GUI $tag')
                 : i18n.pick('检查 GUI 更新失败，请检查网络或更换代理', 'Failed to check GUI updates'),
           ),
         ),
@@ -131,91 +129,25 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
-  Future<void> _checkCoreUpdate() async {
+  Future<void> _openReleasePage(String url) async {
+    final opened = await DesktopService.openExternalUrl(url);
+    if (opened || !mounted) return;
     final i18n = AppI18n();
-    setState(() => _isCheckingCore = true);
-    final mirror = _mirrorCtrl.text.trim();
-    final info = await UpdateService.fetchLatestRelease(
-      UpdateService.repoCore,
-      mirrorPrefix: mirror,
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(i18n.pick('无法打开发布页', 'Could not open release page')),
+      ),
     );
-    Map<String, String> sums = const {};
-    if (info != null) {
-      sums = await UpdateService.fetchChecksums(info, mirrorPrefix: mirror);
-    }
-    if (mounted) {
-      setState(() {
-        _isCheckingCore = false;
-        _coreRelease = info;
-        _coreChecksums = sums;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            info != null
-                ? i18n.pick('已获取 Go 核心最新版本: ${info.tagName}', 'Latest Core: ${info.tagName}')
-                : i18n.pick('检查 Go 核心更新失败，请检查网络或更换代理', 'Failed to check Core updates'),
-          ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _downloadCoreAsset(ReleaseAsset asset) async {
-    final state = context.read<AppState>();
-    final hasRunningCore = state.runningCount > 0 || state.isSignalRunning();
-
-    setState(() {
-      _coreDownloadProgress = 0.01;
-      _coreDownloadStatus = '准备下载 ${asset.name}...';
-    });
-
-    final mirror = _mirrorCtrl.text.trim();
-    final msg = await UpdateService.downloadAndInstallCoreAsset(
-      asset: asset,
-      mirrorPrefix: mirror,
-      expectedSha256: _coreChecksums[asset.name],
-      hasRunningCore: hasRunningCore,
-      onProgress: (p, status) {
-        if (mounted) {
-          setState(() {
-            _coreDownloadProgress = p;
-            _coreDownloadStatus = status;
-          });
-        }
-      },
-    );
-
-    if (mounted) {
-      state.binaryManager.clearInspectCache();
-      await _inspectBinaries();
-      if (!mounted) return;
-      if (hasRunningCore) {
-        setState(() {
-          _coreDownloadProgress = null;
-          _coreDownloadStatus = null;
-        });
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
-      );
-    }
   }
 
   Future<void> _exportAllConfig() async {
     final state = context.read<AppState>();
     final i18n = AppI18n();
-    final bundle = {
-      'version': 1,
-      'settings': state.appSettings.toJson(),
-      'signal': state.signalConfig.toJson(),
-      'agents': state.profiles.map((p) => p.toJson()).toList(),
-    };
     final bytes = Uint8List.fromList(
-      utf8.encode(const JsonEncoder.withIndent('  ').convert(bundle)),
+      utf8.encode(state.configRepo.exportBundleJson()),
     );
     final uri = await FilePicker.saveFile(
-      dialogTitle: i18n.pick('导出全量配置文件', 'Export Full Config Bundle'),
+      dialogTitle: i18n.pick('导出配置文件', 'Export Configuration'),
       fileName: 'webrtc_gateway_full_config.json',
       bytes: bytes,
     );
@@ -341,18 +273,6 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
-  bool _isRecommendedForHostPlatform(String assetName) {
-    final lower = assetName.toLowerCase();
-    if (Platform.isWindows) {
-      return lower.contains('windows') && lower.contains('amd64');
-    } else if (Platform.isLinux) {
-      return lower.contains('linux') && lower.contains('amd64');
-    } else if (Platform.isMacOS) {
-      return lower.contains('darwin');
-    }
-    return false;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -360,6 +280,8 @@ class _SettingsViewState extends State<SettingsView> {
     final customAgent = state.binaryManager.customAgentPath;
     final customSignal = state.binaryManager.customSignalPath;
     final isPortable = state.configRepo.isPortable;
+    final loadError = state.configRepo.lastLoadError;
+    final saveError = state.configRepo.lastSaveError;
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
 
@@ -540,6 +462,20 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                     ),
                   ),
+                  if (loadError != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.error_outline, color: colorScheme.error),
+                      title: Text(i18n.pick('读取配置失败', 'Configuration load failed')),
+                      subtitle: Text(loadError.toString()),
+                    ),
+                  if (saveError != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.error_outline, color: colorScheme.error),
+                      title: Text(i18n.pick('保存配置失败', 'Configuration save failed')),
+                      subtitle: Text(saveError.toString()),
+                    ),
                 ],
               ),
             ),
@@ -966,7 +902,7 @@ class _SettingsViewState extends State<SettingsView> {
                       const Icon(Icons.backup_rounded, color: Colors.blueAccent),
                       const SizedBox(width: 8),
                       Text(
-                        i18n.pick('配置导入与导出备份 (Config Management)', 'Config Backup & Restore'),
+                        i18n.pick('配置导入与导出', 'Import & Export Configuration'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -977,8 +913,8 @@ class _SettingsViewState extends State<SettingsView> {
                   const SizedBox(height: 8),
                   Text(
                     i18n.pick(
-                      '支持全量打包备份为 JSON，或分项导出上游兼容的 agent.yaml / server.yaml 并智能导入还原。',
-                      'Export full JSON bundles or upstream-compatible agent.yaml / server.yaml files.',
+                      '可导出 JSON 或上游兼容的 agent.yaml / server.yaml。导出文件省略密码和自定义核心路径。在新设备导入后，请重新填写这些设置。',
+                      'Export JSON or upstream-compatible agent.yaml / server.yaml. Exports omit passwords and custom core paths. Re-enter those settings on the new device.',
                     ),
                     style: TextStyle(color: muted, fontSize: 13),
                   ),
@@ -990,7 +926,7 @@ class _SettingsViewState extends State<SettingsView> {
                       FilledButton.icon(
                         onPressed: () => unawaited(_exportAllConfig()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(i18n.pick('全量打包导出 (.json)', 'Export Bundle (.json)')),
+                        label: Text(i18n.pick('导出配置 (.json)', 'Export Config (.json)')),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => unawaited(_exportUpstreamAgentYaml()),
@@ -1015,7 +951,7 @@ class _SettingsViewState extends State<SettingsView> {
           ),
           const SizedBox(height: 20),
 
-          // 5. Updates & Mirror Card
+          // 5. Release Card
           Card(
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1033,7 +969,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        i18n.pick('检查更新与在线升级 (GUI & Core Updates)', 'Software & Core Updates'),
+                        i18n.pick('发布版本', 'Releases'),
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -1043,48 +979,48 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    i18n.pick(
-                      'GUI 客户端更新与底层 Go 核心更新相互独立，支持 GitHub 公共加速代理及 SHA256 自动校验解压安装：',
-                      'Decoupled GUI & Go Core updates with GitHub proxy mirror and automatic SHA256 verification:',
+                    i18n.pick('GUI 版本查询代理', 'GUI Version Lookup Mirror'),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
                     ),
-                    style: TextStyle(color: muted, fontSize: 13),
                   ),
-                  const SizedBox(height: 14),
-
-                  Row(
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        i18n.pick('更新下载加速代理: ', 'GitHub Mirror: '),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w500,
-                          fontSize: 13,
+                      SizedBox(
+                        width: 220,
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: UpdateService.presetMirrors.contains(
+                            _mirrorCtrl.text,
+                          )
+                              ? _mirrorCtrl.text
+                              : null,
+                          hint: Text(i18n.pick('选择公共代理预设', 'Mirror preset')),
+                          underline: const SizedBox(),
+                          items: UpdateService.presetMirrors.map((mirror) {
+                            return DropdownMenuItem(
+                              value: mirror,
+                              child: Text(
+                                mirror,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (mirror) {
+                            if (mirror == null) return;
+                            setState(() => _mirrorCtrl.text = mirror);
+                            state.setGithubMirror(mirror);
+                          },
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      DropdownButton<String>(
-                        value: UpdateService.presetMirrors
-                                .contains(_mirrorCtrl.text)
-                            ? _mirrorCtrl.text
-                            : null,
-                        hint: Text(i18n.pick('选择公共代理预设', 'Mirror preset')),
-                        underline: const SizedBox(),
-                        items: UpdateService.presetMirrors
-                            .map(
-                              (m) => DropdownMenuItem(
-                                value: m,
-                                child: Text(m, style: const TextStyle(fontSize: 13)),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _mirrorCtrl.text = val);
-                            state.setGithubMirror(val);
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
+                      SizedBox(
+                        width: 320,
                         child: TextField(
                           controller: _mirrorCtrl,
                           style: const TextStyle(
@@ -1111,56 +1047,36 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const Divider(height: 24),
 
-                  // GUI Update
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Colors.blueAccent.withValues(alpha: 0.05),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              i18n.pick('GUI 客户端版本 (WebRTC-Gateway-GUI)', 'GUI Client (WebRTC-Gateway-GUI)'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'v1.0.0 | Flutter 3.50 / Dart 3.14',
-                              style: TextStyle(color: muted, fontSize: 12),
-                            ),
-                          ],
+                        Text(
+                          i18n.pick('GUI 客户端', 'GUI Client'),
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        const Spacer(),
-                        if (_guiRelease != null) ...[
+                        if (_latestGuiTag case final String tag) ...[
                           Text(
-                            '${i18n.pick("最新", "Latest")}: ${_guiRelease!.tagName}',
+                            i18n.pick('最新版本 $tag', 'Latest release $tag'),
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               color: Colors.green,
                             ),
                           ),
-                          const SizedBox(width: 12),
                           FilledButton.tonal(
-                            onPressed: () {
-                              final targetUrl =
-                                  UpdateService.formatUrlWithMirror(
-                                _guiRelease!.htmlUrl,
-                                _mirrorCtrl.text,
-                              );
-                              unawaited(
-                                DesktopService.openExternalUrl(targetUrl),
-                              );
-                            },
-                            child: Text(i18n.pick('前往发布页下载', 'Open Release Page')),
+                            onPressed: () => unawaited(
+                              _openReleasePage(UpdateService.guiReleasePage(tag)),
+                            ),
+                            child: Text(i18n.pick('GUI 发布页', 'GUI Release Page')),
                           ),
-                          const SizedBox(width: 8),
                         ],
                         OutlinedButton.icon(
                           onPressed: _isCheckingGui
@@ -1181,8 +1097,8 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Core Update
                   Container(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       color: Colors.purpleAccent.withValues(alpha: 0.05),
@@ -1191,119 +1107,39 @@ class _SettingsViewState extends State<SettingsView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  i18n.pick('底层 Go 核心版本 (WebRTC-Gateway Core)', 'Go Core (WebRTC-Gateway)'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
+                            Text(
+                              i18n.pick(
+                                '兼容核心 ${BinaryManager.supportedReleaseTag}',
+                                'Compatible core ${BinaryManager.supportedReleaseTag}',
+                              ),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => unawaited(
+                                _openReleasePage(
+                                  UpdateService.coreReleasePage(
+                                    BinaryManager.supportedReleaseTag,
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${i18n.pick("当前核心", "Detected")}: ${_detectedAgentVersion ?? i18n.pick("检测中...", "Inspecting...")}',
-                                  style: TextStyle(color: muted, fontSize: 12),
-                                ),
-                              ],
-                            ),
-                            const Spacer(),
-                            if (_coreRelease != null) ...[
-                              Text(
-                                '${i18n.pick("上游最新", "Upstream")}: ${_coreRelease!.tagName}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.green,
-                                ),
                               ),
-                              const SizedBox(width: 12),
-                            ],
-                            OutlinedButton.icon(
-                              onPressed: _isCheckingCore
-                                  ? null
-                                  : () => unawaited(_checkCoreUpdate()),
-                              icon: _isCheckingCore
-                                  ? const SizedBox(
-                                      width: 14,
-                                      height: 14,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.sync_rounded, size: 16),
-                              label: Text(i18n.pick('检查底层核心更新', 'Check Core')),
+                              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                              label: Text(i18n.pick('官方核心发布页', 'Official Core Release')),
                             ),
                           ],
                         ),
-
-                        if (_coreDownloadProgress != null) ...[
-                          const SizedBox(height: 12),
-                          LinearProgressIndicator(value: _coreDownloadProgress),
-                          const SizedBox(height: 4),
-                          Text(
-                            _coreDownloadStatus ?? '',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.blueAccent,
-                            ),
+                        const SizedBox(height: 8),
+                        Text(
+                          i18n.pick(
+                            'GUI 分发包已包含配套的 agent 和 signal。手动下载时，请选择本机平台的官方包，并在核心路径设置中选择解压后的程序。',
+                            'GUI distributions include the matched agent and signal. For a manual install, download the official package for your platform and select the extracted binaries in Core Paths.',
                           ),
-                        ],
-
-                        if (_coreRelease != null &&
-                            _coreRelease!.assets.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            i18n.pick(
-                              '可供一键更新的发布包（将自动解压安装 agent 与 signal）：',
-                              'Available packages (auto-extracts & installs agent and signal):',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 6,
-                            children: _coreRelease!.assets
-                                .where(
-                                  (a) => !a.name.toUpperCase().contains('SHA256SUMS'),
-                                )
-                                .map((asset) {
-                              final isRecommended =
-                                  _isRecommendedForHostPlatform(asset.name);
-                              return ActionChip(
-                                avatar: Icon(
-                                  isRecommended
-                                      ? Icons.star_rounded
-                                      : Icons.archive_outlined,
-                                  size: 14,
-                                  color: isRecommended
-                                      ? Colors.blueAccent
-                                      : muted,
-                                ),
-                                label: Text(
-                                  '${asset.name} (${(asset.size / (1024 * 1024)).toStringAsFixed(1)} MB)'
-                                  '${isRecommended ? i18n.pick(" [本机推荐]", " [Recommended]") : ""}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: isRecommended
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                                onPressed: _coreDownloadProgress != null &&
-                                        _coreDownloadProgress! < 1.0
-                                    ? null
-                                    : () => unawaited(_downloadCoreAsset(asset)),
-                              );
-                            }).toList(),
-                          ),
-                        ],
+                          style: TextStyle(color: muted, fontSize: 13),
+                        ),
                       ],
                     ),
                   ),

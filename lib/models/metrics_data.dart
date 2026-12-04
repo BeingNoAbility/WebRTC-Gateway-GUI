@@ -1,19 +1,19 @@
 class MetricsSnapshot {
   final DateTime timestamp;
-  final double uploadBytesPerSec;
-  final double downloadBytesPerSec;
+  final int activeSessions;
   final int activeStreams;
-  final int totalConnections;
-  final int streamRejectionsTotal;
+  final int authSuccessTotal;
+  final int authFailureTotal;
+  final int streamsServedTotal;
+  final int muxInboundBytes;
 
   const MetricsSnapshot({
     required this.timestamp,
-    this.uploadBytesPerSec = 0,
-    this.downloadBytesPerSec = 0,
-    this.activeStreams = 0,
-    this.totalConnections = 0,
-    this.streamRejectionsTotal = 0,
+    required this.activeSessions,
+    required this.activeStreams,
+    required this.authSuccessTotal,
+    required this.authFailureTotal,
+    required this.streamsServedTotal,
+    required this.muxInboundBytes,
   });
-
-  factory MetricsSnapshot.empty() => MetricsSnapshot(timestamp: DateTime.now());
 }

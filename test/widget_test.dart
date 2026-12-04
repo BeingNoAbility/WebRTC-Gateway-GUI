@@ -17,9 +17,20 @@ import 'package:webrtc_gateway_gui/ui/agents/agent_list_view.dart';
 import 'package:webrtc_gateway_gui/ui/logs/live_log_dialog.dart';
 import 'package:webrtc_gateway_gui/ui/share/share_dialog.dart';
 
+class _ActiveAgentSupervisor extends ProcessSupervisor {
+  final AgentProfile profile;
+
+  _ActiveAgentSupervisor(super.binaryManager, this.profile);
+
+  @override
+  AgentProfile? activeAgentProfile(String profileId) =>
+      profile.id == profileId ? profile : null;
+}
+
 void main() {
   Future<AppState> createTestAppState({
     AppThemePreference themeMode = AppThemePreference.light,
+    AgentProfile? activeAgent,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -29,7 +40,9 @@ void main() {
     configRepo.settings.themeMode = themeMode;
 
     final binaryManager = BinaryManager(prefs, disableProcessProbe: true);
-    final supervisor = ProcessSupervisor(binaryManager);
+    final supervisor = activeAgent == null
+        ? ProcessSupervisor(binaryManager)
+        : _ActiveAgentSupervisor(binaryManager, activeAgent);
     final metricsService = MetricsService();
     final diagnosticService = DiagnosticService();
 
@@ -135,15 +148,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   });
 
-  testWidgets('ShareDialog generates HMAC signed URL for protected node', (
+  testWidgets('ShareDialog displays a pinned access link without the password', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
-
-    final appState = await createTestAppState();
-    addTearDown(appState.dispose);
 
     final profile = AgentProfile(
       id: 'p_secret',
@@ -152,6 +162,11 @@ void main() {
       signalUrl: 'wss://signal.example.com/ws',
       accessSecret: 'super-secret',
     );
+    final appState = await createTestAppState(activeAgent: profile);
+    addTearDown(appState.dispose);
+    const pinnedLink =
+        'https://signal.example.com/#private-nas?pk=1qfrCuKIGT80vTePo19iGg';
+    appState.getRuntimeState(profile.id).pinnedPortalUrl = pinnedLink;
 
     await tester.pumpWidget(
       MultiProvider(
@@ -165,11 +180,9 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    expect(
-      find.textContaining('https://signal.example.com/#private-nas?exp='),
-      findsOneWidget,
-    );
-    expect(find.textContaining('&sign='), findsOneWidget);
+    expect(find.text(pinnedLink), findsOneWidget);
+    expect(find.textContaining('super-secret'), findsNothing);
+    expect(find.textContaining('&sign='), findsNothing);
   });
 
   testWidgets('AgentEditDialog renders portalUrl and enforces public-mode confirmation', (

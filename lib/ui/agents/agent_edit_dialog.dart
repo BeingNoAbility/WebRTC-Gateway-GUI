@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 
@@ -56,16 +58,13 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   late TextEditingController _accessSecretCtrl;
   late bool _allowPublic;
   late bool _autoStart;
-  late TextEditingController _allowedProxyDomainsCtrl;
   late TextEditingController _portalUrlCtrl;
-  late TextEditingController _signLinkCtrl;
-  late int _maxTrunks;
   late TextEditingController _maxStreamsCtrl;
   late TextEditingController _stunServersCtrl;
   late TextEditingController _turnUrlCtrl;
   late TextEditingController _turnUserCtrl;
   late TextEditingController _turnPassCtrl;
-  late bool _insecure;
+  late bool _allowInsecureSignal;
   late bool _insecureTarget;
   late TextEditingController _proxyCtrl;
   late TextEditingController _sniCtrl;
@@ -82,34 +81,34 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _id = p?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
     _nameCtrl = TextEditingController(text: p?.name ?? '新穿透节点');
     _nodeIdCtrl = TextEditingController(
-      text: p?.nodeId ?? 'node-${DateTime.now().millisecondsSinceEpoch % 10000}',
+      text: p?.nodeId ?? 'node-${DateTime.now().microsecondsSinceEpoch}',
     );
     _mode = p?.mode ?? TunnelMode.target;
-    _targetCtrl =
-        TextEditingController(text: p?.target ?? 'http://127.0.0.1:8080');
+    _targetCtrl = TextEditingController(
+      text: p?.target ?? 'http://127.0.0.1:8080',
+    );
     _dirPathCtrl = TextEditingController(text: p?.dirPath ?? '');
     _filePathCtrl = TextEditingController(text: p?.filePath ?? '');
-    _signalUrlCtrl =
-        TextEditingController(text: p?.signalUrl ?? 'ws://127.0.0.1:8888/ws');
+    _signalUrlCtrl = TextEditingController(
+      text: p?.signalUrl ?? 'ws://127.0.0.1:8888/ws',
+    );
     _signalSecretCtrl = TextEditingController(text: p?.signalSecret ?? '');
     _accessSecretCtrl = TextEditingController(text: p?.accessSecret ?? '');
     _allowPublic = p?.allowPublic ?? false;
     _autoStart = p?.autoStart ?? false;
-    _allowedProxyDomainsCtrl =
-        TextEditingController(text: p?.allowedProxyDomains ?? '');
     _portalUrlCtrl = TextEditingController(text: p?.portalUrl ?? '');
-    _signLinkCtrl = TextEditingController(text: p?.signLink ?? '');
-    _maxTrunks = p?.maxTrunks ?? 4;
-    _maxStreamsCtrl =
-        TextEditingController(text: (p?.maxStreams ?? 512).toString());
+    _maxStreamsCtrl = TextEditingController(
+      text: (p?.maxStreams ?? 512).toString(),
+    );
     _stunServersCtrl = TextEditingController(
-      text: p?.stunServers.join(',') ??
+      text:
+          p?.stunServers.join(',') ??
           'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302',
     );
     _turnUrlCtrl = TextEditingController(text: p?.turnUrl ?? '');
     _turnUserCtrl = TextEditingController(text: p?.turnUser ?? '');
     _turnPassCtrl = TextEditingController(text: p?.turnPass ?? '');
-    _insecure = p?.insecure ?? false;
+    _allowInsecureSignal = p?.allowInsecureSignal ?? false;
     _insecureTarget = p?.insecureTarget ?? false;
     _proxyCtrl = TextEditingController(text: p?.proxy ?? '');
     _sniCtrl = TextEditingController(text: p?.sni ?? '');
@@ -126,9 +125,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _signalUrlCtrl.dispose();
     _signalSecretCtrl.dispose();
     _accessSecretCtrl.dispose();
-    _allowedProxyDomainsCtrl.dispose();
     _portalUrlCtrl.dispose();
-    _signLinkCtrl.dispose();
     _maxStreamsCtrl.dispose();
     _stunServersCtrl.dispose();
     _turnUrlCtrl.dispose();
@@ -177,10 +174,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     final i18n = AppI18n();
     final screenHeight = MediaQuery.sizeOf(context).height;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final hasEphemeralSignLink = _signLinkCtrl.text.trim().isNotEmpty;
-    final isPublicNoPassword =
-        _accessSecretCtrl.text.trim().isEmpty && !hasEphemeralSignLink;
-
+    final isPublicNoPassword = _accessSecretCtrl.text.trim().isEmpty;
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
@@ -251,8 +245,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           controller: _nodeIdCtrl,
                           decoration: InputDecoration(
                             labelText: i18n.pick(
-                              'Node ID (唯一标识 -node-id)',
-                              'Node ID (-node-id)',
+                              'Node ID (唯一标识 -id)',
+                              'Node ID (-id)',
                             ),
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(Icons.fingerprint),
@@ -260,7 +254,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           validator: (v) {
                             final trimmed = v?.trim() ?? '';
                             if (trimmed.isEmpty) {
-                              return i18n.pick('请输入 Node ID', 'Node ID is required');
+                              return i18n.pick(
+                                '请输入 Node ID',
+                                'Node ID is required',
+                              );
                             }
                             if (!RegExp(r'^[a-zA-Z0-9._-]{1,64}$')
                                 .hasMatch(trimmed)) {
@@ -271,7 +268,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             }
                             final duplicate = widget.existingProfiles.any(
                               (other) =>
-                                  other.id != _id && other.nodeId == trimmed,
+                                  other.id != _id &&
+                                  other.nodeId.toLowerCase() ==
+                                      trimmed.toLowerCase(),
                             );
                             if (duplicate) {
                               return i18n.pick(
@@ -290,7 +289,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     title: Text(
-                      i18n.pick('随软件启动自动运行该节点', 'Auto-start this node on app launch'),
+                      i18n.pick(
+                        '随软件启动自动运行该节点',
+                        'Auto-start this node on app launch',
+                      ),
                     ),
                     value: _autoStart,
                     onChanged: (v) => setState(() => _autoStart = v ?? false),
@@ -310,17 +312,26 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     segments: [
                       ButtonSegment(
                         value: TunnelMode.target,
-                        label: Text(i18n.pick('本地服务反代 (-target)', 'Reverse Proxy (-target)')),
+                        label: Text(
+                          i18n.pick(
+                            '本地服务反代 (-target)',
+                            'Reverse Proxy (-target)',
+                          ),
+                        ),
                         icon: const Icon(Icons.http_rounded),
                       ),
                       ButtonSegment(
                         value: TunnelMode.dir,
-                        label: Text(i18n.pick('静态目录托管 (-dir)', 'Static Dir (-dir)')),
+                        label: Text(
+                          i18n.pick('静态目录托管 (-dir)', 'Static Dir (-dir)'),
+                        ),
                         icon: const Icon(Icons.folder_outlined),
                       ),
                       ButtonSegment(
                         value: TunnelMode.file,
-                        label: Text(i18n.pick('单文件直传 (-file)', 'Single File (-file)')),
+                        label: Text(
+                          i18n.pick('单文件直传 (-file)', 'Single File (-file)'),
+                        ),
                         icon: const Icon(Icons.insert_drive_file_outlined),
                       ),
                     ],
@@ -334,7 +345,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     TextFormField(
                       controller: _targetCtrl,
                       decoration: InputDecoration(
-                        labelText: i18n.pick('本地目标 URL (-target)', 'Target URL (-target)'),
+                        labelText: i18n.pick(
+                          '本地目标 URL (-target)',
+                          'Target URL (-target)',
+                        ),
                         hintText: 'http://127.0.0.1:8080',
                         border: const OutlineInputBorder(),
                         prefixIcon: const Icon(Icons.link_rounded),
@@ -342,7 +356,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       validator: (v) {
                         final text = v?.trim() ?? '';
                         if (text.isEmpty) {
-                          return i18n.pick('请输入目标 URL', 'Target URL is required');
+                          return i18n.pick(
+                            '请输入目标 URL',
+                            'Target URL is required',
+                          );
                         }
                         final uri = Uri.tryParse(text);
                         if (uri == null ||
@@ -366,31 +383,46 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           style: TextStyle(fontSize: 12, color: muted),
                         ),
                         ActionChip(
-                          label: const Text('Ollama (11434)', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'Ollama (11434)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           onPressed: () => setState(
                             () => _targetCtrl.text = 'http://127.0.0.1:11434',
                           ),
                         ),
                         ActionChip(
-                          label: const Text('ComfyUI (8188)', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'ComfyUI (8188)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           onPressed: () => setState(
                             () => _targetCtrl.text = 'http://127.0.0.1:8188',
                           ),
                         ),
                         ActionChip(
-                          label: const Text('Jellyfin (8096)', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            'Jellyfin (8096)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           onPressed: () => setState(
                             () => _targetCtrl.text = 'http://127.0.0.1:8096',
                           ),
                         ),
                         ActionChip(
-                          label: const Text('群晖 NAS (5000)', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            '群晖 NAS (5000)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           onPressed: () => setState(
                             () => _targetCtrl.text = 'http://127.0.0.1:5000',
                           ),
                         ),
                         ActionChip(
-                          label: const Text('前端 Dev (3000)', style: TextStyle(fontSize: 11)),
+                          label: const Text(
+                            '前端 Dev (3000)',
+                            style: TextStyle(fontSize: 11),
+                          ),
                           onPressed: () => setState(
                             () => _targetCtrl.text = 'http://127.0.0.1:3000',
                           ),
@@ -404,13 +436,20 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           child: TextFormField(
                             controller: _dirPathCtrl,
                             decoration: InputDecoration(
-                              labelText: i18n.pick('静态目录路径 (-dir)', 'Directory Path (-dir)'),
+                              labelText: i18n.pick(
+                                '静态目录路径 (-dir)',
+                                'Directory Path (-dir)',
+                              ),
                               border: const OutlineInputBorder(),
-                              prefixIcon:
-                                  const Icon(Icons.folder_shared_outlined),
+                              prefixIcon: const Icon(
+                                Icons.folder_shared_outlined,
+                              ),
                             ),
                             validator: (v) => (v == null || v.trim().isEmpty)
-                                ? i18n.pick('请选择目录', 'Please select a directory')
+                                ? i18n.pick(
+                                    '请选择目录',
+                                    'Please select a directory',
+                                  )
                                 : null,
                           ),
                         ),
@@ -429,10 +468,14 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           child: TextFormField(
                             controller: _filePathCtrl,
                             decoration: InputDecoration(
-                              labelText: i18n.pick('单文件路径 (-file)', 'File Path (-file)'),
+                              labelText: i18n.pick(
+                                '单文件路径 (-file)',
+                                'File Path (-file)',
+                              ),
                               border: const OutlineInputBorder(),
-                              prefixIcon:
-                                  const Icon(Icons.file_present_outlined),
+                              prefixIcon: const Icon(
+                                Icons.file_present_outlined,
+                              ),
                             ),
                             validator: (v) => (v == null || v.trim().isEmpty)
                                 ? i18n.pick('请选择文件', 'Please select a file')
@@ -455,7 +498,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
 
                   // 3. Signaling & Auth
                   Text(
-                    i18n.pick('3. 信令连接与安全鉴权 (Signaling & Auth)', '3. Signaling & Security'),
+                    i18n.pick(
+                      '3. 信令连接与安全鉴权 (Signaling & Auth)',
+                      '3. Signaling & Security',
+                    ),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -469,7 +515,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _signalUrlCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('信令服务地址 (-signal)', 'Signaling URL (-signal)'),
+                            labelText: i18n.pick(
+                              '信令服务地址 (-signal)',
+                              'Signaling URL (-signal)',
+                            ),
                             hintText: 'wss://signal.example.com/ws',
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(Icons.hub_outlined),
@@ -477,7 +526,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           validator: (v) {
                             final text = v?.trim() ?? '';
                             if (text.isEmpty) {
-                              return i18n.pick('请输入信令 URL', 'Signaling URL is required');
+                              return i18n.pick(
+                                '请输入信令 URL',
+                                'Signaling URL is required',
+                              );
                             }
                             final uri = Uri.tryParse(text);
                             if (uri == null ||
@@ -498,9 +550,15 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _portalUrlCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('Web 门户基础地址 (-portal-url)', 'Portal Base URL (-portal-url)'),
+                            labelText: i18n.pick(
+                              'Web 门户基础地址 (-portal-url)',
+                              'Portal Base URL (-portal-url)',
+                            ),
                             hintText: 'https://portal.example.com',
-                            helperText: i18n.pick('可选，留空自动从信令地址推导', 'Optional, inferred from signal URL'),
+                            helperText: i18n.pick(
+                              '可选，留空自动从信令地址推导',
+                              'Optional, inferred from signal URL',
+                            ),
                             border: const OutlineInputBorder(),
                           ),
                           validator: (v) {
@@ -508,9 +566,13 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             if (text.isEmpty) return null;
                             final uri = Uri.tryParse(text);
                             if (uri == null ||
-                                (uri.scheme != 'http' && uri.scheme != 'https') ||
+                                (uri.scheme != 'http' &&
+                                    uri.scheme != 'https') ||
                                 uri.host.isEmpty) {
-                              return i18n.pick('需为 http(s):// 地址', 'Must be http(s):// URL');
+                              return i18n.pick(
+                                '需为 http(s):// 地址',
+                                'Must be http(s):// URL',
+                              );
                             }
                             return null;
                           },
@@ -527,8 +589,14 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           controller: _signalSecretCtrl,
                           obscureText: !_showSignalSecret,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('集群准入密钥 (-signal-secret)', 'Cluster Secret (-signal-secret)'),
-                            helperText: i18n.pick('控制面鉴权，防未授权节点入群', 'Control-plane cluster auth'),
+                            labelText: i18n.pick(
+                              '集群准入密钥 (-signal-secret)',
+                              'Cluster Secret (-signal-secret)',
+                            ),
+                            helperText: i18n.pick(
+                              '控制面鉴权，防未授权节点入群',
+                              'Control-plane cluster auth',
+                            ),
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(Icons.vpn_key_outlined),
                             suffixIcon: IconButton(
@@ -555,16 +623,30 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               obscureText: !_showAccessSecret,
                               onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
-                                labelText: i18n.pick('访客访问密码 (-access-secret)', 'Visitor Password (-access-secret)'),
-                                helperText: i18n.pick('强烈建议设置，可配合分享弹窗生成免密签名链接', 'Strongly recommended for safety'),
+                                labelText: i18n.pick(
+                                  '访客访问密码 (-access-secret)',
+                                  'Visitor Password (-access-secret)',
+                                ),
+                                helperText: i18n.pick(
+                                  '强烈建议设置，可配合分享弹窗生成免密签名链接',
+                                  'Strongly recommended for safety',
+                                ),
                                 border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(Icons.lock_person_outlined),
+                                prefixIcon: const Icon(
+                                  Icons.lock_person_outlined,
+                                ),
                                 suffixIcon: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     IconButton(
-                                      tooltip: i18n.pick('生成随机强密码', 'Generate Random Password'),
-                                      icon: const Icon(Icons.casino_outlined, size: 19),
+                                      tooltip: i18n.pick(
+                                        '生成随机强密码',
+                                        'Generate Random Password',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.casino_outlined,
+                                        size: 19,
+                                      ),
                                       onPressed: () => setState(() {
                                         _accessSecretCtrl.text =
                                             _generateRandomSecret();
@@ -637,8 +719,13 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                     _allowPublic = false;
                                     _showAccessSecret = true;
                                   }),
-                                  icon: const Icon(Icons.lock_rounded, size: 15),
-                                  label: Text(i18n.pick('一键设密码', 'Set Password')),
+                                  icon: const Icon(
+                                    Icons.lock_rounded,
+                                    size: 15,
+                                  ),
+                                  label: Text(
+                                    i18n.pick('一键设密码', 'Set Password'),
+                                  ),
                                 ),
                               ],
                             ),
@@ -673,132 +760,26 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                   ],
 
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 16),
+                  const Divider(),
                   TextFormField(
-                    controller: _allowedProxyDomainsCtrl,
+                    controller: _maxStreamsCtrl,
+                    keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: i18n.pick(
-                        '跨域代理白名单 (-allowed-proxy-domains)',
-                        'Allowed Proxy Domains (-allowed-proxy-domains)',
-                      ),
-                      hintText: '*.hdslb.com,*.bilivideo.com,*.qpic.cn',
-                      helperText: i18n.pick(
-                        '逗号分隔的合法第三方公网域名后缀，支持通配符（受零信任 SSRF 引擎限制，私网 IP 恒拒绝）',
-                        'Comma-separated public domain suffixes (private IPs blocked by SSRF guard)',
+                        '最大并发流 (-max-streams)',
+                        'Max Concurrent Streams (-max-streams)',
                       ),
                       border: const OutlineInputBorder(),
                     ),
+                    validator: (value) {
+                      final count = int.tryParse(value?.trim() ?? '');
+                      return count == null || count < 1 || count > 16384
+                          ? i18n.pick('请输入 1～16384', 'Enter 1–16384')
+                          : null;
+                    },
                   ),
-
                   const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-
-                  // 4. Performance & Trunking
-                  Text(
-                    i18n.pick(
-                      '4. 性能调优与多链路聚合 (Performance & Trunking)',
-                      '4. Performance & Trunking',
-                    ),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Multi-PC 物理链路聚合 (-max-trunks): $_maxTrunks ${i18n.pick("路", "trunks")}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              i18n.pick(
-                                '并发协商多个独立 PeerConnection 突破浏览器单核吞吐瓶颈（日常建议 4 路）',
-                                'Multiple parallel PeerConnections to scale throughput (recommended: 4)',
-                              ),
-                              style: TextStyle(fontSize: 12, color: muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(
-                        width: 220,
-                        child: Slider(
-                          value: _maxTrunks.toDouble(),
-                          min: 1,
-                          max: 8,
-                          divisions: 7,
-                          label: '$_maxTrunks Trunks',
-                          onChanged: (val) =>
-                              setState(() => _maxTrunks = val.round()),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _maxStreamsCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '最大并发多路复用流 (-max-streams)',
-                              'Max Concurrent Streams (-max-streams)',
-                            ),
-                            helperText: i18n.pick('默认 512，范围 1~65535', 'Default 512 (1-65535)'),
-                            border: const OutlineInputBorder(),
-                          ),
-                          validator: (v) {
-                            final parsed = int.tryParse(v?.trim() ?? '');
-                            if (parsed == null || parsed < 1 || parsed > 65535) {
-                              return i18n.pick('请输入 1~65535 整数', 'Enter 1-65535');
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _signLinkCtrl,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '启动时输出 CLI 临时签名链接 (-sign-link)',
-                              'CLI Signed Link Duration (-sign-link)',
-                            ),
-                            hintText: '例如: 1h, 24h, 168h',
-                            helperText: i18n.pick(
-                              '需使用 h/m/s（如 7 天请填 168h，不支持 d）',
-                              'Use Go duration h/m/s (e.g. 168h for 7 days)',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                          validator: (v) {
-                            if (!AgentProfile.isValidGoDuration(v ?? '')) {
-                              return i18n.pick(
-                                '格式无效：请使用如 1h、24h、168h（不支持 d）',
-                                'Invalid Go duration (use e.g. 24h or 168h)',
-                              );
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-
                   // 5. Network & ICE Traversal
                   Text(
                     i18n.pick(
@@ -818,8 +799,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         '自定义 STUN 服务器列表 (-stun-servers)',
                         'STUN Servers (-stun-servers)',
                       ),
-                      hintText:
-                          'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302',
+                      hintText: 'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302',
                       helperText: i18n.pick(
                         '逗号分隔的 STUN 地址（可在“网络诊断”测速后一键应用）',
                         'Comma-separated STUN URLs (can be auto-filled from Diagnostics)',
@@ -835,7 +815,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _turnUrlCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('TURN 中继 URL (-turn-url)', 'TURN URL (-turn-url)'),
+                            labelText: i18n.pick(
+                              'TURN 中继 URL (-turn-url)',
+                              'TURN URL (-turn-url)',
+                            ),
                             hintText: 'turn:relay.example.com:3478',
                             border: const OutlineInputBorder(),
                           ),
@@ -846,7 +829,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _turnUserCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('TURN 用户名 (-turn-user)', 'TURN User'),
+                            labelText: i18n.pick(
+                              'TURN 用户名 (-turn-user)',
+                              'TURN User',
+                            ),
                             border: const OutlineInputBorder(),
                           ),
                         ),
@@ -857,7 +843,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           controller: _turnPassCtrl,
                           obscureText: !_showTurnPass,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('TURN 凭证 (-turn-pass)', 'TURN Pass'),
+                            labelText: i18n.pick(
+                              'TURN 凭证 (-turn-pass)',
+                              'TURN Pass',
+                            ),
                             border: const OutlineInputBorder(),
                             suffixIcon: IconButton(
                               icon: Icon(
@@ -882,7 +871,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _proxyCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('出站代理 (-proxy)', 'Outbound Proxy (-proxy)'),
+                            labelText: i18n.pick(
+                              '出站代理 (-proxy)',
+                              'Outbound Proxy (-proxy)',
+                            ),
                             hintText: 'socks5://127.0.0.1:1080',
                             border: const OutlineInputBorder(),
                           ),
@@ -893,7 +885,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         child: TextFormField(
                           controller: _sniCtrl,
                           decoration: InputDecoration(
-                            labelText: i18n.pick('TLS SNI 混淆域名 (-sni)', 'TLS SNI (-sni)'),
+                            labelText: i18n.pick(
+                              'TLS SNI 混淆域名 (-sni)',
+                              'TLS SNI (-sni)',
+                            ),
                             hintText: 'cdn.example.com',
                             border: const OutlineInputBorder(),
                           ),
@@ -907,18 +902,38 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       Expanded(
                         child: CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(i18n.pick('信任自签信令证书 (-insecure)', 'Skip Signal TLS Verify (-insecure)')),
-                          subtitle: Text(i18n.pick('连接私有自签信令服务时开启', 'For self-signed signal servers only')),
-                          value: _insecure,
+                          title: Text(
+                            i18n.pick(
+                              '允许信令密钥经非本机 ws:// 传输',
+                              'Allow the Signal secret over remote ws://',
+                            ),
+                          ),
+                          subtitle: Text(
+                            i18n.pick(
+                              '仅用于隔离测试网络，密钥将明文传输',
+                              'Isolated test networks only. The secret is sent in cleartext.',
+                            ),
+                          ),
+                          value: _allowInsecureSignal,
                           onChanged: (v) =>
-                              setState(() => _insecure = v ?? false),
+                              setState(() => _allowInsecureSignal = v ?? false),
                         ),
                       ),
                       Expanded(
                         child: CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
-                          title: Text(i18n.pick('信任目标服务证书 (-insecure-target)', 'Skip Target TLS Verify (-insecure-target)')),
-                          subtitle: Text(i18n.pick('反代私有自签 HTTPS 服务时开启', 'For self-signed HTTPS backends')),
+                          title: Text(
+                            i18n.pick(
+                              '信任目标服务证书 (-insecure-target)',
+                              'Skip Target TLS Verify (-insecure-target)',
+                            ),
+                          ),
+                          subtitle: Text(
+                            i18n.pick(
+                              '反代私有自签 HTTPS 服务时开启',
+                              'For self-signed HTTPS backends',
+                            ),
+                          ),
                           value: _insecureTarget,
                           onChanged: (v) =>
                               setState(() => _insecureTarget = v ?? false),
@@ -926,7 +941,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       ),
                     ],
                   ),
-                  if (_insecure || _insecureTarget) ...[
+                  if (_allowInsecureSignal || _insecureTarget) ...[
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
@@ -944,8 +959,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           Expanded(
                             child: Text(
                               i18n.pick(
-                                '注意：跳过 TLS 证书校验仅限受信任的本地/局域网自签环境；在公网开启可能带来中间人劫持风险。',
-                                'Warning: Skipping TLS verification weakens MITM protection; use only for trusted self-signed servers.',
+                                '明文信令可泄露集群密钥。跳过目标证书校验时，无法验证对方就是指定的服务。',
+                                'Plaintext signaling can expose the cluster secret. Skipping target TLS verification prevents verifying the backend identity.',
                               ),
                               style: const TextStyle(fontSize: 11.5),
                             ),
@@ -961,7 +976,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
 
                   // 6. Advanced Custom Binary
                   Text(
-                    i18n.pick('6. 高级与专属核心覆盖 (Custom Binary Override)', '6. Custom Binary Override'),
+                    i18n.pick(
+                      '6. 高级与专属核心覆盖 (Custom Binary Override)',
+                      '6. Custom Binary Override',
+                    ),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
@@ -1005,9 +1023,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
           onPressed: () {
             if (!(_formKey.currentState?.validate() ?? false)) return;
 
-            if (_accessSecretCtrl.text.trim().isEmpty &&
-                _signLinkCtrl.text.trim().isEmpty &&
-                !_allowPublic) {
+            if (_accessSecretCtrl.text.trim().isEmpty && !_allowPublic) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
@@ -1030,7 +1046,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
             final newProfile = AgentProfile(
               id: _id,
               name: _nameCtrl.text.trim(),
-              nodeId: _nodeIdCtrl.text.trim(),
+              nodeId: _nodeIdCtrl.text.trim().toLowerCase(),
               mode: _mode,
               target: _targetCtrl.text.trim(),
               dirPath: _dirPathCtrl.text.trim(),
@@ -1038,18 +1054,19 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
               signalUrl: _signalUrlCtrl.text.trim(),
               signalSecret: _signalSecretCtrl.text.trim(),
               accessSecret: _accessSecretCtrl.text.trim(),
-              allowPublic:
-                  _accessSecretCtrl.text.trim().isEmpty ? _allowPublic : false,
-              allowedProxyDomains: _allowedProxyDomainsCtrl.text.trim(),
+              allowPublic: _accessSecretCtrl.text.trim().isEmpty
+                  ? _allowPublic
+                  : false,
               portalUrl: _portalUrlCtrl.text.trim(),
-              signLink: _signLinkCtrl.text.trim(),
-              maxTrunks: _maxTrunks,
+              identityKey: widget.initialProfile?.identityKey ?? '',
+              stateFile: widget.initialProfile?.stateFile ?? '',
+              upstreamHost: widget.initialProfile?.upstreamHost ?? '',
               maxStreams: int.tryParse(_maxStreamsCtrl.text.trim()) ?? 512,
               stunServers: stunList.isEmpty ? null : stunList,
               turnUrl: _turnUrlCtrl.text.trim(),
               turnUser: _turnUserCtrl.text.trim(),
               turnPass: _turnPassCtrl.text.trim(),
-              insecure: _insecure,
+              allowInsecureSignal: _allowInsecureSignal,
               insecureTarget: _insecureTarget,
               customBinaryPath: _customBinaryCtrl.text.trim().isEmpty
                   ? null

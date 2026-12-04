@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
 import '../core/i18n.dart';
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
@@ -42,6 +44,7 @@ class AppState extends ChangeNotifier {
   bool _pendingLogNotify = false;
   bool _isPollingMetrics = false;
   bool _isDisposed = false;
+  final Set<String> _deletingProfiles = {};
 
   StreamSubscription<String>? _stateSub;
   StreamSubscription<MapEntry<String, String>>? _logSub;
@@ -57,7 +60,14 @@ class AppState extends ChangeNotifier {
     appSettings = configRepo.settings;
     AppI18n().setLocale(appSettings.locale);
 
-    _stateSub = supervisor.onStateChange.listen((_) {
+    _stateSub = supervisor.onStateChange.listen((id) {
+      if (getRuntimeState(id).status != ProcessStatus.running) {
+        if (id == '__signal__') {
+          metricsService.clearSignal();
+        } else {
+          metricsService.clearProfile(id);
+        }
+      }
       if (!_isDisposed) notifyListeners();
     });
 
@@ -101,6 +111,11 @@ class AppState extends ChangeNotifier {
   bool isRunning(String profileId) => supervisor.isRunning(profileId);
 
   int get runningCount => profiles.where((p) => isRunning(p.id)).length;
+
+  bool get hasStoppableAgents => profiles.any((profile) {
+    final status = getRuntimeState(profile.id).status;
+    return status == ProcessStatus.running || status == ProcessStatus.starting;
+  });
 
   CloseAction get closeAction => appSettings.closeAction;
   void setCloseAction(CloseAction action) {
@@ -165,7 +180,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> startAgent(AgentProfile profile) async {
-    final ok = await supervisor.startAgent(profile);
+    final current = configRepo.getById(profile.id);
+    if (current == null || _deletingProfiles.contains(profile.id)) return false;
+    final ok = await supervisor.startAgent(current);
     notifyListeners();
     return ok;
   }
@@ -178,18 +195,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> startAllAgents() async {
     final targets = profiles.where((p) => !isRunning(p.id)).toList();
-    await Future.wait(targets.map((p) => supervisor.startAgent(p)));
-    notifyListeners();
+    await Future.wait(targets.map(startAgent));
   }
 
   Future<void> stopAllAgents() async {
-    final targets = profiles.where((p) => isRunning(p.id)).toList();
-    await Future.wait(
-      targets.map((p) async {
-        await supervisor.stopAgent(p.id);
-        metricsService.clearProfile(p.id);
-      }),
-    );
+    await supervisor.stopAllAgents();
     notifyListeners();
   }
 
@@ -197,14 +207,9 @@ class AppState extends ChangeNotifier {
   Future<void> runAutoStarts() async {
     if (signalConfig.autoStart && !isSignalRunning()) {
       await startSignalServer();
-      await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     for (final profile in profiles) {
-      if (profile.autoStart &&
-          !isRunning(profile.id) &&
-          (profile.accessSecret.isNotEmpty ||
-              profile.signLink.trim().isNotEmpty ||
-              profile.allowPublic)) {
+      if (profile.autoStart && !isRunning(profile.id)) {
         await startAgent(profile);
       }
     }
@@ -221,11 +226,16 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteProfile(String id) async {
-    if (isRunning(id)) {
-      await stopAgent(id);
+    if (!_deletingProfiles.add(id)) return;
+    try {
+      if (await supervisor.stopAgent(id)) {
+        metricsService.clearProfile(id);
+        configRepo.removeProfile(id);
+      }
+    } finally {
+      _deletingProfiles.remove(id);
+      notifyListeners();
     }
-    configRepo.removeProfile(id);
-    notifyListeners();
   }
 
   void applyBestStunServers(List<String> stunServers) {
@@ -250,7 +260,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> probeSignalHealth() async {
-    return supervisor.probeSignalHealth(signalConfig);
+    return supervisor.probeSignalHealth(
+      supervisor.activeSignalConfig ?? signalConfig,
+    );
   }
 
   bool isSignalRunning() => supervisor.isSignalRunning();
@@ -301,7 +313,19 @@ class AppState extends ChangeNotifier {
   }
 
   Future<Map<String, dynamic>> importConfigFile(String filePath) async {
-    final res = await configRepo.importFromFile(filePath);
+    final res = await configRepo.importFromFile(
+      filePath,
+      beforeApply: () {
+        if (supervisor.hasActiveProcesses) {
+          throw StateError(
+            AppI18n().pick(
+              '请先停止所有核心进程再导入配置。',
+              'Stop all core processes before importing configuration.',
+            ),
+          );
+        }
+      },
+    );
     signalConfig = configRepo.signalConfig;
     appSettings = configRepo.settings;
     AppI18n().setLocale(appSettings.locale);
@@ -315,30 +339,37 @@ class AppState extends ChangeNotifier {
       _isPollingMetrics = true;
 
       try {
-        final futures = <Future<bool>>[];
+        final futures = <Future<Object?>>[];
         for (final profile in profiles) {
           final state = getRuntimeState(profile.id);
           if (state.status == ProcessStatus.running &&
               state.metricsPort != null) {
             futures.add(
-              metricsService
-                  .pollMetrics(profile.id, state.metricsPort!)
-                  .then((snap) => snap != null),
+              metricsService.pollMetrics(
+                profile.id,
+                state.metricsPort!,
+                expectedNodeId:
+                    supervisor.activeAgentProfile(profile.id)?.nodeId ??
+                    profile.nodeId,
+              ),
             );
           }
         }
 
-        if (isSignalRunning()) {
+        final signalConfig = supervisor.activeSignalConfig;
+        final signalPort = signalState.metricsPort;
+        if (isSignalRunning() && signalConfig != null && signalPort != null) {
           futures.add(
-            metricsService
-                .pollSignalMetrics(signalConfig)
-                .then((snap) => snap != null),
+            metricsService.pollSignalMetrics(
+              signalConfig,
+              metricsUri: Uri.http('127.0.0.1:$signalPort', '/metrics'),
+            ),
           );
         }
 
         if (futures.isEmpty) return;
-        final results = await Future.wait(futures);
-        if (!_isDisposed && results.any((updated) => updated)) {
+        await Future.wait(futures);
+        if (!_isDisposed) {
           // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
           metricsNotifier.notifyListeners();
         }
@@ -351,8 +382,7 @@ class AppState extends ChangeNotifier {
   Future<void> shutdownForExit() async {
     _metricsTimer?.cancel();
     _logThrottleTimer?.cancel();
-    await stopAllAgents();
-    await stopSignalServer();
+    await supervisor.shutdown();
     await configRepo.flush();
   }
 

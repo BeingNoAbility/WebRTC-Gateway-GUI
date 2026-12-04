@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import 'models/app_settings.dart';
 import 'services/binary_manager.dart';
 import 'services/config_repository.dart';
@@ -20,7 +22,10 @@ void main(List<String> args) async {
   await configRepo.init();
 
   final binaryManager = await BinaryManager.init();
-  final supervisor = ProcessSupervisor(binaryManager);
+  final supervisor = ProcessSupervisor(
+    binaryManager,
+    dataDirectory: configRepo.dataDirectory?.path,
+  );
   final metricsService = MetricsService();
   final diagnosticService = DiagnosticService();
 
@@ -39,9 +44,7 @@ void main(List<String> args) async {
 
   runApp(
     MultiProvider(
-      providers: [
-        ChangeNotifierProvider<AppState>.value(value: appState),
-      ],
+      providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
       child: const WebRTCGatewayApp(),
     ),
   );
@@ -101,21 +104,21 @@ class WebRTCGatewayApp extends StatelessWidget {
           seedColor: const Color(0xFF38BDF8),
           brightness: Brightness.dark,
         ),
-        cardTheme: const CardThemeData(
-          surfaceTintColor: Colors.transparent,
-        ),
+        cardTheme: const CardThemeData(surfaceTintColor: Colors.transparent),
       ),
       themeMode: _resolveThemeMode(themePref),
       builder: (context, child) {
-        final display = context.select<
-            AppState,
-            ({double fontScale, bool autoDpi, double customDpiScale})>(
-          (s) => (
-            fontScale: s.fontScale,
-            autoDpi: s.autoDpi,
-            customDpiScale: s.customDpiScale,
-          ),
-        );
+        final display = context
+            .select<
+              AppState,
+              ({double fontScale, bool autoDpi, double customDpiScale})
+            >(
+              (s) => (
+                fontScale: s.fontScale,
+                autoDpi: s.autoDpi,
+                customDpiScale: s.customDpiScale,
+              ),
+            );
         final mediaQuery = MediaQuery.of(context);
         final uiScale = display.autoDpi ? 1.0 : display.customDpiScale;
 

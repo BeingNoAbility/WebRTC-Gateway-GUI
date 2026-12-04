@@ -1,22 +1,29 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+
+enum CoreRole { agent, signal }
 
 class BinaryInfo {
   final String path;
   final bool exists;
   final String? version;
   final String? error;
+  final CoreRole? role;
 
   const BinaryInfo({
     required this.path,
     required this.exists,
     this.version,
     this.error,
+    this.role,
   });
 
-  bool get isValid => exists && (version != null && version!.isNotEmpty);
+  bool get isValid => exists && error == null && version != null;
 }
 
 class _CachedBinaryEntry {
@@ -28,8 +35,76 @@ class _CachedBinaryEntry {
 }
 
 class BinaryManager {
+  static const supportedReleaseTag = 'v5.0.0';
   static const _keyCustomAgent = 'custom_agent_binary_path';
   static const _keyCustomSignal = 'custom_signal_binary_path';
+
+  // These settings belong to the selected profile, never to the GUI's parent
+  // process. Normalize key casing for Windows before applying the filter.
+  static const _inheritedCoreSettings = {
+    'CONFIG_FILE',
+    'NODE_ID',
+    'SIGNAL_URL',
+    'SIGNAL_SECRET',
+    'SIGNAL_SECRET_FILE',
+    'ALLOW_INSECURE_SIGNAL',
+    'FORCE_REKEY',
+    'ACCESS_SECRET',
+    'ACCESS_SECRET_FILE',
+    'ALLOW_PUBLIC',
+    'IDENTITY_KEY',
+    'STATE_FILE',
+    'EPHEMERAL_IDENTITY',
+    'TARGET_URL',
+    'DIR_PATH',
+    'FILE_PATH',
+    'HIDE_DOTFILES',
+    'FILE_INLINE_ACTIVE',
+    'FOLLOW_SYMLINKS',
+    'UPSTREAM_HOST',
+    'PROXY_URL',
+    'SNI',
+    'INSECURE_TARGET',
+    'ICE_MDNS',
+    'STUN_SERVERS',
+    'TURN_URL',
+    'TURN_USER',
+    'TURN_PASS',
+    'TURN_PASS_FILE',
+    'MAX_STREAMS',
+    'METRICS_ADDR',
+    'PORTAL_URL',
+    'CROSS_ORIGIN_ISOLATED',
+    'ADDR',
+    'STATIC_DIR',
+    'TLS_AUTO',
+    'TLS_CERT',
+    'TLS_KEY',
+    'NODE_SECRETS_FILE',
+    'ALLOW_FORCE_REKEY',
+    'ALLOW_ANONYMOUS_AGENTS',
+    'BOUND_KEYS_FILE',
+    'PORTAL_ORIGIN',
+    'SANDBOX_ORIGIN',
+    'DEV_MODE',
+    'ALLOW_SAME_SITE_SANDBOX',
+    'ALLOW_ALL_ORIGINS',
+    'MAX_IP_CONNS',
+    'MAX_IP_MSGS',
+    'TRUSTED_PROXIES',
+    'CLIENT_IP_HEADER',
+    'HEALTH_URL',
+  };
+
+  static Map<String, String> coreEnvironment({
+    Map<String, String>? parent,
+    Map<String, String> profileSecrets = const {},
+  }) => {
+    for (final entry in (parent ?? Platform.environment).entries)
+      if (!_inheritedCoreSettings.contains(entry.key.toUpperCase()))
+        entry.key: entry.value,
+    ...profileSecrets,
+  };
 
   final SharedPreferences _prefs;
   final bool disableProcessProbe;
@@ -37,200 +112,171 @@ class BinaryManager {
 
   BinaryManager(this._prefs, {this.disableProcessProbe = false});
 
-  static Future<BinaryManager> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    return BinaryManager(prefs);
-  }
+  static Future<BinaryManager> init() async =>
+      BinaryManager(await SharedPreferences.getInstance());
 
   String? get customAgentPath => _prefs.getString(_keyCustomAgent);
   String? get customSignalPath => _prefs.getString(_keyCustomSignal);
 
-  Future<void> setCustomAgentPath(String? path) async {
+  Future<void> setCustomAgentPath(String? path) =>
+      _setPath(_keyCustomAgent, path);
+
+  Future<void> setCustomSignalPath(String? path) =>
+      _setPath(_keyCustomSignal, path);
+
+  Future<void> _setPath(String key, String? path) async {
     _inspectCache.clear();
-    if (path == null || path.isEmpty) {
-      await _prefs.remove(_keyCustomAgent);
+    if (path == null || path.trim().isEmpty) {
+      await _prefs.remove(key);
     } else {
-      await _prefs.setString(_keyCustomAgent, path);
+      await _prefs.setString(key, p.normalize(p.absolute(path.trim())));
     }
   }
 
-  Future<void> setCustomSignalPath(String? path) async {
-    _inspectCache.clear();
-    if (path == null || path.isEmpty) {
-      await _prefs.remove(_keyCustomSignal);
-    } else {
-      await _prefs.setString(_keyCustomSignal, path);
-    }
-  }
+  void clearInspectCache() => _inspectCache.clear();
 
-  void clearInspectCache() {
-    _inspectCache.clear();
-  }
+  Future<String> resolveAgentPath([String? profileOverride]) =>
+      _resolvePath(CoreRole.agent, profileOverride, customAgentPath);
 
-  String _getExecutableExtension() => Platform.isWindows ? '.exe' : '';
+  Future<String> resolveSignalPath() =>
+      _resolvePath(CoreRole.signal, null, customSignalPath);
 
-  List<String> _candidateBinaryDirs() {
-    final exeDir = p.dirname(Platform.resolvedExecutable);
-    return [
-      // Prefer binaries bundled alongside the executable first to prevent CWD hijacking
-      p.join(exeDir, 'bin'),
-      exeDir,
-      if (Platform.isMacOS) p.join(p.dirname(exeDir), 'Resources', 'bin'),
-      // Development workspace fallbacks
-      p.join(Directory.current.path, 'bin'),
-      p.join(p.dirname(Directory.current.path), 'WebRTC-Gateway', 'build_output'),
-      p.join(p.dirname(Directory.current.path), 'WebRTC-Gateway'),
-    ];
-  }
-
-  Future<String?> _findInSystemPath(String exeName) async {
-    try {
-      final locator = Platform.isWindows ? 'where' : 'which';
-      final res = await Process.run(locator, [exeName])
-          .timeout(const Duration(seconds: 2));
-      if (res.exitCode == 0) {
-        final lines = (res.stdout as String)
-            .split(RegExp(r'\r?\n'))
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-        for (final candidate in lines) {
-          if (await File(candidate).exists()) {
-            return candidate;
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  /// Resolves the actual Agent binary path to execute.
-  Future<String> resolveAgentPath([String? profileOverride]) async {
-    if (profileOverride != null && profileOverride.isNotEmpty) {
-      if (await File(profileOverride).exists()) return profileOverride;
-    }
-
-    final custom = customAgentPath;
-    if (custom != null && custom.isNotEmpty) {
-      if (await File(custom).exists()) return custom;
-    }
-
-    final ext = _getExecutableExtension();
-    final exeName = 'agent$ext';
-    for (final dir in _candidateBinaryDirs()) {
-      final target = p.join(dir, exeName);
-      if (await File(target).exists()) {
-        return target;
+  Future<String> _resolvePath(
+    CoreRole role,
+    String? profileOverride,
+    String? globalOverride,
+  ) async {
+    for (final override in [profileOverride, globalOverride]) {
+      if (override != null && override.trim().isNotEmpty) {
+        return p.normalize(p.absolute(override.trim()));
       }
     }
 
-    final pathResolved = await _findInSystemPath(exeName);
-    if (pathResolved != null) {
-      return pathResolved;
-    }
+    final executableDir = p.dirname(Platform.resolvedExecutable);
+    final name = '${role.name}${Platform.isWindows ? '.exe' : ''}';
+    final packagedDir = Platform.isMacOS
+        ? p.join(p.dirname(executableDir), 'Resources', 'bin')
+        : p.join(executableDir, 'bin');
+    final packagedPath = p.join(packagedDir, name);
+    if (await File(packagedPath).exists()) return packagedPath;
 
-    return p.join(p.dirname(Platform.resolvedExecutable), 'bin', exeName);
+    if (kDebugMode) {
+      final localPath = p.join(Directory.current.path, 'bin', name);
+      if (await File(localPath).exists()) return localPath;
+    }
+    return packagedPath;
   }
 
-  /// Resolves the actual Signal binary path to execute.
-  Future<String> resolveSignalPath() async {
-    final custom = customSignalPath;
-    if (custom != null && custom.isNotEmpty) {
-      if (await File(custom).exists()) return custom;
-    }
-
-    final ext = _getExecutableExtension();
-    final exeName = 'signal$ext';
-    for (final dir in _candidateBinaryDirs()) {
-      final target = p.join(dir, exeName);
-      if (await File(target).exists()) {
-        return target;
-      }
-    }
-
-    final pathResolved = await _findInSystemPath(exeName);
-    if (pathResolved != null) {
-      return pathResolved;
-    }
-
-    return p.join(p.dirname(Platform.resolvedExecutable), 'bin', exeName);
-  }
-
-  /// Inspects a binary file, executes with `-help`, and parses its version string.
   Future<BinaryInfo> inspectBinary(
     String path, {
     bool useCache = true,
+    CoreRole? expectedRole,
   }) async {
     if (disableProcessProbe) {
       return BinaryInfo(
         path: path,
         exists: true,
-        version: 'v3.1.11 (Test Stub)',
+        version: supportedReleaseTag,
+        role: expectedRole,
       );
     }
+
     final file = File(path);
     if (!await file.exists()) {
+      return BinaryInfo(path: path, exists: false, error: '核心程序不存在: $path');
+    }
+
+    BinaryInfo checkRole(BinaryInfo info) {
+      if (expectedRole == null ||
+          info.role == null ||
+          info.role == expectedRole) {
+        return info;
+      }
       return BinaryInfo(
-        path: path,
-        exists: false,
-        error: '核心程序不存在: $path',
+        path: info.path,
+        exists: true,
+        version: info.version,
+        role: info.role,
+        error: '需要 ${expectedRole.name} 核心，找到 ${info.role!.name}',
       );
     }
 
     try {
       final stat = await file.stat();
-      if (useCache) {
-        final cached = _inspectCache[path];
-        if (cached != null &&
-            cached.modified == stat.modified &&
-            cached.size == stat.size) {
-          return cached.info;
-        }
+      final cached = _inspectCache[path];
+      if (useCache &&
+          cached != null &&
+          cached.modified == stat.modified &&
+          cached.size == stat.size) {
+        return checkRole(cached.info);
       }
 
-      final result = await Process.run(path, ['-help'])
-          .timeout(const Duration(seconds: 5));
-      final output = '${result.stdout}\n${result.stderr}';
-
-      final versionRegex = RegExp(r'v\d+\.\d+\.\d+(?:-[\w.]+)?');
-      final match = versionRegex.firstMatch(output);
-
-      BinaryInfo info;
-      if (match != null) {
-        info = BinaryInfo(
-          path: path,
-          exists: true,
-          version: match.group(0),
-        );
-      } else if (output.contains('WebRTC Gateway')) {
-        info = BinaryInfo(
-          path: path,
-          exists: true,
-          version: 'WebRTC Gateway Core (Custom)',
-        );
-      } else {
-        info = BinaryInfo(
-          path: path,
-          exists: true,
-          version: null,
-          error: '未识别为有效的 WebRTC Gateway 二进制程序',
-        );
+      final process = await Process.start(
+        path,
+        ['-version'],
+        environment: coreEnvironment(),
+        includeParentEnvironment: false,
+        runInShell: false,
+      );
+      final output = StringBuffer();
+      final stdoutDone = Completer<void>();
+      var invalidOutput = false;
+      final stdout = process.stdout
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(
+            (chunk) {
+              if (output.length + chunk.length > 1024) invalidOutput = true;
+              if (!invalidOutput) output.write(chunk);
+            },
+            onDone: stdoutDone.complete,
+            onError: (Object _) {
+              invalidOutput = true;
+              stdoutDone.complete();
+            },
+            cancelOnError: true,
+          );
+      final stderr = process.stderr.listen(null, onError: (Object _) {});
+      final exit = process.exitCode;
+      final int exitCode;
+      try {
+        exitCode = await exit.timeout(const Duration(seconds: 5));
+        await stdoutDone.future.timeout(const Duration(seconds: 1));
+      } on TimeoutException {
+        process.kill(ProcessSignal.sigkill);
+        await exit;
+        throw TimeoutException('核心版本检查超时');
+      } finally {
+        await Future.wait([stdout.cancel(), stderr.cancel()])
+            .timeout(const Duration(seconds: 1), onTimeout: () => const []);
       }
-
+      final match = invalidOutput
+          ? null
+          : RegExp(r'^webrtc-gateway-(agent|signal) (\S+)$')
+                .firstMatch(output.toString().trim());
+      final role = switch (match?.group(1)) {
+        'agent' => CoreRole.agent,
+        'signal' => CoreRole.signal,
+        _ => null,
+      };
+      final version = match?.group(2);
+      final error = exitCode != 0 || role == null
+          ? '未识别为 WebRTC Gateway 核心'
+          : version != supportedReleaseTag
+          ? '核心版本 $version 不兼容，需要 $supportedReleaseTag'
+          : null;
+      final info = BinaryInfo(
+        path: path,
+        exists: true,
+        role: role,
+        version: version,
+        error: error,
+      );
       _inspectCache[path] = _CachedBinaryEntry(stat.modified, stat.size, info);
-      return info;
+      return checkRole(info);
     } on TimeoutException {
-      return BinaryInfo(
-        path: path,
-        exists: true,
-        error: '检测超时: 程序在 5 秒内未响应 -help 参数',
-      );
-    } catch (e) {
-      return BinaryInfo(
-        path: path,
-        exists: true,
-        error: '无法执行程序: $e',
-      );
+      return BinaryInfo(path: path, exists: true, error: '核心版本检查超时');
+    } catch (_) {
+      return BinaryInfo(path: path, exists: true, error: '无法执行核心版本检查');
     }
   }
 }

@@ -1,10 +1,13 @@
 import 'dart:async';
-import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
+import '../../services/gateway_share_service.dart';
 import '../../state/app_state.dart';
 
 class ShareDialog extends StatefulWidget {
@@ -16,7 +19,7 @@ class ShareDialog extends StatefulWidget {
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (ctx) => ShareDialog(profile: profile),
+        builder: (context) => ShareDialog(profile: profile),
       ),
     );
   }
@@ -26,366 +29,375 @@ class ShareDialog extends StatefulWidget {
 }
 
 class _ShareDialogState extends State<ShareDialog> {
-  final ScrollController _scrollCtrl = ScrollController();
+  final _path = TextEditingController();
+  final _maxConnections = TextEditingController();
+  final _previousLink = TextEditingController();
+  CapabilityShare? _share;
+  String? _error;
   int _expireHours = 24;
-  bool _useSignedLink = true;
-  bool _includePasswordInCard = false;
-  bool _copiedLink = false;
-  bool _copiedCard = false;
+  bool _readOnly = true;
+  bool _busy = false;
 
   @override
   void dispose() {
-    _scrollCtrl.dispose();
+    _path.dispose();
+    _maxConnections.dispose();
+    _previousLink.dispose();
     super.dispose();
   }
 
-  String _computeActiveShareUrl(String? cliGeneratedLink) {
-    if (widget.profile.accessSecret.isNotEmpty) {
-      if (_useSignedLink) {
-        return widget.profile.generateSignedShareUrl(
-          duration: Duration(hours: _expireHours),
+  Future<void> _mint(AgentProfile profile, GatewayShareService shares) async {
+    if (_busy) return;
+    final i18n = AppI18n();
+    final connectionLimit = _maxConnections.text.trim();
+    final maxConnections = int.tryParse(connectionLimit);
+    if (connectionLimit.isNotEmpty &&
+        (maxConnections == null || maxConnections < 0)) {
+      setState(() {
+        _error = i18n.pick(
+          '并发访客上限须为非负整数。',
+          'Enter a non-negative connection limit.',
         );
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final issued = await shares.mint(
+        profile,
+        lifetime: Duration(hours: _expireHours),
+        path: _path.text.trim(),
+        readOnly: _readOnly,
+        maxConnections: maxConnections,
+      );
+      if (mounted) setState(() => _share = issued);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = i18n.pick(
+            '签发失败，请检查核心程序、门户地址及分享范围。',
+            'Could not issue the link. Check the core, Portal URL, and share scope.',
+          );
+        });
       }
-      return widget.profile.directPortalUrl;
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (cliGeneratedLink != null && cliGeneratedLink.isNotEmpty) {
-      return cliGeneratedLink;
+  }
+
+  Future<void> _revoke(
+    AgentProfile profile,
+    GatewayShareService shares, {
+    CapabilityShare? issued,
+  }) async {
+    if (_busy) return;
+    final i18n = AppI18n();
+    final CapabilityShare share;
+    try {
+      share =
+          issued ??
+          GatewayShareService.parseShare(profile, _previousLink.text.trim());
+    } on FormatException {
+      setState(() {
+        _error = i18n.pick(
+          '请输入此节点的临时分享链接。',
+          'Enter a temporary share link for this node.',
+        );
+      });
+      return;
     }
-    return widget.profile.directPortalUrl;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(i18n.pick('撤销临时分享？', 'Revoke temporary link?')),
+          content: Text(
+            i18n.pick(
+              '链接将失效，使用此链接的访客会断开。',
+              'The link will become invalid and its visitors will disconnect.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(i18n.t('common_cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(i18n.pick('撤销链接', 'Revoke link')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+      await shares.revoke(profile, share);
+      if (!mounted) return;
+      setState(() {
+        if (_share?.id == share.id) _share = null;
+        if (issued == null) _previousLink.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(i18n.pick('已撤销链接', 'Link revoked'))),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = i18n.pick(
+            '核心程序未能撤销此链接。',
+            'The core could not revoke the link.',
+          );
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppI18n().pick('已复制到剪贴板', 'Copied to clipboard'))),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
-    final runtime = context.select<AppState, String?>(
-      (s) => s.getRuntimeState(widget.profile.id).generatedShareLink,
-    );
+    final state = context.watch<AppState>();
+    final id = widget.profile.id;
+    final activeProfile = state.supervisor.activeAgentProfile(id);
+    final profile = activeProfile ?? widget.profile;
+    final pin = activeProfile == null
+        ? null
+        : GatewayShareService.pinnedAccessUrl(
+            activeProfile,
+            state.getRuntimeState(id).pinnedPortalUrl,
+          );
+    final share = _share;
+    final url = share?.url ?? pin ?? profile.directPortalUrl;
+    final portal = Uri.tryParse(url);
+    final remoteHttp =
+        portal != null &&
+        portal.scheme == 'http' &&
+        portal.host != '::1' &&
+        portal.host != 'localhost' &&
+        !portal.host.startsWith('127.');
+    final expiry = share?.expiresAt.toLocal();
+    final localizations = MaterialLocalizations.of(context);
+    final formattedExpiry = expiry == null
+        ? null
+        : '${localizations.formatMediumDate(expiry)} '
+              '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(expiry))}';
+    final shares = GatewayShareService(state.supervisor.runAgentCommand);
+    final heading = share != null
+        ? i18n.pick('临时访客链接', 'Temporary visitor link')
+        : pin != null
+        ? i18n.pick('公钥钉扎访问链接', 'Pinned access link')
+        : i18n.pick('节点访问链接', 'Node access link');
 
-    final hasPassword = widget.profile.accessSecret.isNotEmpty;
-    final url = _computeActiveShareUrl(runtime);
-    final isPlainHttpNonLocal = url.startsWith('http://') &&
-        !url.contains('127.0.0.1') &&
-        !url.contains('localhost');
-
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Row(
-        children: [
-          const Icon(Icons.qr_code_2_rounded, color: Colors.blueAccent),
-          const SizedBox(width: 10),
-          Expanded(child: Text(i18n.t('share_dialog_title'))),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 500,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-        ),
-        child: Scrollbar(
-          controller: _scrollCtrl,
-          thumbVisibility: true,
-          child: SingleChildScrollView(
-            controller: _scrollCtrl,
-            padding: const EdgeInsets.only(right: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.blueAccent.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.info_outline,
-                        size: 20,
-                        color: Colors.blueAccent,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          i18n.t('share_tip'),
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (!hasPassword && runtime == null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.amber.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: Colors.amber.shade700.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: Colors.amber.shade800,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            i18n.pick(
-                              '安全提示：此节点未设置访问密码，任何扫码或打开链接的人都可直接访问您的本地服务。建议为节点设置密码以启用时效数字签名分享。',
-                              'Security Warning: No visitor password is set. Anyone with this link can access your local service directly.',
-                            ),
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                if (isPlainHttpNonLocal) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.https_outlined,
-                          size: 18,
-                          color: Colors.orange,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            i18n.pick(
-                              '浏览器提示：跨设备打开 Web 门户需使用 HTTPS（如开启信令 -tls-auto 或填写公网 HTTPS 门户地址），否则浏览器会禁用 Service Worker。',
-                              'Browser Note: Remote devices require HTTPS to register the Service Worker.',
-                            ),
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                const SizedBox(height: 12),
-
-                // QR Code Card (always white background so scanners read reliably in Dark Mode)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.08),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: SizedBox.square(
-                    dimension: 156.0,
-                    child: QrImageView(
-                      data: url,
-                      version: QrVersions.auto,
-                      size: 156.0,
-                      backgroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                Text(
-                  '${widget.profile.name} (${widget.profile.nodeId})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(i18n.t('share_dialog_title')),
+        scrollable: true,
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${profile.name} (${profile.nodeId})',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              Text(i18n.t('share_tip')),
+              if (profile.allowPublic) ...[
                 const SizedBox(height: 8),
-                SelectableText(
-                  url,
-                  style: const TextStyle(
-                    color: Colors.blueAccent,
-                    fontSize: 12.5,
-                    fontFamily: 'Consolas',
-                    fontFamilyFallback: ['Courier New', 'monospace'],
+                Text(
+                  i18n.pick(
+                    '此节点允许公开访问，拥有常规链接的访客也可免密访问。',
+                    'This node is public. Its regular link also allows access without a password.',
                   ),
-                  textAlign: TextAlign.center,
-                ),
-
-                if (hasPassword) ...[
-                  const SizedBox(height: 14),
-                  Material(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
-                        .withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        children: [
-                        SwitchListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            i18n.pick(
-                              '生成免密时效签名链接 (HMAC-SHA256)',
-                              'Generate Signed Temporary Link (HMAC-SHA256)',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          subtitle: Text(
-                            i18n.pick(
-                              '访客无需手动输入密码，链接到期后自动失效',
-                              'Visitors connect without typing password; expires automatically.',
-                            ),
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          value: _useSignedLink,
-                          onChanged: (v) => setState(() {
-                            _useSignedLink = v;
-                            _copiedLink = false;
-                            _copiedCard = false;
-                          }),
-                        ),
-                        if (_useSignedLink) ...[
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Text(
-                                i18n.pick('有效时长:', 'Expires in:'),
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Wrap(
-                                  spacing: 6,
-                                  children: [1, 12, 24, 168].map((hours) {
-                                    final label = hours == 168
-                                        ? i18n.pick('7 天', '7d')
-                                        : '$hours ${i18n.pick("小时", "h")}';
-                                    return ChoiceChip(
-                                      label: Text(
-                                        label,
-                                        style: const TextStyle(fontSize: 11),
-                                      ),
-                                      selected: _expireHours == hours,
-                                      visualDensity: VisualDensity.compact,
-                                      onSelected: (_) => setState(() {
-                                        _expireHours = hours;
-                                        _copiedLink = false;
-                                        _copiedCard = false;
-                                      }),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            i18n.pick(
-                              '在复制的分享卡片中附带明文密码',
-                              'Include plaintext password in share card',
-                            ),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          value: _includePasswordInCard,
-                          onChanged: (v) => setState(() {
-                            _includePasswordInCard = v ?? false;
-                            _copiedCard = false;
-                          }),
-                        ),
-                      ],
-                    ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        unawaited(Clipboard.setData(ClipboardData(text: url)));
-                        setState(() => _copiedLink = true);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              i18n.pick(
-                                '已复制访问链接到剪贴板',
-                                'Access URL copied to clipboard',
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                      icon: Icon(_copiedLink ? Icons.check : Icons.link),
-                      label: Text(i18n.t('share_link_btn')),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        final cardText = widget.profile.formatShareCard(
-                          expireHours:
-                              (hasPassword && _useSignedLink) ? _expireHours : null,
-                          shareUrl: url,
-                          includePassword: _includePasswordInCard,
-                          isEnglish: i18n.isEnglish,
-                        );
-                        unawaited(
-                          Clipboard.setData(ClipboardData(text: cardText)),
-                        );
-                        setState(() => _copiedCard = true);
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              i18n.pick(
-                                '已复制完整分享卡片到剪贴板',
-                                'Formatted share card copied to clipboard',
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                      icon: Icon(
-                        _copiedCard ? Icons.check : Icons.copy_all_rounded,
-                      ),
-                      label: Text(i18n.t('share_card_btn')),
-                    ),
-                  ],
                 ),
               ],
-            ),
+              if (remoteHttp) ...[
+                const SizedBox(height: 8),
+                Text(
+                  i18n.pick(
+                    '远程浏览器需要通过 HTTPS 打开门户。',
+                    'Remote browsers need an HTTPS Portal URL.',
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Text(heading, style: Theme.of(context).textTheme.titleSmall),
+              if (formattedExpiry != null)
+                Text(
+                  i18n.pick(
+                    '到期时间 $formattedExpiry',
+                    'Expires $formattedExpiry',
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Center(
+                child: SizedBox.square(
+                  dimension: 180,
+                  child: QrImageView(
+                    data: url,
+                    version: QrVersions.auto,
+                    size: 180,
+                    backgroundColor: Colors.white,
+                    errorStateBuilder: (context, _) => Text(
+                      i18n.pick('链接过长，请复制文本。', 'Link too long for a QR code.'),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SelectableText(url, textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(_copy(url)),
+                    icon: const Icon(Icons.link_rounded),
+                    label: Text(i18n.t('share_link_btn')),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => unawaited(
+                      _copy(
+                        '${profile.name} (${profile.nodeId})\n$url'
+                        '${formattedExpiry == null ? '' : '\n$formattedExpiry'}',
+                      ),
+                    ),
+                    icon: const Icon(Icons.copy_all_rounded),
+                    label: Text(i18n.t('share_card_btn')),
+                  ),
+                  if (share != null)
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(
+                              _revoke(profile, shares, issued: share),
+                            ),
+                      child: Text(i18n.pick('撤销链接', 'Revoke link')),
+                    ),
+                ],
+              ),
+              const Divider(height: 24),
+              Text(
+                i18n.pick('签发临时分享', 'Issue a temporary link'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<int>(
+                initialValue: _expireHours,
+                decoration: InputDecoration(
+                  labelText: i18n.pick('有效时长', 'Lifetime'),
+                ),
+                items: [
+                  for (final hours in [1, 12, 24, 168])
+                    DropdownMenuItem(
+                      value: hours,
+                      child: Text(
+                        hours == 168
+                            ? i18n.pick('7 天', '7 days')
+                            : i18n.pick('$hours 小时', '$hours hours'),
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (value) {
+                        if (value != null) setState(() => _expireHours = value);
+                      },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _path,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: i18n.pick('路径范围（可选）', 'Path scope (optional)'),
+                  hintText: '/public',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _maxConnections,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: InputDecoration(
+                  labelText: i18n.pick(
+                    '并发访客上限（可选）',
+                    'Concurrent visitor limit (optional)',
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _readOnly,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _readOnly = value ?? false),
+                title: Text(i18n.pick('只读访问', 'Read-only access')),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton(
+                  onPressed: _busy
+                      ? null
+                      : () => unawaited(_mint(profile, shares)),
+                  child: Text(i18n.pick('签发链接', 'Issue link')),
+                ),
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(i18n.pick('撤销先前分享', 'Revoke a previous link')),
+                children: [
+                  TextField(
+                    controller: _previousLink,
+                    enabled: !_busy,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: i18n.pick('临时分享链接', 'Temporary share URL'),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_revoke(profile, shares)),
+                    child: Text(i18n.pick('撤销链接', 'Revoke link')),
+                  ),
+                ],
+              ),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              if (_busy) const LinearProgressIndicator(),
+            ],
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: Text(i18n.t('common_close')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(i18n.t('common_close')),
-        ),
-      ],
     );
   }
 }

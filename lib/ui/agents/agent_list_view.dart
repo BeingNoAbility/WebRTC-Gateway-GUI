@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 import '../../models/runtime_state.dart';
@@ -31,9 +33,7 @@ class AgentListView extends StatelessWidget {
     AppState state,
     AgentProfile profile,
   ) async {
-    if (profile.accessSecret.isNotEmpty ||
-        profile.signLink.trim().isNotEmpty ||
-        profile.allowPublic) {
+    if (profile.accessSecret.isNotEmpty || profile.allowPublic) {
       await state.startAgent(profile);
       return;
     }
@@ -45,10 +45,7 @@ class AgentListView extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.amber.shade800,
-            ),
+            Icon(Icons.warning_amber_rounded, color: Colors.amber.shade800),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -65,9 +62,9 @@ class AgentListView extends StatelessWidget {
           child: Text(
             i18n.pick(
               '节点 "${profile.name}" (${profile.nodeId}) 当前未设置访问密码 (-access-secret)。\n\n'
-              '若以公开免密模式启动，任何知道访问链接或 Node ID 的人都可直接访问暴露的资源。建议一键生成强密码后再通过“分享”生成免密限时链接。',
+                  '若以公开免密模式启动，任何知道访问链接或 Node ID 的人都可直接访问暴露的资源。建议一键生成强密码后再通过“分享”生成免密限时链接。',
               'Agent "${profile.name}" (${profile.nodeId}) has no visitor password.\n\n'
-              'Running in public mode allows anyone with the link or Node ID to access the target directly.',
+                  'Running in public mode allows anyone with the link or Node ID to access the target directly.',
             ),
             style: const TextStyle(height: 1.45),
           ),
@@ -87,9 +84,7 @@ class AgentListView extends StatelessWidget {
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop('protect'),
             icon: const Icon(Icons.lock_rounded, size: 16),
-            label: Text(
-              i18n.pick('自动生成密码并启动', 'Generate Password & Start'),
-            ),
+            label: Text(i18n.pick('自动生成密码并启动', 'Generate Password & Start')),
           ),
         ],
       ),
@@ -99,13 +94,13 @@ class AgentListView extends StatelessWidget {
       final pwd = _generateRandomPassword();
       final updated = profile.copyWith(accessSecret: pwd, allowPublic: false);
       state.updateProfile(updated);
-      await state.startAgent(updated);
-      if (context.mounted) {
+      final started = await state.startAgent(updated);
+      if (started && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               i18n.pick(
-                '已为 ${updated.nodeId} 生成强密码并启动（可在分享弹窗生成免输密码时效链接）',
+                '已为 ${updated.nodeId} 生成访问密码并启动',
                 'Generated password and started ${updated.nodeId}.',
               ),
             ),
@@ -210,11 +205,12 @@ class AgentListView extends StatelessWidget {
                               (p) =>
                                   !state.isRunning(p.id) &&
                                   p.accessSecret.isEmpty &&
-                                  p.signLink.trim().isEmpty &&
                                   !p.allowPublic,
                             );
                             if (unconfirmed.isNotEmpty) {
-                              for (final p in List<AgentProfile>.from(state.profiles)) {
+                              for (final p in List<AgentProfile>.from(
+                                state.profiles,
+                              )) {
                                 if (!state.isRunning(p.id)) {
                                   if (!context.mounted) break;
                                   await _startAgentWithSecurityCheck(
@@ -229,14 +225,20 @@ class AgentListView extends StatelessWidget {
                             }
                           }
                         : null,
-                    icon: const Icon(Icons.play_arrow_rounded, color: Colors.green),
+                    icon: const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.green,
+                    ),
                     label: Text(i18n.t('agent_start_all')),
                   ),
                   OutlinedButton.icon(
-                    onPressed: state.runningCount > 0
+                    onPressed: state.hasStoppableAgents
                         ? () => unawaited(state.stopAllAgents())
                         : null,
-                    icon: const Icon(Icons.stop_rounded, color: Colors.redAccent),
+                    icon: const Icon(
+                      Icons.stop_rounded,
+                      color: Colors.redAccent,
+                    ),
                     label: Text(i18n.t('agent_stop_all')),
                   ),
                   FilledButton.icon(
@@ -316,10 +318,7 @@ class _AgentCard extends StatelessWidget {
   final AgentProfile profile;
   final Future<void> Function(bool start) onToggleStart;
 
-  const _AgentCard({
-    required this.profile,
-    required this.onToggleStart,
-  });
+  const _AgentCard({required this.profile, required this.onToggleStart});
 
   @override
   Widget build(BuildContext context) {
@@ -361,10 +360,8 @@ class _AgentCard extends StatelessWidget {
       modeDesc = profile.filePath;
     }
 
-    final hasEphemeralLock =
-        profile.accessSecret.isEmpty && profile.signLink.trim().isNotEmpty;
-    final isPublic = profile.accessSecret.isEmpty && !hasEphemeralLock;
-
+    final isPublic = profile.allowPublic;
+    final hasPassword = profile.accessSecret.isNotEmpty;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 0,
@@ -450,17 +447,17 @@ class _AgentCard extends StatelessWidget {
                         child: Text(
                           isPublic
                               ? i18n.t('agent_public_badge')
-                              : (hasEphemeralLock
-                                  ? i18n.pick('临时签名锁', 'Ephemeral Lock')
-                                  : i18n.t('agent_protected_badge')),
+                              : hasPassword
+                              ? i18n.t('agent_protected_badge')
+                              : i18n.pick('待设置访问权限', 'Access setup required'),
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                             color: isPublic
                                 ? Colors.amber.shade800
-                                : (hasEphemeralLock
-                                    ? Colors.teal
-                                    : Colors.green),
+                                : hasPassword
+                                ? Colors.green
+                                : muted,
                           ),
                         ),
                       ),
@@ -535,7 +532,9 @@ class _AgentCard extends StatelessWidget {
                             showDialog<void>(
                               context: context,
                               builder: (ctx) => AlertDialog(
-                                title: Text(i18n.pick('启动错误详情', 'Error Details')),
+                                title: Text(
+                                  i18n.pick('启动错误详情', 'Error Details'),
+                                ),
                                 content: SelectableText(runtime.lastError!),
                                 actions: [
                                   TextButton(
@@ -566,7 +565,10 @@ class _AgentCard extends StatelessWidget {
 
             IconButton(
               tooltip: i18n.pick('快速分享', 'Quick Share'),
-              icon: const Icon(Icons.qr_code_2_rounded, color: Colors.blueAccent),
+              icon: const Icon(
+                Icons.qr_code_2_rounded,
+                color: Colors.blueAccent,
+              ),
               onPressed: () => ShareDialog.show(context, profile),
             ),
             IconButton(
@@ -576,17 +578,24 @@ class _AgentCard extends StatelessWidget {
                 final yamlStr = profile.toYamlString();
                 final bytes = Uint8List.fromList(utf8.encode(yamlStr));
                 final uri = await FilePicker.saveFile(
-                  dialogTitle: i18n.pick('导出标准 agent.yaml 配置文件', 'Export agent.yaml'),
+                  dialogTitle: i18n.pick(
+                    '导出 agent.yaml（不含密码）',
+                    'Export agent.yaml',
+                  ),
                   fileName: 'agent.${profile.nodeId}.yaml',
                   bytes: bytes,
                 );
                 if (uri != null && context.mounted) {
-                  final displayPath =
-                      uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+                  final displayPath = uri.scheme == 'file'
+                      ? uri.toFilePath()
+                      : uri.toString();
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        i18n.pick('已导出到: $displayPath', 'Exported to: $displayPath'),
+                        i18n.pick(
+                          '已导出到: $displayPath',
+                          'Exported to: $displayPath',
+                        ),
                       ),
                     ),
                   );
@@ -595,7 +604,10 @@ class _AgentCard extends StatelessWidget {
             ),
             IconButton(
               tooltip: i18n.pick('查看实时日志', 'Live Logs'),
-              icon: const Icon(Icons.receipt_long_rounded, color: Colors.indigo),
+              icon: const Icon(
+                Icons.receipt_long_rounded,
+                color: Colors.indigo,
+              ),
               onPressed: () {
                 LiveLogDialog.show(
                   context,
@@ -632,7 +644,9 @@ class _AgentCard extends StatelessWidget {
                         showDialog<void>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            title: Text(i18n.pick('确认删除节点', 'Confirm Deletion')),
+                            title: Text(
+                              i18n.pick('确认删除节点', 'Confirm Deletion'),
+                            ),
                             content: Text(
                               i18n.pick(
                                 '确定要删除 "${profile.name}" 吗？此操作无法撤销。',
@@ -663,9 +677,9 @@ class _AgentCard extends StatelessWidget {
 
             const SizedBox(width: 8),
             Switch(
-              value: isRunning,
+              value: isRunning || isStarting,
               activeThumbColor: Colors.green,
-              onChanged: (isStarting || isStopping)
+              onChanged: isStopping
                   ? null
                   : (val) => unawaited(onToggleStart(val)),
             ),

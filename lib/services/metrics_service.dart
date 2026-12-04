@@ -1,7 +1,9 @@
-import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
+
 import '../models/metrics_data.dart';
 import '../models/signal_profile.dart';
 
@@ -21,270 +23,210 @@ class SignalMetricsSnapshot {
   });
 }
 
-class AgentParsedMetrics {
-  final int totalSentBytes;
-  final int totalRecvBytes;
-  final int activeStreams;
-  final int activePeers;
-  final int streamRejectionsTotal;
-
-  const AgentParsedMetrics({
-    required this.totalSentBytes,
-    required this.totalRecvBytes,
-    required this.activeStreams,
-    required this.activePeers,
-    required this.streamRejectionsTotal,
-  });
-}
-
 class MetricsService {
   final Map<String, List<MetricsSnapshot>> _history = {};
-  final Map<String, int> _lastSentBytes = {};
-  final Map<String, int> _lastRecvBytes = {};
-  final Map<String, DateTime> _lastPollTime = {};
-
+  final Map<String, int> _agentPorts = {};
+  final Map<String, ({DateTime timestamp, bool registered})> _agentHealth = {};
   final http.Client _httpClient;
-  final http.Client _insecureHttpsClient;
-
   SignalMetricsSnapshot? _latestSignalMetrics;
-  SignalMetricsSnapshot? get latestSignalMetrics => _latestSignalMetrics;
+  int _signalGeneration = 0;
 
   static const int maxHistoryLength = 40;
+  static const _maxSampleAge = Duration(seconds: 3);
+  static const _requestTimeout = Duration(milliseconds: 1500);
 
-  MetricsService({http.Client? httpClient, http.Client? insecureHttpsClient})
-      : _httpClient = httpClient ?? http.Client(),
-        _insecureHttpsClient = insecureHttpsClient ?? _buildLocalSelfSignedClient();
-
-  static http.Client _buildLocalSelfSignedClient() {
-    final ioHttp = HttpClient()
-      ..badCertificateCallback = (cert, host, port) =>
-          host == '127.0.0.1' || host == 'localhost' || host == '::1';
-    return IOClient(ioHttp);
-  }
+  MetricsService({http.Client? httpClient})
+    : _httpClient =
+          httpClient ?? IOClient(HttpClient()..findProxy = (_) => 'DIRECT');
 
   List<MetricsSnapshot> getHistory(String profileId) =>
       List.unmodifiable(_history[profileId] ?? const []);
 
-  /// Computes timestamp-aligned aggregated time series across given profile IDs.
-  List<MetricsSnapshot> getAggregatedTimeSeries(Iterable<String> profileIds) {
-    final buckets = <int, List<MetricsSnapshot>>{};
-    for (final id in profileIds) {
-      final list = _history[id];
-      if (list == null || list.isEmpty) continue;
-      for (final snap in list) {
-        final secKey = snap.timestamp.millisecondsSinceEpoch ~/ 1000;
-        buckets.putIfAbsent(secKey, () => []).add(snap);
-      }
-    }
-    if (buckets.isEmpty) return const [];
-
-    final sortedKeys = buckets.keys.toList()..sort();
-    final trimmedKeys = sortedKeys.length > maxHistoryLength
-        ? sortedKeys.sublist(sortedKeys.length - maxHistoryLength)
-        : sortedKeys;
-
-    return trimmedKeys.map((secKey) {
-      final items = buckets[secKey]!;
-      var up = 0.0;
-      var down = 0.0;
-      var streams = 0;
-      var conns = 0;
-      var rejections = 0;
-      for (final item in items) {
-        up += item.uploadBytesPerSec;
-        down += item.downloadBytesPerSec;
-        streams += item.activeStreams;
-        conns += item.totalConnections;
-        rejections += item.streamRejectionsTotal;
-      }
-      return MetricsSnapshot(
-        timestamp: DateTime.fromMillisecondsSinceEpoch(secKey * 1000),
-        uploadBytesPerSec: up,
-        downloadBytesPerSec: down,
-        activeStreams: streams,
-        totalConnections: conns,
-        streamRejectionsTotal: rejections,
-      );
-    }).toList();
+  MetricsSnapshot? getLatest(String profileId) {
+    final history = _history[profileId];
+    if (history == null || history.isEmpty) return null;
+    final last = history.last;
+    return _isFresh(last.timestamp) ? last : null;
   }
 
-  /// Parses Prometheus metrics text emitted by `pkg/agent/metrics.go`.
-  static AgentParsedMetrics parseAgentMetrics(String body) {
-    return AgentParsedMetrics(
-      totalSentBytes: extractMetricInt(
-        body,
-        'webrtc_gateway_traffic_bytes_total',
-        labelFilter: 'direction="tx"',
-      ),
-      totalRecvBytes: extractMetricInt(
-        body,
-        'webrtc_gateway_traffic_bytes_total',
-        labelFilter: 'direction="rx"',
-      ),
-      activeStreams: extractMetricInt(body, 'webrtc_gateway_active_streams'),
-      activePeers: extractMetricInt(body, 'webrtc_gateway_active_peers'),
-      streamRejectionsTotal: extractMetricInt(
-        body,
-        'webrtc_gateway_stream_rejections_total',
-      ),
+  bool? getSignalingRegistered(String profileId) {
+    final health = _agentHealth[profileId];
+    return health != null && _isFresh(health.timestamp)
+        ? health.registered
+        : null;
+  }
+
+  SignalMetricsSnapshot? get latestSignalMetrics {
+    final snapshot = _latestSignalMetrics;
+    return snapshot != null && _isFresh(snapshot.timestamp) ? snapshot : null;
+  }
+
+  static bool _isFresh(DateTime timestamp) =>
+      DateTime.now().difference(timestamp) <= _maxSampleAge;
+
+  static MetricsSnapshot? parseAgentMetrics(String body) {
+    final values = _readCountersAndGauges(body);
+    final activeSessions = values['webrtc_agent_active_sessions'];
+    final activeStreams = values['webrtc_agent_active_streams'];
+    final authSuccess = values['webrtc_agent_auth_success_total'];
+    final authFailure = values['webrtc_agent_auth_failure_total'];
+    final streamsServed = values['webrtc_agent_streams_served_total'];
+    final muxInbound = values['webrtc_agent_mux_inbound_bytes'];
+    if (activeSessions == null ||
+        activeStreams == null ||
+        authSuccess == null ||
+        authFailure == null ||
+        streamsServed == null ||
+        muxInbound == null) {
+      return null;
+    }
+    return MetricsSnapshot(
+      timestamp: DateTime.now(),
+      activeSessions: activeSessions,
+      activeStreams: activeStreams,
+      authSuccessTotal: authSuccess,
+      authFailureTotal: authFailure,
+      streamsServedTotal: streamsServed,
+      muxInboundBytes: muxInbound,
     );
   }
 
-  /// Parses Prometheus metrics text emitted by `pkg/signaling/metrics.go`.
-  static SignalMetricsSnapshot parseSignalMetrics(String body) {
+  static SignalMetricsSnapshot? parseSignalMetrics(String body) {
+    final values = _readCountersAndGauges(body);
+    final nodes = values['webrtc_gateway_registered_nodes'];
+    final clients = values['webrtc_gateway_active_clients'];
+    final messages = values['webrtc_gateway_signaling_messages_total'];
+    final rejections = values['webrtc_gateway_ratelimit_rejected_total'];
+    if (nodes == null ||
+        clients == null ||
+        messages == null ||
+        rejections == null) {
+      return null;
+    }
     return SignalMetricsSnapshot(
       timestamp: DateTime.now(),
-      registeredNodes: extractMetricInt(
-        body,
-        'webrtc_gateway_registered_nodes',
-      ),
-      activeClients: extractMetricInt(
-        body,
-        'webrtc_gateway_active_clients',
-      ),
-      signalingMessagesTotal: extractMetricInt(
-        body,
-        'webrtc_gateway_signaling_messages_total',
-      ),
-      ratelimitRejectedTotal: extractMetricInt(
-        body,
-        'webrtc_gateway_ratelimit_rejected_total',
-      ),
+      registeredNodes: nodes,
+      activeClients: clients,
+      signalingMessagesTotal: messages,
+      ratelimitRejectedTotal: rejections,
     );
   }
 
-  /// Polls Agent Prometheus endpoint at `http://127.0.0.1:<port>/metrics`.
-  Future<MetricsSnapshot?> pollMetrics(String profileId, int port) async {
-    final url = Uri.parse('http://127.0.0.1:$port/metrics');
+  Future<MetricsSnapshot?> pollMetrics(
+    String profileId,
+    int port, {
+    String? expectedNodeId,
+  }) async {
+    if (_agentPorts[profileId] != port) {
+      clearProfile(profileId);
+      _agentPorts[profileId] = port;
+    }
+    final history = _history.putIfAbsent(profileId, () => []);
+    final host = '127.0.0.1:$port';
+    final healthFuture = expectedNodeId == null
+        ? null
+        : _readAgentHealth(Uri.http(host, '/healthz'), expectedNodeId);
     try {
-      final response = await _httpClient
-          .get(url)
-          .timeout(const Duration(milliseconds: 1500));
-      if (response.statusCode != 200) return null;
-
-      final now = DateTime.now();
-      final parsed = parseAgentMetrics(response.body);
-
-      var upSpeed = 0.0;
-      var downSpeed = 0.0;
-
-      if (_lastPollTime.containsKey(profileId)) {
-        final elapsedSec =
-            now.difference(_lastPollTime[profileId]!).inMilliseconds / 1000.0;
-        if (elapsedSec > 0.1) {
-          final lastSent = _lastSentBytes[profileId] ?? parsed.totalSentBytes;
-          final lastRecv = _lastRecvBytes[profileId] ?? parsed.totalRecvBytes;
-          final sentDiff = parsed.totalSentBytes - lastSent;
-          final recvDiff = parsed.totalRecvBytes - lastRecv;
-          upSpeed = (sentDiff >= 0 ? sentDiff : 0) / elapsedSec;
-          downSpeed = (recvDiff >= 0 ? recvDiff : 0) / elapsedSec;
-        }
+      final response = await _fetch(Uri.http(host, '/metrics'));
+      if (response.statusCode != HttpStatus.ok ||
+          !identical(_history[profileId], history)) {
+        return null;
       }
-
-      _lastSentBytes[profileId] = parsed.totalSentBytes;
-      _lastRecvBytes[profileId] = parsed.totalRecvBytes;
-      _lastPollTime[profileId] = now;
-
-      final snapshot = MetricsSnapshot(
-        timestamp: now,
-        uploadBytesPerSec: upSpeed,
-        downloadBytesPerSec: downSpeed,
-        activeStreams: parsed.activeStreams,
-        totalConnections: parsed.activePeers,
-        streamRejectionsTotal: parsed.streamRejectionsTotal,
-      );
-
-      final list = _history.putIfAbsent(profileId, () => []);
-      if (list.length >= maxHistoryLength) {
-        list.removeAt(0);
-      }
-      list.add(snapshot);
-
+      final snapshot = parseAgentMetrics(response.body);
+      if (snapshot == null) return null;
+      if (history.length >= maxHistoryLength) history.removeAt(0);
+      history.add(snapshot);
       return snapshot;
     } catch (_) {
       return null;
+    } finally {
+      final health = await healthFuture;
+      if (health != null && identical(_history[profileId], history)) {
+        _agentHealth[profileId] = health;
+      }
     }
   }
 
-  /// Polls Signal server metrics endpoint, supporting both dedicated HTTP port and main TLS listener.
   Future<SignalMetricsSnapshot?> pollSignalMetrics(
-    SignalServerConfig config,
-  ) async {
-    final Uri url;
-    final http.Client client;
-
-    if (config.metricsAddr.trim().isNotEmpty) {
-      final hostPort = SignalServerConfig.normalizeLoopbackHostPort(
-        config.metricsAddr,
-      );
-      url = Uri.parse('http://$hostPort/metrics');
-      client = _httpClient;
-    } else {
-      final hostPort = SignalServerConfig.normalizeLoopbackHostPort(config.addr);
-      final scheme = config.usesTls ? 'https' : 'http';
-      url = Uri.parse('$scheme://$hostPort/metrics');
-      client = config.usesTls ? _insecureHttpsClient : _httpClient;
-    }
-
+    SignalServerConfig config, {
+    Uri? metricsUri,
+  }) async {
+    final generation = _signalGeneration;
     try {
-      final response = await client
-          .get(url)
-          .timeout(const Duration(milliseconds: 1500));
-      if (response.statusCode != 200) return null;
-
+      final metricsAddr = config.metricsAddr.trim();
+      if (metricsAddr.isEmpty && metricsUri == null) return null;
+      final url =
+          metricsUri ??
+          Uri.http(
+            SignalServerConfig.normalizeLoopbackHostPort(metricsAddr),
+            '/metrics',
+          );
+      final response = await _fetch(url);
+      if (response.statusCode != HttpStatus.ok ||
+          generation != _signalGeneration) {
+        return null;
+      }
       final snapshot = parseSignalMetrics(response.body);
-      _latestSignalMetrics = snapshot;
+      if (snapshot != null) _latestSignalMetrics = snapshot;
       return snapshot;
     } catch (_) {
       return null;
     }
   }
 
-  static int extractMetricInt(
-    String body,
-    String name, {
-    String? labelFilter,
-  }) {
-    final lines = body.split('\n');
-    for (final rawLine in lines) {
-      final line = rawLine.trim();
-      if (line.isEmpty || line.startsWith('#')) continue;
-
-      final matchesExactName = line == name ||
-          line.startsWith('$name{') ||
-          line.startsWith('$name ') ||
-          line.startsWith('$name\t');
-      if (!matchesExactName) continue;
-
-      if (labelFilter != null && !line.contains(labelFilter)) {
-        continue;
+  Future<({DateTime timestamp, bool registered})?> _readAgentHealth(
+    Uri url,
+    String expectedNodeId,
+  ) async {
+    try {
+      final response = await _fetch(url);
+      if (response.statusCode != HttpStatus.ok &&
+          response.statusCode != HttpStatus.serviceUnavailable) {
+        return null;
       }
-
-      final parts = line.split(RegExp(r'\s+'));
-      if (parts.length >= 2) {
-        final rawVal = parts.last;
-        final asInt = int.tryParse(rawVal);
-        if (asInt != null) return asInt;
-        final asDouble = double.tryParse(rawVal);
-        if (asDouble != null && asDouble.isFinite) return asDouble.round();
+      final body = jsonDecode(response.body);
+      final registered = response.statusCode == HttpStatus.ok;
+      if (body is! Map<String, dynamic> ||
+          body['node'] != expectedNodeId.trim().toLowerCase() ||
+          body['status'] != (registered ? 'ok' : 'connecting')) {
+        return null;
       }
+      return (timestamp: DateTime.now(), registered: registered);
+    } catch (_) {
+      return null;
     }
-    return 0;
+  }
+
+  Future<http.Response> _fetch(Uri url) {
+    final request = http.Request('GET', url)..followRedirects = false;
+    return _httpClient
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(_requestTimeout);
+  }
+
+  static Map<String, int> _readCountersAndGauges(String body) {
+    final values = <String, int>{};
+    final linePattern = RegExp(r'^([a-zA-Z_][a-zA-Z_0-9]*)[ \t]+([0-9]+)$');
+    for (final line in body.split('\n')) {
+      final match = linePattern.firstMatch(line.trim());
+      if (match == null) continue;
+      final value = int.tryParse(match[2]!);
+      if (value != null) values[match[1]!] = value;
+    }
+    return values;
   }
 
   void clearProfile(String profileId) {
+    _agentPorts.remove(profileId);
     _history.remove(profileId);
-    _lastSentBytes.remove(profileId);
-    _lastRecvBytes.remove(profileId);
-    _lastPollTime.remove(profileId);
+    _agentHealth.remove(profileId);
   }
 
   void clearSignal() {
+    _signalGeneration++;
     _latestSignalMetrics = null;
   }
 
-  void dispose() {
-    _httpClient.close();
-    _insecureHttpsClient.close();
-  }
+  void dispose() => _httpClient.close();
 }
