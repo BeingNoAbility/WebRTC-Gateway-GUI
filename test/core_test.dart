@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
+import 'package:webrtc_gateway_gui/models/issued_share_record.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/autostart_service.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
@@ -486,6 +487,56 @@ max_streams: 1024
         UpdateService.formatUrlWithMirror('https://github.com/project', ''),
         'https://github.com/project',
       );
+    });
+
+    test('AgentProfile persists autoRestart locally without emitting to upstream YAML', () {
+      final profile = AgentProfile(
+        id: 'nas_auto',
+        name: 'NAS',
+        nodeId: 'nas-auto',
+        autoRestart: true,
+      );
+      final roundtrip = AgentProfile.fromJson(profile.toJson());
+      expect(roundtrip.autoRestart, isTrue);
+      final yaml = loadYaml(profile.toYamlString()) as YamlMap;
+      expect(yaml.containsKey('auto_restart'), isFalse);
+    });
+
+    test('ConfigRepository persists issued share ledger locally and omits it from exports', () async {
+      final dir = Directory.systemTemp.createTempSync('webrtc_share_ledger_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final repo = ConfigRepository(baseDirOverride: dir);
+      await repo.init();
+
+      final rec = IssuedShareRecord(
+        id: 'cap-test-jti',
+        profileId: 'default_home',
+        nodeId: 'homeserver',
+        url: 'https://portal.example.com/#homeserver?pk=abc&cap=secret.sig',
+        note: 'Demo share',
+        pathScope: '/public',
+        readOnly: true,
+        maxConnections: 2,
+        createdAt: DateTime.utc(2026, 12, 4, 10, 0),
+        expiresAt: DateTime.utc(2026, 12, 5, 10, 0),
+      );
+      repo.recordIssuedShare(rec);
+      await repo.flush();
+
+      // Exports must never leak bearer capability URLs
+      expect(repo.exportBundleJson(), isNot(contains('cap-test-jti')));
+      expect(repo.exportBundleJson(), isNot(contains('secret.sig')));
+
+      final reloaded = ConfigRepository(baseDirOverride: dir);
+      await reloaded.init();
+      expect(reloaded.issuedSharesFor('default_home').length, 1);
+      expect(reloaded.issuedSharesFor('default_home').single.note, 'Demo share');
+
+      reloaded.markShareRevoked('cap-test-jti');
+      expect(reloaded.issuedSharesFor('default_home').single.revoked, isTrue);
+
+      reloaded.removeProfile('default_home');
+      expect(reloaded.issuedSharesFor('default_home'), isEmpty);
     });
   });
 }

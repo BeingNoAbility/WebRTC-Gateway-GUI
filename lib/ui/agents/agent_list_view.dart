@@ -460,6 +460,25 @@ class _AgentCard extends StatelessWidget {
                   ),
                 ),
               ),
+            if (profile.autoRestart)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  i18n.pick('自动重启', 'Auto-Restart'),
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF6366F1),
+                  ),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 6),

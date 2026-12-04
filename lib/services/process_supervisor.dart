@@ -123,6 +123,13 @@ class ProcessSupervisor {
   static const _checkTimeout = Duration(seconds: 8);
   static const _startupTimeout = Duration(seconds: 8);
   static const _busyTimeout = Duration(milliseconds: 300);
+  static const defaultRestartBackoffs = <Duration>[
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
 
   static final _agentMetricsLine = RegExp(
     r'\[Agent\] Metrics/Health listening on 127\.0\.0\.1:(\d+)$',
@@ -136,9 +143,13 @@ class ProcessSupervisor {
 
   final BinaryManager _binaryManager;
   final String? dataDirectory;
+  final List<Duration> restartBackoffs;
+  final Duration stableRunThreshold;
   final _states = <String, AgentRuntimeState>{};
   final _sessions = <String, _CoreSession>{};
   final _commands = <String, _CoreOperation>{};
+  final _restartTimers = <String, Timer>{};
+  final _restartAttempts = <String, int>{};
   final _stateChanges = StreamController<String>.broadcast();
   final _logs = StreamController<MapEntry<String, String>>.broadcast();
   final HttpClient _healthClient = HttpClient()
@@ -150,7 +161,12 @@ class ProcessSupervisor {
   Future<void>? _shutdown;
   Future<void>? _disposal;
 
-  ProcessSupervisor(this._binaryManager, {this.dataDirectory});
+  ProcessSupervisor(
+    this._binaryManager, {
+    this.dataDirectory,
+    this.restartBackoffs = defaultRestartBackoffs,
+    this.stableRunThreshold = const Duration(seconds: 60),
+  });
 
   Stream<String> get onStateChange => _stateChanges.stream;
   Stream<MapEntry<String, String>> get onLog => _logs.stream;
@@ -308,9 +324,20 @@ class ProcessSupervisor {
     );
   }
 
-  Future<bool> startAgent(AgentProfile profile) async {
+  void _cancelPendingRestart(String profileId) {
+    _restartTimers.remove(profileId)?.cancel();
+  }
+
+  Future<bool> startAgent(
+    AgentProfile profile, {
+    bool isAutoRestart = false,
+  }) async {
     final state = getOrCreateState(profile.id);
     if (profile.id == _signalId) return false;
+    _cancelPendingRestart(profile.id);
+    if (!isAutoRestart) {
+      _restartAttempts.remove(profile.id);
+    }
     return _start(_CoreSession(state, agent: _agentSnapshot(profile)));
   }
 
@@ -680,9 +707,57 @@ class ProcessSupervisor {
   }
 
   Future<void> _observeExit(_CoreSession session, _ChildProcess child) async {
+    final startedAt = session.state.startTime;
     final code = await child.exit;
     await child.drainOutput();
+    final shouldAutoRestart =
+        !session.isStopping &&
+        code != 0 &&
+        _shutdown == null &&
+        session.agent != null &&
+        session.agent!.autoRestart;
     _finishSession(session, code == 0 ? '' : '进程异常退出，退出码: $code');
+    if (shouldAutoRestart) {
+      _scheduleAutoRestart(session.agent!, code, startedAt: startedAt);
+    }
+  }
+
+  void _scheduleAutoRestart(
+    AgentProfile profile,
+    int exitCode, {
+    DateTime? startedAt,
+  }) {
+    final id = profile.id;
+    final state = getOrCreateState(id);
+    if (startedAt != null &&
+        DateTime.now().difference(startedAt) >= stableRunThreshold) {
+      _restartAttempts[id] = 0;
+    }
+    final attempt = (_restartAttempts[id] ?? 0) + 1;
+    if (attempt > restartBackoffs.length) {
+      _log(
+        state,
+        '[GUI] 已达到最大自动重启次数（${restartBackoffs.length} 次），停止自动重试。',
+      );
+      _stateChanges.add(id);
+      return;
+    }
+    _restartAttempts[id] = attempt;
+    final delay = restartBackoffs[attempt - 1];
+    final delayLabel = delay.inSeconds >= 1
+        ? '${delay.inSeconds}s'
+        : '${delay.inMilliseconds}ms';
+    final notice =
+        '进程异常退出（退出码 $exitCode），将在 $delayLabel 后自动重启（第 $attempt/${restartBackoffs.length} 次）';
+    state.lastError = notice;
+    _log(state, '[GUI] $notice');
+    _stateChanges.add(id);
+    _cancelPendingRestart(id);
+    _restartTimers[id] = Timer(delay, () {
+      _restartTimers.remove(id);
+      if (_shutdown != null) return;
+      unawaited(startAgent(profile, isAutoRestart: true));
+    });
   }
 
   void _finishSession(_CoreSession session, String error) {
@@ -703,6 +778,8 @@ class ProcessSupervisor {
 
   Future<bool> stopAgent(String profileId) async {
     if (profileId == _signalId) return false;
+    _cancelPendingRestart(profileId);
+    _restartAttempts.remove(profileId);
     await Future.wait([
       _stopSession(profileId),
       if (_commands[profileId] case final operation?) operation.stop(),
@@ -834,7 +911,14 @@ class ProcessSupervisor {
     }
   }
 
-  Future<void> shutdown() => _shutdown ??= stopAll();
+  Future<void> shutdown() => _shutdown ??= () async {
+    for (final timer in _restartTimers.values) {
+      timer.cancel();
+    }
+    _restartTimers.clear();
+    _restartAttempts.clear();
+    await stopAll();
+  }();
 
   Future<void> dispose() => _disposal ??= _dispose();
 

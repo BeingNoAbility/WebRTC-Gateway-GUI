@@ -8,6 +8,7 @@ import 'package:yaml/yaml.dart';
 
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
+import '../models/issued_share_record.dart';
 import '../models/signal_profile.dart';
 
 class ResolvedDataDir {
@@ -24,6 +25,7 @@ class ConfigRepository {
   List<AgentProfile> _profiles = [];
   SignalServerConfig _signalConfig = SignalServerConfig();
   AppSettings _settings = AppSettings();
+  List<IssuedShareRecord> _issuedShares = [];
   ResolvedDataDir? _location;
   bool _canWrite = true;
   Future<void>? _activeSave;
@@ -34,6 +36,7 @@ class ConfigRepository {
   List<AgentProfile> get profiles => List.unmodifiable(_profiles);
   SignalServerConfig get signalConfig => _signalConfig;
   AppSettings get settings => _settings;
+  List<IssuedShareRecord> get issuedShares => List.unmodifiable(_issuedShares);
   Directory? get dataDirectory => _location?.directory ?? baseDirOverride;
   bool get isPortable => _location?.isPortable ?? false;
   String? lastLoadError;
@@ -87,10 +90,18 @@ class ConfigRepository {
       final settings = bundle.containsKey('settings')
           ? AppSettings.fromJson(_asMap(bundle['settings']))
           : AppSettings();
+      final shares = bundle['issued_shares'] is List
+          ? (bundle['issued_shares'] as List<dynamic>)
+                .whereType<Map<dynamic, dynamic>>()
+                .map((m) => IssuedShareRecord.fromJson(Map<String, dynamic>.from(m)))
+                .where((r) => r.id.isNotEmpty && r.profileId.isNotEmpty)
+                .toList()
+          : <IssuedShareRecord>[];
       _checkProfiles(profiles);
       _profiles = profiles;
       _signalConfig = signal;
       _settings = settings;
+      _issuedShares = shares;
     } catch (_) {
       final backupPath =
           '${file.path}.unreadable-'
@@ -141,6 +152,8 @@ class ConfigRepository {
     'agents': _profiles
         .map((profile) => profile.toJson(includeSecrets: includeSecrets))
         .toList(),
+    if (includeSecrets && _issuedShares.isNotEmpty)
+      'issued_shares': _issuedShares.map((r) => r.toJson()).toList(),
   };
 
   Future<void> _writeConfig() async {
@@ -175,6 +188,31 @@ class ConfigRepository {
 
   void removeProfile(String id) {
     _profiles.removeWhere((profile) => profile.id == id);
+    _issuedShares.removeWhere((share) => share.profileId == id);
+    unawaited(save());
+  }
+
+  List<IssuedShareRecord> issuedSharesFor(String profileId) =>
+      _issuedShares.where((r) => r.profileId == profileId).toList();
+
+  void recordIssuedShare(IssuedShareRecord record) {
+    _issuedShares.removeWhere((r) => r.id == record.id);
+    _issuedShares.insert(0, record);
+    if (_issuedShares.length > 200) {
+      _issuedShares = _issuedShares.sublist(0, 200);
+    }
+    unawaited(save());
+  }
+
+  void markShareRevoked(String jti) {
+    final idx = _issuedShares.indexWhere((r) => r.id == jti);
+    if (idx == -1) return;
+    _issuedShares[idx] = _issuedShares[idx].copyWith(revoked: true);
+    unawaited(save());
+  }
+
+  void removeIssuedShare(String jti) {
+    _issuedShares.removeWhere((r) => r.id == jti);
     unawaited(save());
   }
 
@@ -374,6 +412,7 @@ class ConfigRepository {
         id: existing?.id,
         name: upstream ? existing?.name : null,
         autoStart: upstream ? existing?.autoStart : null,
+        autoRestart: upstream ? existing?.autoRestart : null,
         customBinaryPath: existing?.customBinaryPath,
         clearCustomBinaryPath: existing?.customBinaryPath == null,
         signalSecret: map.containsKey('signal_secret')

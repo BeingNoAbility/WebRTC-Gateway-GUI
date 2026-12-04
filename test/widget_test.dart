@@ -6,6 +6,7 @@ import 'package:webrtc_gateway_gui/core/i18n.dart';
 import 'package:webrtc_gateway_gui/main.dart';
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
+import 'package:webrtc_gateway_gui/models/issued_share_record.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/diagnostic_service.dart';
@@ -428,5 +429,66 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已注册 Agent'), findsOneWidget);
+  });
+
+  testWidgets('ShareDialog renders local issued share ledger with active and revoked badges', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final profile = AgentProfile(
+      id: 'p_ledger',
+      name: 'Ledger NAS',
+      nodeId: 'ledger-nas',
+      signalUrl: 'wss://signal.example.com/ws',
+      accessSecret: 'secret',
+    );
+    final appState = await createTestAppState(activeAgent: profile);
+    addTearDown(appState.dispose);
+
+    appState.recordIssuedShare(
+      IssuedShareRecord(
+        id: 'cap-active-1',
+        profileId: profile.id,
+        nodeId: profile.nodeId,
+        url: 'https://signal.example.com/#ledger-nas?pk=abc&cap=aaa.bbb',
+        note: '给同事看原型',
+        readOnly: true,
+        createdAt: DateTime.now().toUtc(),
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 6)),
+      ),
+    );
+    appState.recordIssuedShare(
+      IssuedShareRecord(
+        id: 'cap-revoked-2',
+        profileId: profile.id,
+        nodeId: profile.nodeId,
+        url: 'https://signal.example.com/#ledger-nas?pk=abc&cap=ccc.ddd',
+        note: '旧演示链接',
+        readOnly: false,
+        createdAt: DateTime.now().toUtc(),
+        expiresAt: DateTime.now().toUtc().add(const Duration(hours: 6)),
+        revoked: true,
+      ),
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: MaterialApp(
+          home: Scaffold(body: ShareDialog(profile: profile)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('给同事看原型'), findsOneWidget);
+    expect(find.text('生效中'), findsOneWidget);
+    expect(find.text('旧演示链接'), findsOneWidget);
+    expect(find.text('已撤销'), findsOneWidget);
   });
 }

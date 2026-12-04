@@ -7,6 +7,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
+import '../../models/issued_share_record.dart';
 import '../../services/gateway_share_service.dart';
 import '../../state/app_state.dart';
 
@@ -29,6 +30,7 @@ class ShareDialog extends StatefulWidget {
 }
 
 class _ShareDialogState extends State<ShareDialog> {
+  final _note = TextEditingController();
   final _path = TextEditingController();
   final _maxConnections = TextEditingController();
   final _previousLink = TextEditingController();
@@ -40,6 +42,7 @@ class _ShareDialogState extends State<ShareDialog> {
 
   @override
   void dispose() {
+    _note.dispose();
     _path.dispose();
     _maxConnections.dispose();
     _previousLink.dispose();
@@ -73,7 +76,26 @@ class _ShareDialogState extends State<ShareDialog> {
         readOnly: _readOnly,
         maxConnections: maxConnections,
       );
-      if (mounted) setState(() => _share = issued);
+      if (mounted) {
+        context.read<AppState>().recordIssuedShare(
+          IssuedShareRecord(
+            id: issued.id,
+            profileId: profile.id,
+            nodeId: profile.nodeId,
+            url: issued.url,
+            note: _note.text.trim(),
+            pathScope: _path.text.trim(),
+            readOnly: _readOnly,
+            maxConnections: maxConnections,
+            createdAt: DateTime.now().toUtc(),
+            expiresAt: issued.expiresAt,
+          ),
+        );
+        setState(() {
+          _share = issued;
+          _note.clear();
+        });
+      }
     } on StateError catch (error) {
       if (mounted) {
         setState(() => _error = error.message);
@@ -96,6 +118,7 @@ class _ShareDialogState extends State<ShareDialog> {
     AgentProfile profile,
     GatewayShareService shares, {
     CapabilityShare? issued,
+    String? rawUrl,
   }) async {
     if (_busy) return;
     final i18n = AppI18n();
@@ -103,7 +126,10 @@ class _ShareDialogState extends State<ShareDialog> {
     try {
       share =
           issued ??
-          GatewayShareService.parseShare(profile, _previousLink.text.trim());
+          GatewayShareService.parseShare(
+            profile,
+            (rawUrl ?? _previousLink.text).trim(),
+          );
     } on FormatException {
       setState(() {
         _error = i18n.pick(
@@ -143,6 +169,7 @@ class _ShareDialogState extends State<ShareDialog> {
       if (!mounted || confirmed != true) return;
       await shares.revoke(profile, share);
       if (!mounted) return;
+      context.read<AppState>().markShareRevoked(share.id);
       setState(() {
         if (_share?.id == share.id) _share = null;
         if (issued == null) _previousLink.clear();
@@ -347,6 +374,15 @@ class _ShareDialogState extends State<ShareDialog> {
               ),
               const SizedBox(height: 8),
               TextField(
+                controller: _note,
+                enabled: !capDisabled,
+                decoration: InputDecoration(
+                  labelText: i18n.pick('链接备注（可选）', 'Note (optional)'),
+                  hintText: i18n.pick('例如：给朋友看相册 / 临时演示', 'e.g. Demo for friend'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
                 controller: _path,
                 enabled: !capDisabled,
                 decoration: InputDecoration(
@@ -383,6 +419,153 @@ class _ShareDialogState extends State<ShareDialog> {
                       : () => unawaited(_mint(profile, shares)),
                   child: Text(i18n.pick('签发链接', 'Issue link')),
                 ),
+              ),
+              Builder(
+                builder: (context) {
+                  final records = state.issuedSharesFor(profile.id);
+                  if (records.isEmpty) return const SizedBox.shrink();
+                  final cs = Theme.of(context).colorScheme;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 24),
+                      Text(
+                        i18n.pick(
+                          '本机已签发临时链接 (${records.length})',
+                          'Issued Temporary Links (${records.length})',
+                        ),
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final rec in records.take(10))
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: cs.outlineVariant.withValues(alpha: 0.65),
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          rec.note.isNotEmpty
+                                              ? rec.note
+                                              : (rec.pathScope.isNotEmpty
+                                                    ? rec.pathScope
+                                                    : rec.id),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: (rec.revoked
+                                                    ? Colors.redAccent
+                                                    : rec.isExpired
+                                                    ? Colors.grey
+                                                    : Colors.green)
+                                                .withValues(alpha: 0.14),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            rec.revoked
+                                                ? i18n.pick('已撤销', 'Revoked')
+                                                : rec.isExpired
+                                                ? i18n.pick('已过期', 'Expired')
+                                                : i18n.pick('生效中', 'Active'),
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: rec.revoked
+                                                  ? Colors.redAccent
+                                                  : rec.isExpired
+                                                  ? cs.onSurfaceVariant
+                                                  : Colors.green,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${i18n.pick("到期", "Expires")}: '
+                                      '${localizations.formatMediumDate(rec.expiresAt.toLocal())} '
+                                      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(rec.expiresAt.toLocal()))}'
+                                      '${rec.readOnly ? i18n.pick(" · 只读", " · Read-only") : ""}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (rec.isActive) ...[
+                                IconButton(
+                                  tooltip: i18n.pick('复制链接', 'Copy link'),
+                                  icon: const Icon(
+                                    Icons.copy_rounded,
+                                    size: 18,
+                                  ),
+                                  onPressed: () => unawaited(_copy(rec.url)),
+                                ),
+                                IconButton(
+                                  tooltip: i18n.pick('撤销链接', 'Revoke link'),
+                                  icon: const Icon(
+                                    Icons.block_rounded,
+                                    size: 18,
+                                    color: Colors.redAccent,
+                                  ),
+                                  onPressed: capDisabled
+                                      ? null
+                                      : () => unawaited(
+                                          _revoke(
+                                            profile,
+                                            shares,
+                                            rawUrl: rec.url,
+                                          ),
+                                        ),
+                                ),
+                              ] else
+                                IconButton(
+                                  tooltip: i18n.pick('删除记录', 'Remove record'),
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  onPressed: () =>
+                                      state.removeIssuedShare(rec.id),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,

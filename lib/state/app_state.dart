@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/i18n.dart';
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
+import '../models/issued_share_record.dart';
 import '../models/runtime_state.dart';
 import '../models/signal_profile.dart';
 import '../services/autostart_service.dart';
@@ -106,6 +107,24 @@ class AppState extends ChangeNotifier {
   }
 
   List<AgentProfile> get profiles => configRepo.profiles;
+
+  List<IssuedShareRecord> issuedSharesFor(String profileId) =>
+      configRepo.issuedSharesFor(profileId);
+
+  void recordIssuedShare(IssuedShareRecord record) {
+    configRepo.recordIssuedShare(record);
+    notifyListeners();
+  }
+
+  void markShareRevoked(String jti) {
+    configRepo.markShareRevoked(jti);
+    notifyListeners();
+  }
+
+  void removeIssuedShare(String jti) {
+    configRepo.removeIssuedShare(jti);
+    notifyListeners();
+  }
 
   AgentRuntimeState getRuntimeState(String profileId) =>
       supervisor.getOrCreateState(profileId);

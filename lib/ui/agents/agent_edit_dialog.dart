@@ -59,6 +59,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   late TextEditingController _accessSecretCtrl;
   late bool _allowPublic;
   late bool _autoStart;
+  late bool _autoRestart;
   late TextEditingController _portalUrlCtrl;
   late TextEditingController _identityKeyCtrl;
   late TextEditingController _stateFileCtrl;
@@ -107,6 +108,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _accessSecretCtrl = TextEditingController(text: p?.accessSecret ?? '');
     _allowPublic = p?.allowPublic ?? false;
     _autoStart = p?.autoStart ?? false;
+    _autoRestart = p?.autoRestart ?? false;
     _portalUrlCtrl = TextEditingController(text: p?.portalUrl ?? '');
     _identityKeyCtrl = TextEditingController(text: p?.identityKey ?? '');
     _stateFileCtrl = TextEditingController(text: p?.stateFile ?? '');
@@ -338,6 +340,24 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     ),
                     value: _autoStart,
                     onChanged: (v) => setState(() => _autoStart = v ?? false),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(
+                      i18n.pick(
+                        '异常退出自动退避重启（最多 5 次）',
+                        'Auto-restart with exponential backoff on crash (up to 5x)',
+                      ),
+                    ),
+                    subtitle: Text(
+                      i18n.pick(
+                        '适合 NAS / 长期无人值守挂载，按 3s / 6s / 15s / 30s / 60s 退避重试',
+                        'Retries after 3s, 6s, 15s, 30s, 60s on unexpected non-zero exit',
+                      ),
+                    ),
+                    value: _autoRestart,
+                    onChanged: (v) => setState(() => _autoRestart = v ?? false),
                   ),
                   const SizedBox(height: 12),
 
@@ -1372,6 +1392,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
               proxy: _proxyCtrl.text.trim(),
               sni: _sniCtrl.text.trim(),
               autoStart: _autoStart,
+              autoRestart: _autoRestart,
             );
             widget.onSave(newProfile);
             Navigator.of(context).pop();

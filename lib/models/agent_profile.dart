@@ -36,6 +36,7 @@ class AgentProfile {
   final String upstreamHost;
   final String? customBinaryPath;
   final bool autoStart;
+  final bool autoRestart;
 
   static const defaultStunServers = [
     'stun:stun.cloudflare.com:3478',
@@ -76,6 +77,7 @@ class AgentProfile {
     this.upstreamHost = '',
     this.customBinaryPath,
     this.autoStart = false,
+    this.autoRestart = false,
   }) : stunServers = List.unmodifiable(stunServers ?? defaultStunServers);
 
   AgentProfile copyWith({
@@ -100,6 +102,7 @@ class AgentProfile {
     String? customBinaryPath,
     bool clearCustomBinaryPath = false,
     bool? autoStart,
+    bool? autoRestart,
   }) => AgentProfile(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -136,6 +139,7 @@ class AgentProfile {
         ? null
         : customBinaryPath ?? this.customBinaryPath,
     autoStart: autoStart ?? this.autoStart,
+    autoRestart: autoRestart ?? this.autoRestart,
   );
 
   Map<String, dynamic> toJson({bool includeSecrets = true}) => {
@@ -174,6 +178,7 @@ class AgentProfile {
     'sni': sni,
     'upstream_host': upstreamHost,
     'auto_start': autoStart,
+    'auto_restart': autoRestart,
   };
 
   factory AgentProfile.fromUpstreamMap(Map<String, dynamic> map) {
@@ -217,6 +222,7 @@ class AgentProfile {
       'stun_servers': stun is String ? stun.split(',') : stun,
       'custom_binary_path': null,
       'auto_start': false,
+      'auto_restart': false,
     });
   }
 
@@ -267,6 +273,7 @@ class AgentProfile {
       upstreamHost: json['upstream_host'] as String? ?? '',
       customBinaryPath: json['custom_binary_path'] as String?,
       autoStart: json['auto_start'] as bool? ?? false,
+      autoRestart: json['auto_restart'] as bool? ?? false,
     );
   }
 
