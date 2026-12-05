@@ -20,6 +20,31 @@ This is the official desktop manager for [WebRTC-Gateway](https://github.com/Bei
 - **Full Upstream v5.0.0 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.0.0—common fields up front, advanced options tucked cleanly into collapsible panels—with full import/export for upstream `agent.yaml` and `server.yaml`.
 - **Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, Chinese/English UI toggle, system tray background mode, silent launch on boot, live log filtering, and STUN/NAT diagnostics.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/setup-wizard.png" alt="Role-Split Setup Wizard" /><br />
+      <sub><b>Setup Wizard</b> (Agent / Signal 3-step guided setup)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/dashboard.png" alt="Dashboard" /><br />
+      <sub><b>Dashboard</b> (live metrics &amp; collapsible local signaling)</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/agents.png" alt="Agent Nodes" /><br />
+      <sub><b>Agent Nodes</b> (password protection, auto-start &amp; backoff restart)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/share-ledger.png" alt="Local Share Ledger" /><br />
+      <sub><b>Scoped Sharing &amp; Local Ledger</b> (TTL, read-only &amp; 1-click revoke)</sub>
+    </td>
+  </tr>
+</table>
+
 ## How the Two Roles Work
 
 WebRTC Gateway consists of two separate programs that **normally run on two different machines**:

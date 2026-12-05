@@ -20,6 +20,31 @@
 - **完整对齐上游配置**：完整支持 WebRTC-Gateway v5.0.0 的全部 Agent 与 Signal 配置项（常用项直观展示，进阶项折叠收纳），支持与上游 `agent.yaml` / `server.yaml` 双向导入导出。
 - **桌面端日常体验**：支持浅色/深色主题、自适应高分屏 DPI 缩放、中英文切换、系统托盘常驻、开机静默自启动、实时日志检索与 STUN 网络诊断。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/setup-wizard.png" alt="分角色配置向导" /><br />
+      <sub><b>分角色配置向导</b>（Agent / Signal 双轨三步引导）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/dashboard.png" alt="运行看板" /><br />
+      <sub><b>运行看板</b>（实时指标监控与折叠本地信令）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/agents.png" alt="穿透节点管理" /><br />
+      <sub><b>穿透节点列表</b>（密码保护、自启动与自动退避重启）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/share-ledger.png" alt="临时分享链接本地台账" /><br />
+      <sub><b>安全分享与本地台账</b>（限时/只读/并发限制与一键撤销）</sub>
+    </td>
+  </tr>
+</table>
+
 ## 使用前先了解两个角色
 
 WebRTC Gateway 由两个独立程序组成，**通常分别运行在两台机器上**：
