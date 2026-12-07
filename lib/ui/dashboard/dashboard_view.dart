@@ -9,6 +9,7 @@ import '../../models/metrics_data.dart';
 import '../../models/runtime_state.dart';
 import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
+import 'activity_sparkline_card.dart';
 import 'stream_inspector_view.dart';
 
 class DashboardView extends StatelessWidget {
@@ -24,7 +25,7 @@ class DashboardView extends StatelessWidget {
         : generateSecureSecret();
     if (state.signalConfig.signalSecret.trim().isEmpty) {
       state.signalConfig.signalSecret = secret;
-      state.syncSignalConfig();
+      state.syncSignalConfig(bumpRevision: true);
     }
     var syncedNodes = 0;
     for (final profile in state.profiles) {
@@ -190,6 +191,8 @@ class DashboardView extends StatelessWidget {
             );
           },
         ),
+        const SizedBox(height: 16),
+        const ActivitySparklineCard(),
         const SizedBox(height: 16),
         const StreamInspectorView(),
         const SizedBox(height: 24),

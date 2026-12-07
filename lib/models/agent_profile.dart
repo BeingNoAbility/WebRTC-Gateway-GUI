@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/validators.dart';
+
 enum TunnelMode { target, dir, file }
 
 class AgentProfile {
@@ -84,9 +86,15 @@ class AgentProfile {
     String? id,
     String? name,
     String? nodeId,
+    TunnelMode? mode,
+    String? target,
+    String? dirPath,
+    String? filePath,
+    String? signalUrl,
     String? signalSecret,
     String? accessSecret,
     bool? allowPublic,
+    String? portalUrl,
     String? identityKey,
     String? stateFile,
     bool? ephemeralIdentity,
@@ -96,9 +104,16 @@ class AgentProfile {
     bool? followSymlinks,
     bool? iceMdns,
     bool? crossOriginIsolated,
+    int? maxStreams,
     List<String>? stunServers,
+    String? turnUrl,
+    String? turnUser,
     String? turnPass,
+    bool? allowInsecureSignal,
+    bool? insecureTarget,
     String? proxy,
+    String? sni,
+    String? upstreamHost,
     String? customBinaryPath,
     bool clearCustomBinaryPath = false,
     bool? autoStart,
@@ -107,15 +122,15 @@ class AgentProfile {
     id: id ?? this.id,
     name: name ?? this.name,
     nodeId: nodeId ?? this.nodeId,
-    mode: mode,
-    target: target,
-    dirPath: dirPath,
-    filePath: filePath,
-    signalUrl: signalUrl,
+    mode: mode ?? this.mode,
+    target: target ?? this.target,
+    dirPath: dirPath ?? this.dirPath,
+    filePath: filePath ?? this.filePath,
+    signalUrl: signalUrl ?? this.signalUrl,
     signalSecret: signalSecret ?? this.signalSecret,
     accessSecret: accessSecret ?? this.accessSecret,
     allowPublic: allowPublic ?? this.allowPublic,
-    portalUrl: portalUrl,
+    portalUrl: portalUrl ?? this.portalUrl,
     identityKey: identityKey ?? this.identityKey,
     stateFile: stateFile ?? this.stateFile,
     ephemeralIdentity: ephemeralIdentity ?? this.ephemeralIdentity,
@@ -125,16 +140,16 @@ class AgentProfile {
     followSymlinks: followSymlinks ?? this.followSymlinks,
     iceMdns: iceMdns ?? this.iceMdns,
     crossOriginIsolated: crossOriginIsolated ?? this.crossOriginIsolated,
-    maxStreams: maxStreams,
+    maxStreams: maxStreams ?? this.maxStreams,
     stunServers: stunServers ?? this.stunServers,
-    turnUrl: turnUrl,
-    turnUser: turnUser,
+    turnUrl: turnUrl ?? this.turnUrl,
+    turnUser: turnUser ?? this.turnUser,
     turnPass: turnPass ?? this.turnPass,
-    allowInsecureSignal: allowInsecureSignal,
-    insecureTarget: insecureTarget,
+    allowInsecureSignal: allowInsecureSignal ?? this.allowInsecureSignal,
+    insecureTarget: insecureTarget ?? this.insecureTarget,
     proxy: proxy ?? this.proxy,
-    sni: sni,
-    upstreamHost: upstreamHost,
+    sni: sni ?? this.sni,
+    upstreamHost: upstreamHost ?? this.upstreamHost,
     customBinaryPath: clearCustomBinaryPath
         ? null
         : customBinaryPath ?? this.customBinaryPath,
@@ -329,7 +344,9 @@ class AgentProfile {
 
   String get resolvedPortalBaseUrl {
     final explicit = portalUrl.trim();
-    if (explicit.isNotEmpty) return explicit.replaceFirst(RegExp(r'/$'), '');
+    if (explicit.isNotEmpty) {
+      return GatewayValidators.normalizePortalOrigin(explicit);
+    }
 
     final signal = Uri.tryParse(signalUrl.trim());
     final scheme = signal?.scheme == 'wss' || signal?.scheme == 'https'
@@ -351,13 +368,16 @@ class AgentProfile {
     if (portal == null ||
         portal.host.isEmpty ||
         portal.userInfo.isNotEmpty ||
-        (portal.scheme != 'http' && portal.scheme != 'https')) {
+        (portal.scheme != 'http' && portal.scheme != 'https') ||
+        (portal.path.isNotEmpty && portal.path != '/') ||
+        portal.hasQuery ||
+        portal.hasFragment) {
       return '';
     }
     return portal
         .replace(
-          path: portal.path.isEmpty ? '/' : portal.path,
-          fragment: nodeId.toLowerCase(),
+          path: '/',
+          fragment: nodeId.trim().toLowerCase(),
         )
         .toString();
   }

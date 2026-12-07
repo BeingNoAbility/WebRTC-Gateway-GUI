@@ -2,6 +2,22 @@ import 'dart:collection';
 
 enum ProcessStatus { stopped, starting, running, stopping, error }
 
+class GlobalLogEntry {
+  final DateTime timestamp;
+  final String sourceId;
+  final String sourceTag;
+  final String line;
+
+  const GlobalLogEntry({
+    required this.timestamp,
+    required this.sourceId,
+    required this.sourceTag,
+    required this.line,
+  });
+
+  String get formatted => '[$sourceTag] $line';
+}
+
 class AgentRuntimeState {
   final String profileId;
   ProcessStatus status;
@@ -10,6 +26,7 @@ class AgentRuntimeState {
   DateTime? startTime;
   String? lastError;
   String? pinnedPortalUrl;
+  String? lastKnownPkHash;
   int generation;
   int logVersion;
   final ListQueue<String> _recentLogs;
@@ -25,6 +42,7 @@ class AgentRuntimeState {
     this.startTime,
     this.lastError,
     this.pinnedPortalUrl,
+    this.lastKnownPkHash,
     this.generation = 0,
     this.logVersion = 0,
     List<String>? logs,

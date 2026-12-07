@@ -6,14 +6,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/proxy_templates.dart';
 import '../../core/secret_utils.dart';
+import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
 import '../../services/binary_manager.dart';
 import '../../services/desktop_service.dart';
 import '../../services/diagnostic_service.dart';
 import '../../state/app_state.dart';
+import 'wizard_widgets.dart';
 
 enum _WizardTrack { choose, agent, signal }
+
+enum _SandboxTier { tier1Wildcard, tier2SameSite, tier2Fixed }
 
 class SetupWizardDialog extends StatefulWidget {
   const SetupWizardDialog({super.key});
@@ -35,9 +40,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       'https://beingnoability.github.io/WebRTC-Gateway/guide/config-generator';
 
   _WizardTrack _track = _WizardTrack.choose;
-  int _step = 0; // 0..2 inside agent or signal track
+  int _step = 0;
 
-  // Core binary check
   bool _checkingCore = true;
   bool _agentCoreReady = true;
   bool _signalCoreReady = true;
@@ -58,10 +62,14 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   bool _obscureAgentSignalSecret = true;
   bool _probingSignal = false;
   SignalProbeResult? _probeResult;
+  bool _probingTarget = false;
+  TargetProbeResult? _targetProbeResult;
 
   // Signal track fields
+  _SandboxTier _sandboxTier = _SandboxTier.tier1Wildcard;
   final _signalAddrCtrl = TextEditingController();
-  final _signalOriginsCtrl = TextEditingController();
+  final _signalPortalOriginCtrl = TextEditingController();
+  final _signalSandboxOriginCtrl = TextEditingController();
   final _signalSecretCtrl = TextEditingController();
   bool _signalAutoStart = true;
   int _proxyTemplateTab = 0; // 0 = Caddy, 1 = Nginx
@@ -78,14 +86,19 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     _agentNameCtrl.text = i18n.pick('我的穿透节点 $nextNum', 'My Agent Node $nextNum');
     _nodeIdCtrl.text = 'node-$nextNum';
 
-    _signalAddrCtrl.text = state.signalConfig.addr.trim().isEmpty
-        ? '127.0.0.1:8888'
-        : state.signalConfig.addr;
-    _signalOriginsCtrl.text = state.signalConfig.portalOrigin;
-    _signalSecretCtrl.text = state.signalConfig.signalSecret.trim().isNotEmpty
-        ? state.signalConfig.signalSecret.trim()
+    final cfg = state.signalConfig;
+    _signalAddrCtrl.text = cfg.addr.trim().isEmpty ? '127.0.0.1:8888' : cfg.addr;
+    _signalPortalOriginCtrl.text = cfg.portalOrigin;
+    _signalSandboxOriginCtrl.text = cfg.sandboxOrigin;
+    if (cfg.allowSameSiteSandbox) {
+      _sandboxTier = _SandboxTier.tier2SameSite;
+    } else if (cfg.sandboxOrigin.isNotEmpty && !cfg.sandboxOrigin.contains('*.')) {
+      _sandboxTier = _SandboxTier.tier2Fixed;
+    }
+    _signalSecretCtrl.text = cfg.signalSecret.trim().isNotEmpty
+        ? cfg.signalSecret.trim()
         : generateSecureSecret();
-    _signalAutoStart = state.signalConfig.autoStart;
+    _signalAutoStart = cfg.autoStart;
 
     unawaited(_checkCoreBinaries());
   }
@@ -100,7 +113,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     _agentSignalSecretCtrl.dispose();
     _accessSecretCtrl.dispose();
     _signalAddrCtrl.dispose();
-    _signalOriginsCtrl.dispose();
+    _signalPortalOriginCtrl.dispose();
+    _signalSandboxOriginCtrl.dispose();
     _signalSecretCtrl.dispose();
     super.dispose();
   }
@@ -120,15 +134,13 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       );
       if (mounted) {
         setState(() {
-          _agentCoreReady = agentInfo.exists;
-          _signalCoreReady = signalInfo.exists;
+          _agentCoreReady = agentInfo.isValid;
+          _signalCoreReady = signalInfo.isValid;
           _checkingCore = false;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _checkingCore = false);
-      }
+      if (mounted) setState(() => _checkingCore = false);
     }
   }
 
@@ -145,7 +157,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         : generateSecureSecret();
     if (state.signalConfig.signalSecret.trim().isEmpty) {
       state.signalConfig.signalSecret = secret;
-      state.syncSignalConfig();
+      state.syncSignalConfig(bumpRevision: true);
     }
     var synced = 0;
     for (final profile in state.profiles) {
@@ -187,6 +199,25 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     }
   }
 
+  Future<void> _probeLocalTarget() async {
+    if (_probingTarget) return;
+    setState(() {
+      _probingTarget = true;
+      _targetProbeResult = null;
+      _errorText = null;
+    });
+    final res = await context
+        .read<AppState>()
+        .diagnosticService
+        .probeLocalTarget(_targetCtrl.text, allowSelfSigned: true);
+    if (mounted) {
+      setState(() {
+        _probingTarget = false;
+        _targetProbeResult = res;
+      });
+    }
+  }
+
   Future<void> _pickLocalPath() async {
     if (_agentMode == TunnelMode.dir) {
       final uri = await FilePicker.pickDirectory();
@@ -202,29 +233,46 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     }
   }
 
+  void _suggestSandboxOrigin() {
+    final portal = _signalPortalOriginCtrl.text.trim();
+    if (portal.isEmpty) return;
+    final uri = Uri.tryParse(portal);
+    if (uri == null || uri.host.isEmpty) return;
+    final scheme = uri.scheme == 'http' ? 'http' : 'https';
+    final portSuffix = uri.hasPort ? ':${uri.port}' : '';
+    final root = GatewayValidators.approximateRegistrableDomain(uri.host);
+    if (_sandboxTier == _SandboxTier.tier2SameSite && root.contains('.')) {
+      _signalSandboxOriginCtrl.text = '$scheme://*.sbx.$root$portSuffix';
+    } else if (_sandboxTier == _SandboxTier.tier1Wildcard) {
+      _signalSandboxOriginCtrl.text = '$scheme://*.sandbox.example.net$portSuffix';
+    } else {
+      _signalSandboxOriginCtrl.text = '$scheme://app.example.net$portSuffix';
+    }
+  }
+
   bool _validateAgentStep(int step) {
     final i18n = AppI18n();
     if (step == 0) {
       final name = _agentNameCtrl.text.trim();
-      final nodeId = _nodeIdCtrl.text.trim();
       final target = _targetCtrl.text.trim();
-      if (name.isEmpty || nodeId.isEmpty) {
+      if (name.isEmpty) {
         setState(() {
-          _errorText = i18n.pick(
-            '请填写节点名称和唯一 Node ID。',
-            'Please enter both node name and unique Node ID.',
-          );
+          _errorText = i18n.pick('请填写节点友好名称。', 'Please enter a display name.');
         });
         return false;
       }
+      final nodeErr = GatewayValidators.validateNodeId(_nodeIdCtrl.text, i18n: i18n);
+      if (nodeErr != null) {
+        setState(() => _errorText = nodeErr);
+        return false;
+      }
+      final normalizedNodeId = GatewayValidators.normalizeNodeId(_nodeIdCtrl.text);
       final existing = context.read<AppState>().profiles;
-      if (existing.any(
-        (p) => p.nodeId.trim().toLowerCase() == nodeId.toLowerCase(),
-      )) {
+      if (existing.any((p) => p.nodeId.trim().toLowerCase() == normalizedNodeId)) {
         setState(() {
           _errorText = i18n.pick(
-            'Node ID "$nodeId" 已存在，请换一个唯一标识。',
-            'Node ID "$nodeId" already exists. Choose a unique identifier.',
+            'Node ID "$normalizedNodeId" 已存在，请换一个唯一标识。',
+            'Node ID "$normalizedNodeId" already exists. Choose a unique identifier.',
           );
         });
         return false;
@@ -238,6 +286,20 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         });
         return false;
       }
+      if (_agentMode == TunnelMode.target) {
+        final uri = Uri.tryParse(target);
+        if (uri == null ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            uri.host.isEmpty) {
+          setState(() {
+            _errorText = i18n.pick(
+              '目标地址须为合法的 http:// 或 https:// 地址。',
+              'Target URL must be a valid http:// or https:// URL.',
+            );
+          });
+          return false;
+        }
+      }
       return true;
     }
     if (step == 1) {
@@ -249,23 +311,45 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           !const {'ws', 'wss'}.contains(uri.scheme)) {
         setState(() {
           _errorText = i18n.pick(
-            '请输入有效的信令 WebSocket 地址（例如 wss://signal.example.com/ws）。',
-            'Enter a valid signaling WebSocket URL (e.g. wss://signal.example.com/ws).',
+            '请输入有效的信令 WebSocket 地址（例如 wss://portal.example.com/ws）。',
+            'Enter a valid signaling WebSocket URL (e.g. wss://portal.example.com/ws).',
           );
         });
+        return false;
+      }
+      final portalErr = GatewayValidators.validatePortalUrl(
+        _portalUrlCtrl.text,
+        i18n: i18n,
+      );
+      if (portalErr != null) {
+        setState(() => _errorText = portalErr);
+        return false;
+      }
+      final secErr = GatewayValidators.validateSecretHygiene(
+        _agentSignalSecretCtrl.text,
+        fieldLabelZh: '集群接入密钥',
+        fieldLabelEn: 'Signal secret',
+        i18n: i18n,
+      );
+      if (secErr != null) {
+        setState(() => _errorText = secErr);
         return false;
       }
       return true;
     }
     if (step == 2) {
-      if (_accessSecretCtrl.text.trim().isEmpty && !_allowPublic) {
-        setState(() {
-          _errorText = i18n.pick(
-            '请设置访客访问密码，或显式勾选「允许无密码公开访问」。',
-            'Set a visitor access password or explicitly enable public access.',
-          );
-        });
-        return false;
+      if (!_allowPublic) {
+        final passErr = GatewayValidators.validateSecretHygiene(
+          _accessSecretCtrl.text,
+          fieldLabelZh: '访客访问密码',
+          fieldLabelEn: 'Visitor password',
+          required: true,
+          i18n: i18n,
+        );
+        if (passErr != null) {
+          setState(() => _errorText = passErr);
+          return false;
+        }
       }
       return true;
     }
@@ -275,25 +359,92 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   bool _validateSignalStep(int step) {
     final i18n = AppI18n();
     if (step == 0) {
-      if (_signalAddrCtrl.text.trim().isEmpty) {
+      final addr = _signalAddrCtrl.text.trim();
+      final parsedAddr = GatewayValidators.parseListenAddr(addr);
+      if (parsedAddr == null || parsedAddr.port == 0) {
         setState(() {
           _errorText = i18n.pick(
-            '请填写信令服务监听地址（如 127.0.0.1:8080 或 :8080）。',
-            'Enter a listen address (e.g. 127.0.0.1:8080 or :8080).',
+            '请填写有效的固定监听地址与端口（如 127.0.0.1:8888 或 0.0.0.0:8888）。',
+            'Enter a valid host:port listen address (e.g. 127.0.0.1:8888).',
           );
         });
         return false;
       }
+      final portalRaw = _signalPortalOriginCtrl.text.trim();
+      final sandboxRaw = _signalSandboxOriginCtrl.text.trim();
+      final hasPortal = portalRaw.isNotEmpty;
+      final hasSandbox = sandboxRaw.isNotEmpty;
+      if (hasPortal != hasSandbox) {
+        setState(() {
+          _errorText = i18n.pick(
+            '上游强制要求 Portal 来源与 Sandbox 来源必须成对配置（或同时留空仅作本机回环）。',
+            'Both Portal origin and Sandbox origin must be configured together (or both empty for loopback only).',
+          );
+        });
+        return false;
+      }
+      if (!hasPortal && !GatewayValidators.isLoopbackListenAddr(addr)) {
+        setState(() {
+          _errorText = i18n.pick(
+            '监听非回环地址时必须同时填写 Portal 来源与 Sandbox 来源。',
+            'Non-loopback listen addresses require both Portal origin and Sandbox origin.',
+          );
+        });
+        return false;
+      }
+      if (hasPortal) {
+        final pErr = GatewayValidators.validateSignalOrigin(
+          portalRaw,
+          allowWildcard: false,
+          i18n: i18n,
+        );
+        if (pErr != null) {
+          setState(() => _errorText = '${i18n.pick("Portal 来源", "Portal origin")}: $pErr');
+          return false;
+        }
+        final sErr = GatewayValidators.validateSignalOrigin(
+          sandboxRaw,
+          allowWildcard: _sandboxTier != _SandboxTier.tier2Fixed,
+          i18n: i18n,
+        );
+        if (sErr != null) {
+          setState(() => _errorText = '${i18n.pick("Sandbox 来源", "Sandbox origin")}: $sErr');
+          return false;
+        }
+        final pScheme = portalRaw.toLowerCase().startsWith('https://') ? 'https' : 'http';
+        final sScheme = sandboxRaw.toLowerCase().startsWith('https://') ? 'https' : 'http';
+        if (pScheme != sScheme) {
+          setState(() {
+            _errorText = i18n.pick(
+              'Portal 来源与 Sandbox 来源必须使用相同协议（同为 https:// 或同为 http://）。',
+              'Portal and Sandbox origins must use the same scheme (both https:// or both http://).',
+            );
+          });
+          return false;
+        }
+        if (_sandboxTier != _SandboxTier.tier2Fixed && !sandboxRaw.contains('*.')) {
+          setState(() {
+            _errorText = i18n.pick(
+              '通配符沙箱档位要求 Sandbox 来源以 https://*. 开头（如 https://*.sandbox.example.net）。',
+              'Wildcard sandbox tier requires Sandbox origin starting with https://*.',
+            );
+          });
+          return false;
+        }
+      }
       return true;
     }
     if (step == 1) {
-      if (_signalSecretCtrl.text.trim().isEmpty) {
-        setState(() {
-          _errorText = i18n.pick(
-            '为防止信令被公网滥用，建议生成并填写 Agent 接入密钥。',
-            'Set an Agent registration secret to prevent unauthorized public use.',
-          );
-        });
+      final err = GatewayValidators.validateSecretHygiene(
+        _signalSecretCtrl.text,
+        fieldLabelZh: '信令接入密钥',
+        fieldLabelEn: 'Signal secret',
+        required: true,
+        minUtf8Bytes: GatewayValidators.minSignalSecretBytes,
+        i18n: i18n,
+      );
+      if (err != null) {
+        setState(() => _errorText = err);
         return false;
       }
       return true;
@@ -309,24 +460,21 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     });
     final state = context.read<AppState>();
     final id = 'agent-${DateTime.now().millisecondsSinceEpoch}';
+    final normalizedPortal = _portalUrlCtrl.text.trim().isEmpty
+        ? ''
+        : GatewayValidators.normalizePortalOrigin(_portalUrlCtrl.text);
     final profile = AgentProfile(
       id: id,
       name: _agentNameCtrl.text.trim(),
-      nodeId: _nodeIdCtrl.text.trim(),
+      nodeId: GatewayValidators.normalizeNodeId(_nodeIdCtrl.text),
       mode: _agentMode,
-      target: _agentMode == TunnelMode.target
-          ? _targetCtrl.text.trim()
-          : '',
-      dirPath: _agentMode == TunnelMode.dir
-          ? _targetCtrl.text.trim()
-          : '',
-      filePath: _agentMode == TunnelMode.file
-          ? _targetCtrl.text.trim()
-          : '',
+      target: _agentMode == TunnelMode.target ? _targetCtrl.text.trim() : '',
+      dirPath: _agentMode == TunnelMode.dir ? _targetCtrl.text.trim() : '',
+      filePath: _agentMode == TunnelMode.file ? _targetCtrl.text.trim() : '',
       signalUrl: _signalUrlCtrl.text.trim(),
-      portalUrl: _portalUrlCtrl.text.trim(),
-      signalSecret: _agentSignalSecretCtrl.text.trim(),
-      accessSecret: _accessSecretCtrl.text.trim(),
+      portalUrl: normalizedPortal,
+      signalSecret: _agentSignalSecretCtrl.text,
+      accessSecret: _allowPublic ? '' : _accessSecretCtrl.text,
       allowPublic: _allowPublic,
       autoStart: _agentAutoStart,
       autoRestart: _agentAutoRestart,
@@ -337,9 +485,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     if (startNow) {
       unawaited(state.startAgent(profile));
     }
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _finishSignal({required bool startNow}) async {
@@ -349,49 +495,25 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       _errorText = null;
     });
     final state = context.read<AppState>();
+    final portalOrigin = _signalPortalOriginCtrl.text.trim();
+    final sandboxOrigin = _signalSandboxOriginCtrl.text.trim();
+    final hasOrigins = portalOrigin.isNotEmpty && sandboxOrigin.isNotEmpty;
     state.signalConfig.addr = _signalAddrCtrl.text.trim();
-    state.signalConfig.portalOrigin = _signalOriginsCtrl.text.trim();
-    state.signalConfig.signalSecret = _signalSecretCtrl.text.trim();
+    state.signalConfig.portalOrigin = portalOrigin;
+    state.signalConfig.sandboxOrigin = sandboxOrigin;
+    state.signalConfig.allowSameSiteSandbox =
+        hasOrigins && _sandboxTier == _SandboxTier.tier2SameSite;
+    state.signalConfig.signalSecret = _signalSecretCtrl.text;
     state.signalConfig.allowAnonymousAgents = false;
-    state.signalConfig.dev = false;
+    state.signalConfig.dev = !hasOrigins;
     state.signalConfig.autoStart = _signalAutoStart;
-    state.syncSignalConfig();
+    state.syncSignalConfig(bumpRevision: true);
     state.setOnboardingCompleted(true);
     state.setTabIndex(2);
     if (startNow) {
       unawaited(state.startSignalServer());
     }
-    if (mounted) {
-      Navigator.of(context).pop();
-    }
-  }
-
-  String _extractPort(String addr) {
-    final trimmed = addr.trim();
-    final idx = trimmed.lastIndexOf(':');
-    if (idx != -1 && idx + 1 < trimmed.length) {
-      return trimmed.substring(idx + 1);
-    }
-    return '8080';
-  }
-
-  String _caddySnippet() {
-    final port = _extractPort(_signalAddrCtrl.text);
-    return '''signal.example.com {
-    reverse_proxy 127.0.0.1:$port
-}''';
-  }
-
-  String _nginxSnippet() {
-    final port = _extractPort(_signalAddrCtrl.text);
-    return '''location /ws {
-    proxy_pass http://127.0.0.1:$port;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade \$http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host \$host;
-    proxy_read_timeout 3600s;
-}''';
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -399,8 +521,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     final i18n = AppI18n();
     final cs = Theme.of(context).colorScheme;
     final media = MediaQuery.sizeOf(context);
-    final dialogWidth = (media.width * 0.86).clamp(520.0, 740.0);
-    final maxBodyHeight = (media.height * 0.62).clamp(300.0, 520.0);
+    final dialogWidth = (media.width * 0.86).clamp(520.0, 760.0);
+    final maxBodyHeight = (media.height * 0.64).clamp(320.0, 540.0);
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -411,7 +533,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildHeader(context, i18n, cs),
+            _buildHeader(i18n, cs),
             Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxBodyHeight),
@@ -422,7 +544,16 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                   children: [
                     if (!_checkingCore &&
                         (!_agentCoreReady || !_signalCoreReady))
-                      _buildCoreMissingBanner(context, i18n, cs),
+                      WizardCoreMissingBanner(
+                        agentReady: _agentCoreReady,
+                        signalReady: _signalCoreReady,
+                        onOpenSettings: () {
+                          final state = context.read<AppState>();
+                          state.setOnboardingCompleted(true);
+                          state.setTabIndex(5);
+                          Navigator.of(context).pop();
+                        },
+                      ),
                     if (_errorText != null) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 14),
@@ -473,7 +604,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, AppI18n i18n, ColorScheme cs) {
+  Widget _buildHeader(AppI18n i18n, ColorScheme cs) {
     final String title;
     final String badge;
     if (_track == _WizardTrack.choose) {
@@ -539,53 +670,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     );
   }
 
-  Widget _buildCoreMissingBanner(
-    BuildContext context,
-    AppI18n i18n,
-    ColorScheme cs,
-  ) {
-    final missing = [
-      if (!_agentCoreReady) 'agent',
-      if (!_signalCoreReady) 'signal',
-    ].join(' / ');
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: cs.secondaryContainer.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.download_for_offline_outlined, size: 18, color: cs.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              i18n.pick(
-                '尚未检测到本地核心程序（$missing），您可先完成配置，再前往「全局设置」一键下载。',
-                'Core binary ($missing) not found yet. You can finish setup now and download it in Settings.',
-              ),
-              style: const TextStyle(fontSize: 12.5, height: 1.35),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () {
-              final state = context.read<AppState>();
-              state.setOnboardingCompleted(true);
-              state.setTabIndex(5);
-              Navigator.of(context).pop();
-            },
-            child: Text(i18n.pick('去下载', 'Download')),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildChooseStep(AppI18n i18n, ColorScheme cs) {
-    final agentCard = _RoleChoiceCard(
+    final agentCard = WizardRoleChoiceCard(
       icon: Icons.hub_rounded,
       accent: cs.primary,
       badge: i18n.pick('推荐 · 90% 用户', 'Recommended'),
@@ -596,7 +682,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       ),
       bullets: [
         i18n.pick('支持本地服务反代 / 静态目录 / 单文件直传', 'Reverse proxy, static directory, or single file'),
-        i18n.pick('内置连通性探测与异常自动退避重启', 'Built-in reachability probe & auto-restart'),
+        i18n.pick('内置目标/信令连通探测与自动退避重启', 'Built-in target/signal probe & auto-restart'),
       ],
       onTap: () => setState(() {
         _track = _WizardTrack.agent;
@@ -605,18 +691,18 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       }),
     );
 
-    final signalCard = _RoleChoiceCard(
+    final signalCard = WizardRoleChoiceCard(
       icon: Icons.dns_rounded,
       accent: cs.tertiary,
       badge: i18n.pick('VPS / 自建运维', 'Self-Host / Ops'),
       title: i18n.pick('自建公网信令服务（Signal）', 'Host Signaling Server (Signal)'),
       description: i18n.pick(
-        '在具备公网 IP、端口映射或域名的服务器上部署信令节点，负责协调多台内网 Agent 与浏览器的 P2P 握手。',
-        'Deploy a signaling coordinator on a public VPS or domain so multiple Agent nodes and browsers can connect.',
+        '在具备公网 IP 与域名的服务器上部署信令节点，按上游双域/同站沙箱规范协调 Agent 与浏览器握手。',
+        'Deploy a signaling coordinator on a public server with Portal + Sandbox origin isolation.',
       ),
       bullets: [
-        i18n.pick('自动生成强接入密钥，默认拒绝匿名 Agent', 'Auto-generates strong Agent secret by default'),
-        i18n.pick('附带 Caddy / Nginx WSS 反向代理模板', 'Includes Caddy / Nginx WSS proxy snippets'),
+        i18n.pick('完整配置 Portal + Sandbox 隔离与强接入密钥', 'Configures Portal + Sandbox isolation & strong secret'),
+        i18n.pick('附带与上游 v5.0.2 对齐的 Caddy / Nginx 反代模板', 'Includes upstream v5.0.2 aligned Caddy / Nginx templates'),
       ],
       onTap: () => setState(() {
         _track = _WizardTrack.signal;
@@ -633,11 +719,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             'WebRTC Gateway 的内网端（Agent）与信令端（Signal）通常部署在不同机器上。请先选择当前这台设备的用途：',
             'Agent and Signal usually run on different machines. Choose how you plan to use this device:',
           ),
-          style: TextStyle(
-            fontSize: 13.5,
-            height: 1.5,
-            color: cs.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 18),
         LayoutBuilder(
@@ -654,13 +736,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 ),
               );
             }
-            return Column(
-              children: [
-                agentCard,
-                const SizedBox(height: 12),
-                signalCard,
-              ],
-            );
+            return Column(children: [agentCard, const SizedBox(height: 12), signalCard]);
           },
         ),
         const SizedBox(height: 14),
@@ -714,6 +790,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               setState(() {
                 _agentMode = sel.first;
                 _errorText = null;
+                _targetProbeResult = null;
                 if (_agentMode == TunnelMode.target &&
                     !_targetCtrl.text.startsWith('http')) {
                   _targetCtrl.text = 'http://127.0.0.1:8080';
@@ -725,27 +802,66 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             },
           ),
           const SizedBox(height: 16),
-          TextField(
-            controller: _targetCtrl,
-            decoration: InputDecoration(
-              labelText: _agentMode == TunnelMode.target
-                  ? i18n.pick('本地服务地址 (-target)', 'Local Target URL (-target)')
-                  : _agentMode == TunnelMode.dir
-                  ? i18n.pick('本地目录路径 (-dir)', 'Local Directory (-dir)')
-                  : i18n.pick('本地文件路径 (-file)', 'Local File Path (-file)'),
-              hintText: _agentMode == TunnelMode.target
-                  ? 'http://127.0.0.1:8080'
-                  : i18n.pick('点击右侧按钮浏览选择', 'Browse to choose path'),
-              border: const OutlineInputBorder(),
-              suffixIcon: _agentMode == TunnelMode.target
-                  ? null
-                  : IconButton(
-                      tooltip: i18n.pick('浏览', 'Browse'),
-                      onPressed: _pickLocalPath,
-                      icon: const Icon(Icons.folder_open_rounded),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _targetCtrl,
+                  decoration: InputDecoration(
+                    labelText: _agentMode == TunnelMode.target
+                        ? i18n.pick('本地服务地址 (-target)', 'Local Target URL (-target)')
+                        : _agentMode == TunnelMode.dir
+                        ? i18n.pick('本地目录路径 (-dir)', 'Local Directory (-dir)')
+                        : i18n.pick('本地文件路径 (-file)', 'Local File Path (-file)'),
+                    hintText: _agentMode == TunnelMode.target
+                        ? 'http://127.0.0.1:8080'
+                        : i18n.pick('点击右侧按钮浏览选择', 'Browse to choose path'),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: _agentMode == TunnelMode.target
+                        ? null
+                        : IconButton(
+                            tooltip: i18n.pick('浏览', 'Browse'),
+                            onPressed: _pickLocalPath,
+                            icon: const Icon(Icons.folder_open_rounded),
+                          ),
+                  ),
+                ),
+              ),
+              if (_agentMode == TunnelMode.target) ...[
+                const SizedBox(width: 10),
+                SizedBox(
+                  height: 52,
+                  child: FilledButton.tonalIcon(
+                    onPressed: _probingTarget ? null : _probeLocalTarget,
+                    icon: _probingTarget
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(i18n.pick('测试服务', 'Test')),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (_targetProbeResult != null) ...[
+            const SizedBox(height: 10),
+            WizardProbeStatusBox(
+              reachable: _targetProbeResult!.reachable,
+              message: _targetProbeResult!.reachable
+                  ? i18n.pick(
+                      '本地服务响应正常：${_targetProbeResult!.detail}',
+                      'Local service reachable: ${_targetProbeResult!.detail}',
+                    )
+                  : i18n.pick(
+                      '本地服务探测失败：${_targetProbeResult!.detail}',
+                      'Local service probe failed: ${_targetProbeResult!.detail}',
                     ),
             ),
-          ),
+          ],
           if (_agentMode == TunnelMode.target) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -754,6 +870,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               children: [
                 for (final preset in const [
                   ('Ollama (11434)', 'http://127.0.0.1:11434'),
+                  ('ComfyUI (8188)', 'http://127.0.0.1:8188'),
                   ('Jellyfin (8096)', 'http://127.0.0.1:8096'),
                   ('群晖 NAS (5000)', 'http://127.0.0.1:5000'),
                   ('前端 Dev (3000)', 'http://127.0.0.1:3000'),
@@ -784,6 +901,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                   controller: _nodeIdCtrl,
                   decoration: InputDecoration(
                     labelText: i18n.pick('唯一 Node ID (-id)', 'Unique Node ID'),
+                    helperText: i18n.pick('小写字母/数字/点/横杠，禁 _ 与 sbx-', 'Lowercase a-z, 0-9, ., -'),
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -803,10 +921,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               Expanded(
                 child: Text(
                   i18n.pick('2. 连接公网信令服务器', '2. Connect to Public Signaling'),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
               TextButton.icon(
@@ -829,11 +944,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 child: TextField(
                   controller: _signalUrlCtrl,
                   decoration: InputDecoration(
-                    labelText: i18n.pick(
-                      '公网信令地址 (-signal)',
-                      'Signaling URL (-signal)',
-                    ),
-                    hintText: 'wss://signal.example.com/ws',
+                    labelText: i18n.pick('公网信令地址 (-signal)', 'Signaling URL (-signal)'),
+                    hintText: 'wss://portal.example.com/ws',
                     border: const OutlineInputBorder(),
                   ),
                 ),
@@ -857,47 +969,17 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           ),
           if (_probeResult != null) ...[
             const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: _probeResult!.reachable
-                    ? Colors.green.withValues(alpha: 0.12)
-                    : cs.errorContainer.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    _probeResult!.reachable
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.wifi_off_rounded,
-                    size: 17,
-                    color: _probeResult!.reachable
-                        ? Colors.green.shade700
-                        : cs.onErrorContainer,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _probeResult!.reachable
-                          ? i18n.pick(
-                              '信令端点可达：${_probeResult!.detail}',
-                              'Endpoint reachable: ${_probeResult!.detail}',
-                            )
-                          : i18n.pick(
-                              '探测失败：${_probeResult!.detail}',
-                              'Probe failed: ${_probeResult!.detail}',
-                            ),
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: _probeResult!.reachable
-                            ? Colors.green.shade800
-                            : cs.onErrorContainer,
-                      ),
+            WizardProbeStatusBox(
+              reachable: _probeResult!.reachable,
+              message: _probeResult!.reachable
+                  ? i18n.pick(
+                      '信令端点可达：${_probeResult!.detail}',
+                      'Endpoint reachable: ${_probeResult!.detail}',
+                    )
+                  : i18n.pick(
+                      '探测失败：${_probeResult!.detail}',
+                      'Probe failed: ${_probeResult!.detail}',
                     ),
-                  ),
-                ],
-              ),
             ),
           ],
           const SizedBox(height: 14),
@@ -905,10 +987,14 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             controller: _portalUrlCtrl,
             decoration: InputDecoration(
               labelText: i18n.pick(
-                '访客 Portal 地址（可选，用于生成分享链接）',
-                'Portal URL (optional, for share links)',
+                '访客 Portal 源地址（可选，不含路径）',
+                'Portal Origin (optional, origin only)',
               ),
-              hintText: 'https://portal.example.com/',
+              hintText: 'https://portal.example.com',
+              helperText: i18n.pick(
+                '留空自动从信令地址推导；仅填写 scheme://host[:port]',
+                'Leave blank to derive from signaling URL; origin only (no path)',
+              ),
               border: const OutlineInputBorder(),
             ),
           ),
@@ -960,15 +1046,30 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               'Visitors must enter this password to connect',
             ),
             border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              onPressed: () => setState(
-                () => _obscureAccessSecret = !_obscureAccessSecret,
-              ),
-              icon: Icon(
-                _obscureAccessSecret
-                    ? Icons.visibility_outlined
-                    : Icons.visibility_off_outlined,
-              ),
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!_allowPublic)
+                  IconButton(
+                    tooltip: i18n.pick('生成随机强密码', 'Generate Random Password'),
+                    onPressed: () => setState(() {
+                      _accessSecretCtrl.text = generateVisitorPassword();
+                      _obscureAccessSecret = false;
+                      _errorText = null;
+                    }),
+                    icon: const Icon(Icons.casino_outlined, size: 19),
+                  ),
+                IconButton(
+                  onPressed: () => setState(
+                    () => _obscureAccessSecret = !_obscureAccessSecret,
+                  ),
+                  icon: Icon(
+                    _obscureAccessSecret
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -1023,8 +1124,36 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            i18n.pick('1. 监听地址与公网来源限制', '1. Listen Address & Allowed Origins'),
+            i18n.pick(
+              '1. 监听地址与 Portal / Sandbox 双源隔离',
+              '1. Listen Address & Portal / Sandbox Origins',
+            ),
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<_SandboxTier>(
+            segments: [
+              ButtonSegment(
+                value: _SandboxTier.tier1Wildcard,
+                label: Text(i18n.pick('双域泛域 (推荐)', 'Tier 1 Dual-Domain')),
+              ),
+              ButtonSegment(
+                value: _SandboxTier.tier2SameSite,
+                label: Text(i18n.pick('单域泛域 (Tier 2)', 'Tier 2 Same-Site')),
+              ),
+              ButtonSegment(
+                value: _SandboxTier.tier2Fixed,
+                label: Text(i18n.pick('双域无泛域 (Tier 2)', 'Tier 2 Fixed Host')),
+              ),
+            ],
+            selected: {_sandboxTier},
+            onSelectionChanged: (sel) => setState(() {
+              _sandboxTier = sel.first;
+              _errorText = null;
+              if (_signalPortalOriginCtrl.text.trim().isNotEmpty) {
+                _suggestSandboxOrigin();
+              }
+            }),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -1033,26 +1162,61 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               labelText: i18n.pick('监听地址 (-addr)', 'Listen Address (-addr)'),
               hintText: '127.0.0.1:8888',
               helperText: i18n.pick(
-                '若前面挂 Caddy/Nginx 反代，保持 127.0.0.1:8888 最安全',
+                '前置 Caddy / Nginx 反代时保持 127.0.0.1:8888 最安全',
                 'Keep 127.0.0.1:8888 when running behind Caddy or Nginx TLS',
               ),
               border: const OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           TextField(
-            controller: _signalOriginsCtrl,
+            controller: _signalPortalOriginCtrl,
             decoration: InputDecoration(
               labelText: i18n.pick(
-                '允许的 Portal 来源 (-portal-origin)',
-                'Allowed Portal Origins (-portal-origin)',
+                '门户来源 (-portal-origin，单域名)',
+                'Portal Origin (-portal-origin, single origin)',
               ),
               hintText: 'https://portal.example.com',
               helperText: i18n.pick(
-                '多个域名用逗号分隔；公网生产环境已自动禁用 -dev 模式',
-                'Comma-separated origins; -dev mode stays disabled for production safety',
+                '仅支持单个源地址（不可逗号分隔、不可含路径）；与下方沙箱来源必须成对填写',
+                'Single origin only (no commas or paths); must be paired with Sandbox origin',
               ),
               border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _signalSandboxOriginCtrl,
+            decoration: InputDecoration(
+              labelText: i18n.pick(
+                '隔离沙箱来源 (-sandbox-origin)',
+                'Sandbox Origin (-sandbox-origin)',
+              ),
+              hintText: switch (_sandboxTier) {
+                _SandboxTier.tier1Wildcard => 'https://*.sandbox.example.net',
+                _SandboxTier.tier2SameSite => 'https://*.sbx.example.com',
+                _SandboxTier.tier2Fixed => 'https://app.example.net',
+              },
+              helperText: switch (_sandboxTier) {
+                _SandboxTier.tier1Wildcard => i18n.pick(
+                  '使用另一独立根域的泛域名，实现跨站完全隔离',
+                  'Wildcard on a second registrable domain for full cross-site isolation',
+                ),
+                _SandboxTier.tier2SameSite => i18n.pick(
+                  '与门户同主域的泛子域，向导将自动启用 -allow-same-site-sandbox',
+                  'Same-site wildcard subdomain; auto-enables -allow-same-site-sandbox',
+                ),
+                _SandboxTier.tier2Fixed => i18n.pick(
+                  '另一独立根域的普通单域名（无需泛域证书）',
+                  'Fixed single host on a distinct registrable domain (no wildcard cert needed)',
+                ),
+              },
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: i18n.pick('根据门户域名填入示例', 'Fill example from Portal'),
+                onPressed: () => setState(_suggestSandboxOrigin),
+                icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+              ),
             ),
           ),
         ],
@@ -1070,8 +1234,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           const SizedBox(height: 8),
           Text(
             i18n.pick(
-              '所有连接到此信令的内网 Agent 都需要填写相同的密钥，以防止公网陌生节点蹭用中转资源。',
-              'Every Agent connecting to this server must provide this secret to prevent unauthorized use.',
+              '所有连接到此信令的内网 Agent 都需要填写相同的密钥（至少 16 字节），防止公网陌生节点蹭用中转资源。',
+              'Every Agent connecting to this server must provide this secret (>= 16 bytes) to prevent unauthorized use.',
             ),
             style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
           ),
@@ -1080,8 +1244,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             controller: _signalSecretCtrl,
             decoration: InputDecoration(
               labelText: i18n.pick(
-                '信令接入密钥 (-signal-secret)',
-                'Signal Secret (-signal-secret)',
+                '信令接入密钥 (-signal-secret，至少 16 字节)',
+                'Signal Secret (-signal-secret, >= 16 bytes)',
               ),
               border: const OutlineInputBorder(),
               suffixIcon: Row(
@@ -1089,15 +1253,18 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 children: [
                   IconButton(
                     tooltip: i18n.pick('重新生成', 'Regenerate'),
-                    onPressed: () =>
-                        setState(() => _signalSecretCtrl.text = generateSecureSecret()),
+                    onPressed: () => setState(
+                      () => _signalSecretCtrl.text = generateSecureSecret(),
+                    ),
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                   IconButton(
                     tooltip: i18n.pick('复制密钥', 'Copy secret'),
                     onPressed: () {
-                      Clipboard.setData(
-                        ClipboardData(text: _signalSecretCtrl.text.trim()),
+                      unawaited(
+                        Clipboard.setData(
+                          ClipboardData(text: _signalSecretCtrl.text),
+                        ),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
@@ -1130,22 +1297,33 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       );
     }
 
-    final snippet = _proxyTemplateTab == 0 ? _caddySnippet() : _nginxSnippet();
+    final snippet = _proxyTemplateTab == 0
+        ? ReverseProxyTemplates.buildCaddy(
+            portalOrigin: _signalPortalOriginCtrl.text,
+            sandboxOrigin: _signalSandboxOriginCtrl.text,
+            listenAddr: _signalAddrCtrl.text,
+          )
+        : ReverseProxyTemplates.buildNginx(
+            portalOrigin: _signalPortalOriginCtrl.text,
+            sandboxOrigin: _signalSandboxOriginCtrl.text,
+            listenAddr: _signalAddrCtrl.text,
+            separateCerts: _sandboxTier != _SandboxTier.tier2SameSite,
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           i18n.pick(
-            '3. WSS 反向代理参考（推荐配置 HTTPS/WSS）',
-            '3. WSS Reverse Proxy Reference',
+            '3. HTTPS / WSS 反向代理参考（与上游 v5.0.2 对齐）',
+            '3. HTTPS / WSS Reverse Proxy Reference (Upstream v5.0.2 Parity)',
           ),
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Text(
           i18n.pick(
-            '浏览器端访问 Portal 时要求 WSS 加密通道，可直接复制以下最小反代配置到您的公网服务器：',
-            'Browsers require WSS over TLS. Copy one of these minimal proxy snippets to your public server:',
+            '反代必须同时代理 Portal 与 Sandbox 域名并保留原始 Host（\$http_host / {http.request.hostport}）及 /ws/ WebSocket 升级头：',
+            'Your reverse proxy must route both Portal and Sandbox domains, preserve raw Host (\$http_host / {http.request.hostport}), and forward /ws/ upgrades:',
           ),
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
@@ -1166,7 +1344,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             const Spacer(),
             TextButton.icon(
               onPressed: () {
-                Clipboard.setData(ClipboardData(text: snippet));
+                unawaited(Clipboard.setData(ClipboardData(text: snippet)));
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(i18n.pick('已复制反代配置片段', 'Proxy snippet copied')),
@@ -1191,7 +1369,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             snippet,
             style: const TextStyle(
               fontFamily: 'monospace',
-              fontSize: 12.5,
+              fontSize: 12,
               height: 1.45,
             ),
           ),
@@ -1288,120 +1466,6 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _RoleChoiceCard extends StatelessWidget {
-  final IconData icon;
-  final Color accent;
-  final String badge;
-  final String title;
-  final String description;
-  final List<String> bullets;
-  final VoidCallback onTap;
-
-  const _RoleChoiceCard({
-    required this.icon,
-    required this.accent,
-    required this.badge,
-    required this.title,
-    required this.description,
-    required this.bullets,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.65)),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(icon, color: accent, size: 22),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: accent,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
-              for (final b in bullets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.check_rounded,
-                        size: 15,
-                        color: accent,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          b,
-                          style: const TextStyle(fontSize: 12, height: 1.35),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
       ),
     );
   }

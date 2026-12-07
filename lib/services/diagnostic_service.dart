@@ -121,6 +121,34 @@ class SignalProbeResult {
   });
 }
 
+class NatDetectionDetail {
+  final NatType type;
+  final StunMappedAddress? mappedAddress;
+  final String? serverUsed;
+  final bool hasGlobalIPv6;
+
+  const NatDetectionDetail({
+    required this.type,
+    this.mappedAddress,
+    this.serverUsed,
+    this.hasGlobalIPv6 = false,
+  });
+}
+
+class TargetProbeResult {
+  final bool reachable;
+  final int? statusCode;
+  final int? latencyMs;
+  final String detail;
+
+  const TargetProbeResult({
+    required this.reachable,
+    this.statusCode,
+    this.latencyMs,
+    required this.detail,
+  });
+}
+
 class DiagnosticService {
   static final Random _random = Random.secure();
 
@@ -224,7 +252,23 @@ class DiagnosticService {
   }
 
   /// Diagnoses NAT Type using RFC 3489 / RFC 5780 multi-stage UDP probes.
-  Future<NatType> detectNatType() async {
+  Future<NatType> detectNatType() async => (await detectNatTypeDetailed()).type;
+
+  /// Detailed NAT diagnosis returning discovered public IP:port, server used,
+  /// global IPv6 presence, and optional per-stage progress callback.
+  Future<NatDetectionDetail> detectNatTypeDetailed({
+    void Function(String stage)? onProgress,
+  }) async {
+    var hasGlobalIPv6 = false;
+    try {
+      final v6Ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv6,
+      );
+      hasGlobalIPv6 = v6Ifaces
+          .expand((i) => i.addresses)
+          .any((a) => !a.isLoopback && !a.isLinkLocal && !a.address.startsWith('fc') && !a.address.startsWith('fd'));
+    } catch (_) {}
+
     RawDatagramSocket? socket;
     StreamSubscription<RawSocketEvent>? sub;
     try {
@@ -280,7 +324,6 @@ class DiagnosticService {
             return (parsed: null, serverIp: targetAddress, serverPort: port);
           }
 
-          // For CHANGE-REQUEST tests, response must come from alternate IP / port
           if (changeIP && dg.address == targetAddress) {
             return (parsed: null, serverIp: targetAddress, serverPort: port);
           }
@@ -296,8 +339,8 @@ class DiagnosticService {
         }
       }
 
-      // Stage 1 & 2: Collect mappings from two distinct STUN servers on the SAME local socket
       final mappings = <StunMappedAddress>[];
+      String? firstServer;
       String? rfc3489Host;
       var rfc3489Port = 3478;
 
@@ -307,6 +350,7 @@ class DiagnosticService {
         'stun.syncthing.net:3478',
         'stun.qq.com:3478',
       ]) {
+        onProgress?.call('STUN $endpoint');
         final parts = endpoint.split(':');
         final host = parts[0];
         final port = int.parse(parts[1]);
@@ -314,6 +358,7 @@ class DiagnosticService {
         final mapped = res.parsed?.mappedAddress;
         if (mapped != null) {
           mappings.add(mapped);
+          firstServer ??= endpoint;
           if (rfc3489Host == null && res.parsed?.otherAddress != null) {
             rfc3489Host = host;
             rfc3489Port = port;
@@ -325,12 +370,14 @@ class DiagnosticService {
       }
 
       if (mappings.isEmpty) {
-        return NatType.blocked;
+        return NatDetectionDetail(
+          type: NatType.blocked,
+          hasGlobalIPv6: hasGlobalIPv6,
+        );
       }
 
       final first = mappings.first;
 
-      // Check if mapped IP equals a local non-loopback IPv4 interface (Open Internet)
       try {
         final interfaces = await NetworkInterface.list(
           type: InternetAddressType.IPv4,
@@ -341,20 +388,29 @@ class DiagnosticService {
             .map((a) => a.address)
             .toSet();
         if (localIps.contains(first.ip)) {
-          return NatType.openInternet;
+          return NatDetectionDetail(
+            type: NatType.openInternet,
+            mappedAddress: first,
+            serverUsed: firstServer,
+            hasGlobalIPv6: hasGlobalIPv6,
+          );
         }
       } catch (_) {}
 
-      // Stage 3: Compare mappings across at least 2 distinct servers
       if (mappings.length >= 2) {
         final second = mappings[1];
         if (first.port != second.port || first.ip != second.ip) {
-          return NatType.symmetric;
+          return NatDetectionDetail(
+            type: NatType.symmetric,
+            mappedAddress: first,
+            serverUsed: firstServer,
+            hasGlobalIPv6: hasGlobalIPv6,
+          );
         }
       }
 
-      // Stage 4 & 5: Only run CHANGE-REQUEST when a server advertised OTHER-ADDRESS / CHANGED-ADDRESS
       if (rfc3489Host != null) {
+        onProgress?.call('CHANGE-IP+PORT ($rfc3489Host)');
         final changedBoth = await probeBinding(
           rfc3489Host,
           rfc3489Port,
@@ -363,9 +419,15 @@ class DiagnosticService {
           timeout: const Duration(milliseconds: 1600),
         );
         if (changedBoth.parsed != null) {
-          return NatType.fullCone;
+          return NatDetectionDetail(
+            type: NatType.fullCone,
+            mappedAddress: first,
+            serverUsed: '$rfc3489Host:$rfc3489Port',
+            hasGlobalIPv6: hasGlobalIPv6,
+          );
         }
 
+        onProgress?.call('CHANGE-PORT ($rfc3489Host)');
         final changedPort = await probeBinding(
           rfc3489Host,
           rfc3489Port,
@@ -374,16 +436,33 @@ class DiagnosticService {
           timeout: const Duration(milliseconds: 1600),
         );
         if (changedPort.parsed != null) {
-          return NatType.restrictedCone;
+          return NatDetectionDetail(
+            type: NatType.restrictedCone,
+            mappedAddress: first,
+            serverUsed: '$rfc3489Host:$rfc3489Port',
+            hasGlobalIPv6: hasGlobalIPv6,
+          );
         }
 
-        return NatType.portRestricted;
+        return NatDetectionDetail(
+          type: NatType.portRestricted,
+          mappedAddress: first,
+          serverUsed: '$rfc3489Host:$rfc3489Port',
+          hasGlobalIPv6: hasGlobalIPv6,
+        );
       }
 
-      // Mapping was consistent across servers, but no RFC 3489/5780 server with OTHER-ADDRESS responded
-      return mappings.length >= 2 ? NatType.coneUnknown : NatType.unknown;
+      return NatDetectionDetail(
+        type: mappings.length >= 2 ? NatType.coneUnknown : NatType.unknown,
+        mappedAddress: first,
+        serverUsed: firstServer,
+        hasGlobalIPv6: hasGlobalIPv6,
+      );
     } catch (_) {
-      return NatType.unknown;
+      return NatDetectionDetail(
+        type: NatType.unknown,
+        hasGlobalIPv6: hasGlobalIPv6,
+      );
     } finally {
       await sub?.cancel();
       socket?.close();
@@ -571,6 +650,138 @@ class DiagnosticService {
         reachable: false,
         detail: e.toString(),
       );
+    }
+  }
+
+  /// Verifies local HTTP/HTTPS target service reachability (for `-target` mode).
+  Future<TargetProbeResult> probeLocalTarget(
+    String rawUrl, {
+    bool allowSelfSigned = false,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final trimmed = rawUrl.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      return const TargetProbeResult(
+        reachable: false,
+        detail: 'Invalid URL (expected http:// or https://)',
+      );
+    }
+    final client = HttpClient()
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionTimeout = timeout;
+    if (allowSelfSigned) {
+      client.badCertificateCallback = (_, _, _) => true;
+    }
+    final sw = Stopwatch()..start();
+    try {
+      final req = await client.openUrl('HEAD', uri).timeout(timeout);
+      req.followRedirects = false;
+      final resp = await req.close().timeout(timeout);
+      sw.stop();
+      await resp.drain<void>().timeout(
+        const Duration(milliseconds: 300),
+        onTimeout: () {},
+      );
+      return TargetProbeResult(
+        reachable: true,
+        statusCode: resp.statusCode,
+        latencyMs: sw.elapsedMilliseconds,
+        detail: 'HTTP ${resp.statusCode} (${sw.elapsedMilliseconds} ms)',
+      );
+    } on TimeoutException {
+      return TargetProbeResult(
+        reachable: false,
+        detail: 'Timed out connecting to ${uri.authority}',
+      );
+    } on HandshakeException catch (e) {
+      return TargetProbeResult(
+        reachable: false,
+        detail: 'TLS error (consider -insecure-target): ${e.message}',
+      );
+    } on SocketException catch (e) {
+      return TargetProbeResult(
+        reachable: false,
+        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
+      );
+    } catch (e) {
+      return TargetProbeResult(reachable: false, detail: e.toString());
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Probes an RFC 7065 TURN endpoint (`turn:` / `turns:` over UDP, TCP, or TLS).
+  Future<SignalProbeResult> probeTurnEndpoint(
+    String rawTurnUrl, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final trimmed = rawTurnUrl.trim();
+    final match = RegExp(
+      r'^(turns?):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?(?:\?transport=(udp|tcp))?$',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (match == null) {
+      return const SignalProbeResult(
+        reachable: false,
+        detail: 'Invalid RFC 7065 TURN URI (expected turn[s]:host[:port][?transport=udp|tcp])',
+      );
+    }
+    final scheme = match.group(1)!.toLowerCase();
+    var host = match.group(2)!;
+    if (host.startsWith('[') && host.endsWith(']')) {
+      host = host.substring(1, host.length - 1);
+    }
+    final port = int.tryParse(match.group(3) ?? '') ??
+        (scheme == 'turns' ? 5349 : 3478);
+    final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp'))
+        .toLowerCase();
+
+    if (scheme == 'turn' && transport == 'udp') {
+      final stunRes = await pingStunServer('$host:$port');
+      return SignalProbeResult(
+        reachable: stunRes.available,
+        latencyMs: stunRes.available ? stunRes.latencyMs : null,
+        detail: stunRes.available
+            ? '$host:$port UDP (${stunRes.latencyMs} ms)'
+            : 'UDP STUN/TURN timeout on $host:$port',
+      );
+    }
+    final sw = Stopwatch()..start();
+    try {
+      if (scheme == 'turns') {
+        final socket = await SecureSocket.connect(host, port, timeout: timeout);
+        sw.stop();
+        socket.destroy();
+      } else {
+        final socket = await Socket.connect(host, port, timeout: timeout);
+        sw.stop();
+        socket.destroy();
+      }
+      return SignalProbeResult(
+        reachable: true,
+        latencyMs: sw.elapsedMilliseconds,
+        detail: '$host:$port ${scheme == 'turns' ? 'TLS' : 'TCP'} (${sw.elapsedMilliseconds} ms)',
+      );
+    } on TimeoutException {
+      return SignalProbeResult(
+        reachable: false,
+        detail: 'Timed out connecting to $host:$port',
+      );
+    } on HandshakeException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: 'TLS handshake failed: ${e.message}',
+      );
+    } on SocketException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
+      );
+    } catch (e) {
+      return SignalProbeResult(reachable: false, detail: e.toString());
     }
   }
 }

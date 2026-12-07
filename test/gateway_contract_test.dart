@@ -48,7 +48,7 @@ void main() {
             return http.Response(
               jsonEncode({
                 'status': registered ? 'ok' : 'connecting',
-                'version': 'v5.0.0',
+                'version': 'v5.0.2',
                 'node': node,
               }),
               registered ? 200 : 503,
@@ -125,7 +125,7 @@ webrtc_gateway_ratelimit_rejected_total 4
     final payload = base64Url
         .encode(
           utf8.encode(
-            jsonEncode({'v': 2, 'node': 'nas', 'jti': jti, 'exp': 1800000000}),
+            jsonEncode({'v': 7, 'node': 'nas', 'jti': jti, 'exp': 1800000000}),
           ),
         )
         .replaceAll('=', '');
@@ -134,9 +134,9 @@ webrtc_gateway_ratelimit_rejected_total 4
         .replaceAll('=', '');
     final coreLink =
         'https://portal.example.com/#nas?pk=1qfrCuKIGT80vTePo19iGg&cap=$payload.$signature';
-    final filePortal = AgentProfile(
+    final subpathPortal = AgentProfile(
       id: 'file-profile',
-      name: 'NAS via index',
+      name: 'NAS via subpath',
       nodeId: 'nas',
       signalUrl: 'wss://portal.example.com/ws',
       portalUrl: 'https://portal.example.com/index.html',
@@ -195,28 +195,45 @@ webrtc_gateway_ratelimit_rejected_total 4
       );
     });
 
-    test('restores the configured Portal document for a minted link', () async {
-      const scopedPath = '&path=%2Fpublic%2Fdocs';
-      final coreDocumentLink = coreLink.replaceFirst('/#', '/index.html/#');
+    test('rejects subpath portalUrl, invalid lifetime, and invalid path prefix per upstream v5.0.2', () async {
       final service = GatewayShareService((_, _) async {
-        return ProcessResult(1, 0, '$coreDocumentLink$scopedPath\n', '');
+        return ProcessResult(1, 0, '$coreLink\n', '');
       });
-      final share = await service.mint(
-        filePortal,
-        lifetime: const Duration(hours: 1),
-        path: '/public/docs',
+      await expectLater(
+        service.mint(subpathPortal, lifetime: const Duration(hours: 1)),
+        throwsFormatException,
       );
-      expect(
-        share.url,
-        coreLink.replaceFirst('/#', '/index.html#') + scopedPath,
+      await expectLater(
+        service.mint(profile, lifetime: Duration.zero),
+        throwsFormatException,
+      );
+      await expectLater(
+        service.mint(profile, lifetime: const Duration(days: 366)),
+        throwsFormatException,
+      );
+      await expectLater(
+        service.mint(
+          profile,
+          lifetime: const Duration(hours: 1),
+          path: '/a/../secret',
+        ),
+        throwsFormatException,
       );
     });
 
-    test('accepts only an origin-and-node matching core pin', () {
+    test('accepts only an origin-and-node matching core pin and builds offline pinned URL from pkHash', () {
       const pin = 'https://portal.example.com/#nas?pk=1qfrCuKIGT80vTePo19iGg';
+      expect(GatewayShareService.pinnedAccessUrl(profile, pin), pin);
       expect(
-        GatewayShareService.pinnedAccessUrl(filePortal, pin),
-        pin.replaceFirst('/#', '/index.html#'),
+        GatewayShareService.extractPkHash(pin),
+        '1qfrCuKIGT80vTePo19iGg',
+      );
+      expect(
+        GatewayShareService.pinnedUrlFromPkHash(
+          profile,
+          '1qfrCuKIGT80vTePo19iGg',
+        ),
+        pin,
       );
       for (final invalid in [
         pin.replaceFirst('#nas', '#other'),
@@ -227,7 +244,7 @@ webrtc_gateway_ratelimit_rejected_total 4
         '$pin&cap=unexpected',
       ]) {
         expect(
-          GatewayShareService.pinnedAccessUrl(filePortal, invalid),
+          GatewayShareService.pinnedAccessUrl(profile, invalid),
           isNull,
         );
       }

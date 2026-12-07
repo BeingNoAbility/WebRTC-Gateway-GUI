@@ -14,7 +14,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.50.1'
-  CORE_VERSION: v5.0.0
+  CORE_VERSION: v5.0.2
   CORE_REPOSITORY: BeingNoAbility/WebRTC-Gateway
 
 jobs:

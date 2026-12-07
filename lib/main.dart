@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'core/i18n.dart';
 import 'core/ui_scale.dart';
 import 'models/app_settings.dart';
 import 'services/binary_manager.dart';
@@ -11,6 +13,7 @@ import 'services/desktop_service.dart';
 import 'services/diagnostic_service.dart';
 import 'services/metrics_service.dart';
 import 'services/process_supervisor.dart';
+import 'services/single_instance_service.dart';
 import 'state/app_state.dart';
 import 'ui/main_window.dart';
 
@@ -22,10 +25,18 @@ void main(List<String> args) async {
   final configRepo = ConfigRepository();
   await configRepo.init();
 
+  // Enforce single-instance on Linux/macOS (Windows enforces natively via Win32 Mutex).
+  final singleInstance = SingleInstanceService();
+  final dataDir = configRepo.dataDirectory;
+  if (dataDir != null && !await singleInstance.acquire(dataDir)) {
+    exit(0);
+  }
+
   final binaryManager = await BinaryManager.init();
   final supervisor = ProcessSupervisor(
     binaryManager,
     dataDirectory: configRepo.dataDirectory?.path,
+    resolveLatestProfile: configRepo.getById,
   );
   final metricsService = MetricsService();
   final diagnosticService = DiagnosticService();
@@ -38,7 +49,8 @@ void main(List<String> args) async {
     diagnosticService: diagnosticService,
   );
 
-  final desktopService = DesktopService(appState);
+  final desktopService = DesktopService(appState)
+    ..onBeforeExit = singleInstance.release;
   await desktopService.init(startMinimized: startMinimized);
 
   unawaited(appState.runAutoStarts());
@@ -114,11 +126,13 @@ class WebRTCGatewayApp extends StatelessWidget {
           AppThemePreference themePref,
           bool autoDpi,
           double customDpiScale,
+          String locale,
         })>(
       (s) => (
         themePref: s.themePreference,
         autoDpi: s.autoDpi,
         customDpiScale: s.customDpiScale,
+        locale: AppI18n().currentLocale,
       ),
     );
     final uiScale = appearance.autoDpi ? 1.0 : appearance.customDpiScale;
@@ -126,6 +140,11 @@ class WebRTCGatewayApp extends StatelessWidget {
     return MaterialApp(
       title: 'WebRTC Gateway',
       debugShowCheckedModeBanner: false,
+      locale: appearance.locale == 'en'
+          ? const Locale('en', 'US')
+          : const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: _buildTheme(Brightness.light, uiScale),
       darkTheme: _buildTheme(Brightness.dark, uiScale),
       themeMode: _resolveThemeMode(appearance.themePref),

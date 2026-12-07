@@ -154,6 +154,37 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  int pruneInactiveShares(String profileId) {
+    final removed = configRepo.pruneInactiveShares(profileId);
+    if (removed > 0) notifyListeners();
+    return removed;
+  }
+
+  /// Read-only reconciliation of the local share ledger against upstream `<state_file>`
+  /// so revocations performed in the Web Portal or CLI appear accurately in the GUI.
+  Future<int> reconcileSharesFromStateFile(AgentProfile profile) async {
+    if (profile.ephemeralIdentity) return 0;
+    final statePath = supervisor.resolveAgentStateFilePath(profile);
+    if (statePath.isEmpty) return 0;
+    final revoked = await ConfigRepository.readRevokedCapabilityIds(statePath);
+    final updated = configRepo.applyExternalRevocations(profile.id, revoked);
+    if (updated > 0 && !_isDisposed) notifyListeners();
+    return updated;
+  }
+
+  void saveWindowBounds({
+    double? width,
+    double? height,
+    double? x,
+    double? y,
+  }) {
+    appSettings.windowWidth = width;
+    appSettings.windowHeight = height;
+    appSettings.windowX = x;
+    appSettings.windowY = y;
+    configRepo.updateSettings(appSettings);
+  }
+
   AgentRuntimeState getRuntimeState(String profileId) =>
       supervisor.getOrCreateState(profileId);
 
@@ -300,12 +331,48 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> deleteProfile(String id) async {
+  AgentProfile duplicateProfile(AgentProfile source) {
+    final existingNodes = profiles.map((p) => p.nodeId.toLowerCase()).toSet();
+    final baseNode = source.nodeId.trim().toLowerCase().replaceFirst(
+      RegExp(r'-copy(-\d+)?$'),
+      '',
+    );
+    var candidate = '$baseNode-copy';
+    var counter = 2;
+    while (existingNodes.contains(candidate) || candidate.length > 63) {
+      final suffix = '-copy-$counter';
+      final prefix = baseNode.length + suffix.length > 63
+          ? baseNode.substring(0, 63 - suffix.length)
+          : baseNode;
+      candidate = '$prefix$suffix';
+      counter++;
+    }
+    final i18n = AppI18n();
+    final copy = source.copyWith(
+      id: 'agent_${DateTime.now().microsecondsSinceEpoch}',
+      name: '${source.name} (${i18n.pick("副本", "Copy")})',
+      nodeId: candidate,
+      identityKey: '',
+      stateFile: '',
+      autoStart: false,
+    );
+    configRepo.addProfile(copy);
+    notifyListeners();
+    return copy;
+  }
+
+  Future<void> deleteProfile(
+    String id, {
+    bool deleteIdentityFiles = false,
+  }) async {
     if (!_deletingProfiles.add(id)) return;
     try {
       if (await supervisor.stopAgent(id)) {
         metricsService.clearProfile(id);
         configRepo.removeProfile(id);
+        if (deleteIdentityFiles) {
+          await configRepo.deleteAgentDataDir(id);
+        }
       }
     } finally {
       _deletingProfiles.remove(id);
@@ -344,8 +411,9 @@ class AppState extends ChangeNotifier {
 
   AgentRuntimeState get signalState => supervisor.getSignalState();
 
-  void syncSignalConfig() {
+  void syncSignalConfig({bool bumpRevision = false}) {
     configRepo.updateSignalConfig(signalConfig);
+    if (bumpRevision) _signalConfigRevision++;
     notifyListeners();
   }
 

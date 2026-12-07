@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 import '../../models/app_settings.dart';
@@ -11,6 +13,8 @@ import '../../services/binary_manager.dart';
 import '../../services/desktop_service.dart';
 import '../../services/update_service.dart';
 import '../../state/app_state.dart';
+import 'settings_binary_card.dart';
+import 'settings_release_card.dart';
 
 class SettingsView extends StatefulWidget {
   const SettingsView({super.key});
@@ -47,6 +51,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _inspectBinaries() async {
     final state = context.read<AppState>();
+    final i18n = AppI18n();
 
     final agentPath = await state.binaryManager.resolveAgentPath();
     final agentInfo = await state.binaryManager.inspectBinary(
@@ -64,10 +69,12 @@ class _SettingsViewState extends State<SettingsView> {
       setState(() {
         _agentValid = agentInfo.isValid;
         _signalValid = signalInfo.isValid;
-        _detectedAgentVersion =
-            agentInfo.error ?? agentInfo.version ?? '未检测到可用程序';
-        _detectedSignalVersion =
-            signalInfo.error ?? signalInfo.version ?? '未检测到可用程序';
+        _detectedAgentVersion = agentInfo.error ??
+            agentInfo.version ??
+            i18n.pick('未检测到可用程序', 'No valid binary detected');
+        _detectedSignalVersion = signalInfo.error ??
+            signalInfo.version ??
+            i18n.pick('未检测到可用程序', 'No valid binary detected');
       });
     }
   }
@@ -106,6 +113,31 @@ class _SettingsViewState extends State<SettingsView> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _toggleAutostart(AppState state, bool val) async {
+    final i18n = AppI18n();
+    setState(() => _isTogglingAutostart = true);
+    final ok = await state.setStartOnBoot(val);
+    if (!mounted) return;
+    setState(() => _isTogglingAutostart = false);
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.redAccent,
+          content: Text(
+            i18n.pick(
+              val
+                  ? '无法启用开机自启动，请检查操作系统权限或启动项设置'
+                  : '无法关闭开机自启动，请检查系统启动项权限',
+              val
+                  ? 'Failed to enable launch at startup. Check OS permissions or login items.'
+                  : 'Failed to disable launch at startup. Check OS login item permissions.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _checkGuiUpdate() async {
     final i18n = AppI18n();
     setState(() => _isCheckingGui = true);
@@ -117,15 +149,24 @@ class _SettingsViewState extends State<SettingsView> {
         _isCheckingGui = false;
         _latestGuiTag = tag;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            tag != null
-                ? i18n.pick('已获取 GUI 最新版本 $tag', 'Latest GUI $tag')
-                : i18n.pick('检查 GUI 更新失败，请检查网络或更换代理', 'Failed to check GUI updates'),
-          ),
-        ),
-      );
+      final String msg;
+      if (tag == null) {
+        msg = i18n.pick(
+          '检查 GUI 更新失败，请检查网络或配置回退代理',
+          'Failed to check GUI updates. Check network or fallback mirror.',
+        );
+      } else if (UpdateService.isNewerVersion(tag)) {
+        msg = i18n.pick(
+          '发现新版本 $tag（当前 ${UpdateService.currentGuiVersion}）',
+          'New GUI release $tag available (current ${UpdateService.currentGuiVersion})',
+        );
+      } else {
+        msg = i18n.pick(
+          '当前已是最新版本 (${UpdateService.currentGuiVersion})',
+          'GUI is up to date (${UpdateService.currentGuiVersion})',
+        );
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
 
@@ -152,10 +193,13 @@ class _SettingsViewState extends State<SettingsView> {
       bytes: bytes,
     );
     if (uri != null && mounted) {
-      final pathText =
-          uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(i18n.pick('已成功导出到: $pathText', 'Exported to: $pathText'))),
+        SnackBar(
+          content: Text(
+            i18n.pick('已成功导出到: $pathText', 'Exported to: $pathText'),
+          ),
+        ),
       );
     }
   }
@@ -165,7 +209,11 @@ class _SettingsViewState extends State<SettingsView> {
     final i18n = AppI18n();
     if (state.profiles.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(i18n.pick('当前暂无穿透节点，请先添加节点', 'No agents to export'))),
+        SnackBar(
+          content: Text(
+            i18n.pick('当前暂无穿透节点，请先添加节点', 'No agents to export'),
+          ),
+        ),
       );
       return;
     }
@@ -197,12 +245,14 @@ class _SettingsViewState extends State<SettingsView> {
       bytes: bytes,
     );
     if (uri != null && mounted) {
-      final pathText =
-          uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            i18n.pick('已成功导出 agent.yaml 到: $pathText', 'Exported agent.yaml to: $pathText'),
+            i18n.pick(
+              '已成功导出 agent.yaml 到: $pathText',
+              'Exported agent.yaml to: $pathText',
+            ),
           ),
         ),
       );
@@ -220,12 +270,14 @@ class _SettingsViewState extends State<SettingsView> {
       bytes: bytes,
     );
     if (uri != null && mounted) {
-      final pathText =
-          uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
+      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            i18n.pick('已成功导出 server.yaml 到: $pathText', 'Exported server.yaml to: $pathText'),
+            i18n.pick(
+              '已成功导出 server.yaml 到: $pathText',
+              'Exported server.yaml to: $pathText',
+            ),
           ),
         ),
       );
@@ -253,7 +305,9 @@ class _SettingsViewState extends State<SettingsView> {
       }
 
       final parts = <String>[];
-      if (agentsCount > 0) parts.add('$agentsCount ${i18n.pick("个节点", "agent(s)")}');
+      if (agentsCount > 0) {
+        parts.add('$agentsCount ${i18n.pick("个节点", "agent(s)")}');
+      }
       if (signalUpdated) parts.add(i18n.pick('信令服务配置', 'signal config'));
       if (settingsUpdated) parts.add(i18n.pick('全局偏好设置', 'app settings'));
 
@@ -277,8 +331,6 @@ class _SettingsViewState extends State<SettingsView> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final i18n = AppI18n();
-    final customAgent = state.binaryManager.customAgentPath;
-    final customSignal = state.binaryManager.customSignalPath;
     final isPortable = state.configRepo.isPortable;
     final loadError = state.configRepo.lastLoadError;
     final saveError = state.configRepo.lastSaveError;
@@ -298,8 +350,9 @@ class _SettingsViewState extends State<SettingsView> {
 
           // 1. System & Window Behavior Card
           Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -348,13 +401,8 @@ class _SettingsViewState extends State<SettingsView> {
                         : Switch(
                             value: state.startOnBoot,
                             activeThumbColor: Colors.blueAccent,
-                            onChanged: (val) async {
-                              setState(() => _isTogglingAutostart = true);
-                              await state.setStartOnBoot(val);
-                              if (mounted) {
-                                setState(() => _isTogglingAutostart = false);
-                              }
-                            },
+                            onChanged: (val) =>
+                                unawaited(_toggleAutostart(state, val)),
                           ),
                   ),
                   const Divider(height: 20),
@@ -369,7 +417,10 @@ class _SettingsViewState extends State<SettingsView> {
                       i18n.pick('点击主窗口关闭按钮时', 'On Window Close'),
                     ),
                     subtitle: Text(
-                      i18n.pick('配置点击右上角 "X" 按钮时的默认行为', 'Action when clicking the close button'),
+                      i18n.pick(
+                        '配置点击右上角 "X" 按钮时的默认行为',
+                        'Action when clicking the close button',
+                      ),
                     ),
                     trailing: DropdownButton<CloseAction>(
                       value: state.closeAction,
@@ -397,10 +448,16 @@ class _SettingsViewState extends State<SettingsView> {
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.palette_outlined, color: Colors.blueAccent),
+                    leading: const Icon(
+                      Icons.palette_outlined,
+                      color: Colors.blueAccent,
+                    ),
                     title: Text(i18n.t('settings_theme_label')),
                     subtitle: Text(
-                      i18n.pick('支持浅色、深色模式或跟随系统外观', 'Choose Light, Dark, or System appearance'),
+                      i18n.pick(
+                        '支持浅色、深色模式或跟随系统外观',
+                        'Choose Light, Dark, or System appearance',
+                      ),
                     ),
                     trailing: DropdownButton<AppThemePreference>(
                       value: state.themePreference,
@@ -432,9 +489,7 @@ class _SettingsViewState extends State<SettingsView> {
                       Icons.folder_special_rounded,
                       color: Colors.green,
                     ),
-                    title: Text(
-                      i18n.pick('存储模式', 'Storage Mode'),
-                    ),
+                    title: Text(i18n.pick('存储模式', 'Storage Mode')),
                     subtitle: Text(
                       isPortable
                           ? i18n.pick(
@@ -448,8 +503,8 @@ class _SettingsViewState extends State<SettingsView> {
                       style: const TextStyle(fontSize: 12),
                     ),
                     trailing: Chip(
-                      backgroundColor:
-                          (isPortable ? Colors.green : muted).withValues(alpha: 0.12),
+                      backgroundColor: (isPortable ? Colors.green : muted)
+                          .withValues(alpha: 0.12),
                       label: Text(
                         isPortable
                             ? i18n.pick('便携免安装', 'Portable')
@@ -465,15 +520,25 @@ class _SettingsViewState extends State<SettingsView> {
                   if (loadError != null)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.error_outline, color: colorScheme.error),
-                      title: Text(i18n.pick('读取配置失败', 'Configuration load failed')),
+                      leading: Icon(
+                        Icons.error_outline,
+                        color: colorScheme.error,
+                      ),
+                      title: Text(
+                        i18n.pick('读取配置失败', 'Configuration load failed'),
+                      ),
                       subtitle: Text(loadError.toString()),
                     ),
                   if (saveError != null)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.error_outline, color: colorScheme.error),
-                      title: Text(i18n.pick('保存配置失败', 'Configuration save failed')),
+                      leading: Icon(
+                        Icons.error_outline,
+                        color: colorScheme.error,
+                      ),
+                      title: Text(
+                        i18n.pick('保存配置失败', 'Configuration save failed'),
+                      ),
                       subtitle: Text(saveError.toString()),
                     ),
                 ],
@@ -484,8 +549,9 @@ class _SettingsViewState extends State<SettingsView> {
 
           // 2. Display & Font Scaling Card
           Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -552,7 +618,10 @@ class _SettingsViewState extends State<SettingsView> {
                   if (!state.autoDpi) ...[
                     const SizedBox(height: 8),
                     _AdaptiveSliderRow(
-                      label: i18n.pick('自定义界面自适应倍率:', 'Custom Adaptive UI Scale:'),
+                      label: i18n.pick(
+                        '自定义界面自适应倍率:',
+                        'Custom Adaptive UI Scale:',
+                      ),
                       valueText: '${(state.customDpiScale * 100).round()}%',
                       accentColor: Colors.indigoAccent,
                       slider: Slider(
@@ -600,9 +669,25 @@ class _SettingsViewState extends State<SettingsView> {
           const SizedBox(height: 20),
 
           // 3. Binary Management Card
+          SettingsBinaryCard(
+            customAgentPath: state.binaryManager.customAgentPath,
+            customSignalPath: state.binaryManager.customSignalPath,
+            detectedAgentVersion: _detectedAgentVersion,
+            detectedSignalVersion: _detectedSignalVersion,
+            agentValid: _agentValid,
+            signalValid: _signalValid,
+            onChooseAgent: () => unawaited(_chooseCustomAgentBinary()),
+            onResetAgent: () => unawaited(_resetCustomAgentBinary()),
+            onChooseSignal: () => unawaited(_chooseCustomSignalBinary()),
+            onResetSignal: () => unawaited(_resetCustomSignalBinary()),
+          ),
+          const SizedBox(height: 20),
+
+          // 4. Backup / Restore Card
           Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -612,262 +697,9 @@ class _SettingsViewState extends State<SettingsView> {
                   Row(
                     children: [
                       const Icon(
-                        Icons.terminal_rounded,
+                        Icons.backup_rounded,
                         color: Colors.blueAccent,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        i18n.pick('核心可执行程序管理', 'Core Binary Management'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    i18n.pick(
-                      '穿透节点核心与信令服务核心分别支持自定义路径及 -help 版本自省：',
-                      'Agent & Signal core binaries support custom overrides and version detection:',
-                    ),
-                    style: TextStyle(color: muted, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Agent Binary
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Colors.blueAccent.withValues(alpha: 0.25),
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.hub_outlined,
-                              color: Colors.blueAccent,
-                              size: 18,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              i18n.pick('Agent 穿透节点核心', 'Agent Core Binary'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_detectedAgentVersion != null)
-                              Chip(
-                                avatar: Icon(
-                                  _agentValid
-                                      ? Icons.verified_rounded
-                                      : Icons.error_outline_rounded,
-                                  size: 14,
-                                  color: _agentValid
-                                      ? Colors.green
-                                      : Colors.redAccent,
-                                ),
-                                label: Text(
-                                  _detectedAgentVersion!,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: colorScheme.outlineVariant,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.3),
-                                ),
-                                child: Text(
-                                  customAgent ??
-                                      i18n.pick('默认使用内置核心 (bin/agent)', 'Built-in binary (bin/agent)'),
-                                  style: TextStyle(
-                                    fontFamily: 'Consolas',
-                                    fontFamilyFallback: const [
-                                      'Courier New',
-                                      'monospace',
-                                    ],
-                                    fontSize: 12,
-                                    color: customAgent != null
-                                        ? Colors.blueAccent
-                                        : muted,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () =>
-                                  unawaited(_chooseCustomAgentBinary()),
-                              icon: const Icon(Icons.folder_open_rounded, size: 16),
-                              label: Text(i18n.t('common_browse')),
-                            ),
-                            if (customAgent != null) ...[
-                              const SizedBox(width: 6),
-                              IconButton(
-                                tooltip: i18n.pick('恢复内置 agent', 'Reset to built-in'),
-                                icon: const Icon(
-                                  Icons.restore_rounded,
-                                  color: Colors.orangeAccent,
-                                ),
-                                onPressed: () =>
-                                    unawaited(_resetCustomAgentBinary()),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-
-                  // Signal Binary
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: const Color(0xFF6366F1).withValues(alpha: 0.25),
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.dns_outlined,
-                              color: Color(0xFF6366F1),
-                              size: 18,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              i18n.pick('Signal 信令服务核心', 'Signal Server Core Binary'),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (_detectedSignalVersion != null)
-                              Chip(
-                                avatar: Icon(
-                                  _signalValid
-                                      ? Icons.verified_rounded
-                                      : Icons.error_outline_rounded,
-                                  size: 14,
-                                  color: _signalValid
-                                      ? Colors.green
-                                      : Colors.redAccent,
-                                ),
-                                label: Text(
-                                  _detectedSignalVersion!,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                    color: colorScheme.outlineVariant,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  color: colorScheme.surfaceContainerHighest
-                                      .withValues(alpha: 0.3),
-                                ),
-                                child: Text(
-                                  customSignal ??
-                                      i18n.pick('默认使用内置信令 (bin/signal)', 'Built-in binary (bin/signal)'),
-                                  style: TextStyle(
-                                    fontFamily: 'Consolas',
-                                    fontFamilyFallback: const [
-                                      'Courier New',
-                                      'monospace',
-                                    ],
-                                    fontSize: 12,
-                                    color: customSignal != null
-                                        ? Colors.purpleAccent
-                                        : muted,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () =>
-                                  unawaited(_chooseCustomSignalBinary()),
-                              icon: const Icon(Icons.folder_open_rounded, size: 16),
-                              label: Text(i18n.t('common_browse')),
-                            ),
-                            if (customSignal != null) ...[
-                              const SizedBox(width: 6),
-                              IconButton(
-                                tooltip: i18n.pick('恢复内置 signal', 'Reset to built-in'),
-                                icon: const Icon(
-                                  Icons.restore_rounded,
-                                  color: Colors.orangeAccent,
-                                ),
-                                onPressed: () =>
-                                    unawaited(_resetCustomSignalBinary()),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // 4. Backup / Restore Card
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            elevation: 0,
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.backup_rounded, color: Colors.blueAccent),
                       const SizedBox(width: 8),
                       Text(
                         i18n.pick('配置导入与导出', 'Import & Export Configuration'),
@@ -894,22 +726,36 @@ class _SettingsViewState extends State<SettingsView> {
                       FilledButton.icon(
                         onPressed: () => unawaited(_exportAllConfig()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(i18n.pick('导出配置 (.json)', 'Export Config (.json)')),
+                        label: Text(
+                          i18n.pick('导出配置 (.json)', 'Export Config (.json)'),
+                        ),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => unawaited(_exportUpstreamAgentYaml()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml')),
+                        label: Text(
+                          i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
+                        ),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => unawaited(_exportUpstreamSignalYaml()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(i18n.pick('导出源项目 server.yaml', 'Export server.yaml')),
+                        label: Text(
+                          i18n.pick(
+                            '导出源项目 server.yaml',
+                            'Export server.yaml',
+                          ),
+                        ),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => unawaited(_importAnyConfig()),
                         icon: const Icon(Icons.file_open_rounded, size: 16),
-                        label: Text(i18n.pick('导入配置 (.yaml / .yml / .json)', 'Import (.yaml / .json)')),
+                        label: Text(
+                          i18n.pick(
+                            '导入配置 (.yaml / .yml / .json)',
+                            'Import (.yaml / .json)',
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -920,202 +766,17 @@ class _SettingsViewState extends State<SettingsView> {
           const SizedBox(height: 20),
 
           // 5. Release Card
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            elevation: 0,
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.system_update_rounded,
-                        color: Colors.blueAccent,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        i18n.pick('发布版本', 'Releases'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    i18n.pick('GUI 版本查询代理', 'GUI Version Lookup Mirror'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w500,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 220,
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          value: UpdateService.presetMirrors.contains(
-                            _mirrorCtrl.text.trim(),
-                          )
-                              ? _mirrorCtrl.text.trim()
-                              : null,
-                          hint: Text(i18n.pick('选择公共代理预设', 'Mirror preset')),
-                          underline: const SizedBox(),
-                          items: UpdateService.presetMirrors.map((mirror) {
-                            return DropdownMenuItem(
-                              value: mirror,
-                              child: Text(
-                                mirror.isEmpty
-                                    ? i18n.pick('直接访问 (Direct)', 'Direct (No Mirror)')
-                                    : mirror,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            );
-                          }).toList(),
-                          onChanged: (mirror) {
-                            if (mirror == null) return;
-                            setState(() => _mirrorCtrl.text = mirror);
-                            state.setGithubMirror(mirror);
-                          },
-                        ),
-                      ),
-                      SizedBox(
-                        width: 320,
-                        child: TextField(
-                          controller: _mirrorCtrl,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontFamily: 'Consolas',
-                            fontFamilyFallback: ['Courier New', 'monospace'],
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'https://ghproxy.net/',
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          onChanged: state.setGithubMirror,
-                          onSubmitted: state.setGithubMirror,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 24),
-
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.blueAccent.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          i18n.pick('GUI 客户端', 'GUI Client'),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        if (_latestGuiTag case final String tag) ...[
-                          Text(
-                            i18n.pick('最新版本 $tag', 'Latest release $tag'),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green,
-                            ),
-                          ),
-                          FilledButton.tonal(
-                            onPressed: () => unawaited(
-                              _openReleasePage(UpdateService.guiReleasePage(tag)),
-                            ),
-                            child: Text(i18n.pick('GUI 发布页', 'GUI Release Page')),
-                          ),
-                        ],
-                        OutlinedButton.icon(
-                          onPressed: _isCheckingGui
-                              ? null
-                              : () => unawaited(_checkGuiUpdate()),
-                          icon: _isCheckingGui
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.sync_rounded, size: 16),
-                          label: Text(i18n.pick('检查 GUI 更新', 'Check GUI')),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF6366F1).withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              i18n.pick(
-                                '兼容核心 ${BinaryManager.supportedReleaseTag}',
-                                'Compatible core ${BinaryManager.supportedReleaseTag}',
-                              ),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () => unawaited(
-                                _openReleasePage(
-                                  UpdateService.coreReleasePage(
-                                    BinaryManager.supportedReleaseTag,
-                                  ),
-                                ),
-                              ),
-                              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                              label: Text(i18n.pick('官方核心发布页', 'Official Core Release')),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          i18n.pick(
-                            'GUI 分发包已包含配套的 agent 和 signal。手动下载时，请选择本机平台的官方包，并在核心路径设置中选择解压后的程序。',
-                            'GUI distributions include the matched agent and signal. For a manual install, download the official package for your platform and select the extracted binaries in Core Paths.',
-                          ),
-                          style: TextStyle(color: muted, fontSize: 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          SettingsReleaseCard(
+            mirrorController: _mirrorCtrl,
+            isCheckingGui: _isCheckingGui,
+            latestGuiTag: _latestGuiTag,
+            onMirrorSelected: (mirror) {
+              setState(() => _mirrorCtrl.text = mirror);
+              state.setGithubMirror(mirror);
+            },
+            onMirrorChanged: state.setGithubMirror,
+            onCheckGuiUpdate: () => unawaited(_checkGuiUpdate()),
+            onOpenReleasePage: (url) => unawaited(_openReleasePage(url)),
           ),
         ],
       ),

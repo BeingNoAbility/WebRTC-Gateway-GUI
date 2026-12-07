@@ -6,10 +6,12 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/i18n.dart';
 import '../models/agent_profile.dart';
 import '../models/runtime_state.dart';
 import '../models/signal_profile.dart';
 import 'binary_manager.dart';
+import 'gateway_share_service.dart';
 
 class _CoreOperation {
   final stopped = Completer<void>();
@@ -132,24 +134,33 @@ class ProcessSupervisor {
   ];
 
   static final _agentMetricsLine = RegExp(
-    r'\[Agent\] Metrics/Health listening on 127\.0\.0\.1:(\d+)$',
+    r'\[Agent\] Metrics/Health listening on 127\.0\.0\.1:(\d+)',
   );
   static final _signalMetricsLine = RegExp(
-    r'\[Signal\] Metrics listening on 127\.0\.0\.1:(\d+)$',
+    r'\[Signal\] Metrics listening on 127\.0\.0\.1:(\d+)',
   );
   static final _pinnedPortalLine = RegExp(
-    r'^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} \[Agent\] Pinned Portal URL: (https?://\S+)$',
+    r'\[Agent\] Pinned Portal URL: (https?://[^\s"]+)',
   );
+  static final _checkPkHashLine = RegExp(
+    r'Identity=pk:([A-Za-z0-9_-]{22})\b',
+  );
+  static const int maxGlobalLogs = 2000;
 
   final BinaryManager _binaryManager;
   final String? dataDirectory;
   final List<Duration> restartBackoffs;
   final Duration stableRunThreshold;
+  final AgentProfile? Function(String profileId)? resolveLatestProfile;
   final _states = <String, AgentRuntimeState>{};
   final _sessions = <String, _CoreSession>{};
   final _commands = <String, _CoreOperation>{};
   final _restartTimers = <String, Timer>{};
   final _restartAttempts = <String, int>{};
+  final _globalLogs = ListQueue<GlobalLogEntry>();
+  List<GlobalLogEntry>? _cachedGlobalLogs;
+  int _globalLogVersion = 0;
+  int _cachedGlobalLogVersion = -1;
   final _stateChanges = StreamController<String>.broadcast();
   final _logs = StreamController<MapEntry<String, String>>.broadcast();
   final HttpClient _healthClient = HttpClient()
@@ -166,7 +177,19 @@ class ProcessSupervisor {
     this.dataDirectory,
     this.restartBackoffs = defaultRestartBackoffs,
     this.stableRunThreshold = const Duration(seconds: 60),
+    this.resolveLatestProfile,
   });
+
+  int get globalLogVersion => _globalLogVersion;
+
+  List<GlobalLogEntry> get globalLogs {
+    if (_cachedGlobalLogs != null &&
+        _cachedGlobalLogVersion == _globalLogVersion) {
+      return _cachedGlobalLogs!;
+    }
+    _cachedGlobalLogVersion = _globalLogVersion;
+    return _cachedGlobalLogs = List<GlobalLogEntry>.unmodifiable(_globalLogs);
+  }
 
   Stream<String> get onStateChange => _stateChanges.stream;
   Stream<MapEntry<String, String>> get onLog => _logs.stream;
@@ -198,10 +221,19 @@ class ProcessSupervisor {
       for (final state in _states.values) {
         state.clearLogs();
       }
+      _globalLogs.clear();
+      _globalLogVersion++;
     } else {
       _states[profileId]?.clearLogs();
+      _globalLogs.removeWhere((e) => e.sourceId == profileId);
+      _globalLogVersion++;
     }
   }
+
+  /// Resolves the effective capability revocation `<state_file>` path for [profile],
+  /// matching the exact snapshot path passed to the `agent` binary.
+  String resolveAgentStateFilePath(AgentProfile profile) =>
+      _agentSnapshot(profile).stateFile;
 
   static List<String> buildAgentArgs(
     AgentProfile profile, {
@@ -366,13 +398,19 @@ class ProcessSupervisor {
       ..pinnedPortalUrl = null;
     _stateChanges.add(id);
 
+    final i18n = AppI18n();
     var error = '';
     try {
       final agent = session.agent;
       final signal = session.signal;
       final signalUri = signal == null ? null : _signalHealthUri(signal);
       if (agent != null && agent.accessSecret.isEmpty && !agent.allowPublic) {
-        throw const FormatException('请设置访客访问密码或明确允许公开访问');
+        throw FormatException(
+          i18n.pick(
+            '请设置访客访问密码或明确允许公开访问',
+            'Set a visitor password or explicitly allow public access',
+          ),
+        );
       }
       if (agent != null) await _verifyIdentityStorage(agent);
 
@@ -398,6 +436,10 @@ class ProcessSupervisor {
         ['-check', ...args],
         environment,
         onStderr: (line) {
+          if (agent != null) {
+            final pk = _checkPkHashLine.firstMatch(line)?.group(1);
+            if (pk != null) state.lastKnownPkHash = pk;
+          }
           if (checkOutput.length == 15) checkOutput.removeFirst();
           checkOutput.addLast(redact(line));
         },
@@ -407,10 +449,15 @@ class ProcessSupervisor {
       session.ensureActive();
       if (checked != 0) {
         for (final line in checkOutput) {
-          _log(state, line);
+          _log(state, line, sourceTag: agent?.nodeId ?? 'SIGNAL');
         }
         throw FormatException(
-          checkOutput.isEmpty ? '核心配置检查失败（退出码 $checked）' : checkOutput.last,
+          checkOutput.isEmpty
+              ? i18n.pick(
+                  '核心配置检查失败（退出码 $checked）',
+                  'Core config pre-flight check failed (exit code $checked)',
+                )
+              : checkOutput.last,
         );
       }
 
@@ -425,6 +472,7 @@ class ProcessSupervisor {
           : _signalMetricsLine;
       final usesMetrics =
           agent != null || signal!.metricsAddr.trim().isNotEmpty;
+      final sourceTag = agent?.nodeId ?? 'SIGNAL';
       void onLine(String line) {
         final port = int.tryParse(
           metricsPattern.firstMatch(line)?.group(1) ?? '',
@@ -439,10 +487,12 @@ class ProcessSupervisor {
           final pin = _pinnedPortalLine.firstMatch(line)?.group(1);
           if (pin != null) {
             state.pinnedPortalUrl = pin;
+            final pk = GatewayShareService.extractPkHash(pin);
+            if (pk != null) state.lastKnownPkHash = pk;
             _stateChanges.add(id);
           }
         }
-        _log(state, redact(line));
+        _log(state, redact(line), sourceTag: sourceTag);
       }
 
       final child = await _spawn(
@@ -467,7 +517,12 @@ class ProcessSupervisor {
       ]);
       session.ensureActive();
       if (!ready) {
-        throw const FormatException('核心未能启动并提供健康检查端点，请查看进程日志');
+        throw FormatException(
+          i18n.pick(
+            '核心未能启动并提供健康检查端点，请查看进程日志',
+            'Core failed to start or become healthy; check process logs',
+          ),
+        );
       }
       state
         ..status = ProcessStatus.running
@@ -481,9 +536,12 @@ class ProcessSupervisor {
     } on FormatException catch (failure) {
       error = failure.message;
     } on TimeoutException {
-      error = '核心配置检查超时';
+      error = i18n.pick('核心配置检查超时', 'Core config check timed out');
     } catch (_) {
-      error = '启动核心失败，请检查可执行文件和运行目录';
+      error = i18n.pick(
+        '启动核心失败，请检查可执行文件和运行目录',
+        'Failed to start core binary; check executable path and working directory',
+      );
     } finally {
       if (!session.ready) {
         await session.child?.terminate();
@@ -529,7 +587,11 @@ class ProcessSupervisor {
             session.finished.future.then<int?>((_) => null),
           ]).timeout(_startupTimeout, onTimeout: () => null);
     if (metricsAddress != null && metricsPort == null) return false;
-    final uri = signalUri ?? Uri.http('127.0.0.1:$metricsPort', '/healthz');
+    // Upstream v5.0+ exposes /healthz on the loopback signal metrics listener too,
+    // which avoids self-signed LAN TLS failures when `-tls-auto` binds a non-loopback IP.
+    final uri = metricsPort != null
+        ? Uri.http('127.0.0.1:$metricsPort', '/healthz')
+        : signalUri!;
     while (!session.isStopping &&
         !session.finished.isCompleted &&
         deadline.elapsed < _startupTimeout) {
@@ -599,7 +661,7 @@ class ProcessSupervisor {
           .timeout(_busyTimeout);
       final data = jsonDecode(body.toString());
       if (data is! Map<String, dynamic> ||
-          data['version'] != BinaryManager.supportedReleaseTag) {
+          !BinaryManager.isCompatibleCoreVersion(data['version'] as String?)) {
         return false;
       }
       if (agent != null && data['node'] != agent.nodeId.trim().toLowerCase()) {
@@ -632,7 +694,8 @@ class ProcessSupervisor {
 
   static String Function(String) _redactor(Iterable<String> values) {
     final literals = {
-      for (final value in values) ...[value, Uri.encodeComponent(value)],
+      for (final value in values)
+        if (value.length >= 4) ...[value, Uri.encodeComponent(value)],
     }.toList()..sort((a, b) => b.length.compareTo(a.length));
     return (line) {
       var redacted = line;
@@ -643,8 +706,20 @@ class ProcessSupervisor {
     };
   }
 
-  void _log(AgentRuntimeState state, String line) {
+  void _log(AgentRuntimeState state, String line, {String? sourceTag}) {
     state.addLog(line);
+    if (_globalLogs.length >= maxGlobalLogs) {
+      _globalLogs.removeFirst();
+    }
+    _globalLogs.addLast(
+      GlobalLogEntry(
+        timestamp: DateTime.now(),
+        sourceId: state.profileId,
+        sourceTag: sourceTag ?? (state.profileId == _signalId ? 'SIGNAL' : state.profileId),
+        line: line,
+      ),
+    );
+    _globalLogVersion++;
     _logs.add(MapEntry(state.profileId, line));
   }
 
@@ -710,13 +785,19 @@ class ProcessSupervisor {
     final startedAt = session.state.startTime;
     final code = await child.exit;
     await child.drainOutput();
+    final i18n = AppI18n();
     final shouldAutoRestart =
         !session.isStopping &&
         code != 0 &&
         _shutdown == null &&
         session.agent != null &&
         session.agent!.autoRestart;
-    _finishSession(session, code == 0 ? '' : '进程异常退出，退出码: $code');
+    _finishSession(
+      session,
+      code == 0
+          ? ''
+          : i18n.pick('进程异常退出，退出码: $code', 'Process exited unexpectedly (code $code)'),
+    );
     if (shouldAutoRestart) {
       _scheduleAutoRestart(session.agent!, code, startedAt: startedAt);
     }
@@ -727,6 +808,7 @@ class ProcessSupervisor {
     int exitCode, {
     DateTime? startedAt,
   }) {
+    final i18n = AppI18n();
     final id = profile.id;
     final state = getOrCreateState(id);
     if (startedAt != null &&
@@ -737,7 +819,11 @@ class ProcessSupervisor {
     if (attempt > restartBackoffs.length) {
       _log(
         state,
-        '[GUI] 已达到最大自动重启次数（${restartBackoffs.length} 次），停止自动重试。',
+        i18n.pick(
+          '[GUI] 已达到最大自动重启次数（${restartBackoffs.length} 次），停止自动重试。',
+          '[GUI] Reached max auto-restart attempts (${restartBackoffs.length}); stopping retries.',
+        ),
+        sourceTag: profile.nodeId,
       );
       _stateChanges.add(id);
       return;
@@ -747,16 +833,20 @@ class ProcessSupervisor {
     final delayLabel = delay.inSeconds >= 1
         ? '${delay.inSeconds}s'
         : '${delay.inMilliseconds}ms';
-    final notice =
-        '进程异常退出（退出码 $exitCode），将在 $delayLabel 后自动重启（第 $attempt/${restartBackoffs.length} 次）';
+    final notice = i18n.pick(
+      '进程异常退出（退出码 $exitCode），将在 $delayLabel 后自动重启（第 $attempt/${restartBackoffs.length} 次）',
+      'Exited unexpectedly (code $exitCode); restarting in $delayLabel (attempt $attempt/${restartBackoffs.length})',
+    );
     state.lastError = notice;
-    _log(state, '[GUI] $notice');
+    _log(state, '[GUI] $notice', sourceTag: profile.nodeId);
     _stateChanges.add(id);
     _cancelPendingRestart(id);
     _restartTimers[id] = Timer(delay, () {
       _restartTimers.remove(id);
       if (_shutdown != null) return;
-      unawaited(startAgent(profile, isAutoRestart: true));
+      final latest = resolveLatestProfile?.call(id) ?? profile;
+      if (!latest.autoRestart) return;
+      unawaited(startAgent(latest, isAutoRestart: true));
     });
   }
 
@@ -812,9 +902,18 @@ class ProcessSupervisor {
     String? customUrl,
   ]) async {
     try {
-      final uri = customUrl == null || customUrl.isEmpty
-          ? _signalHealthUri(activeSignalConfig ?? config)
-          : Uri.parse(customUrl);
+      if (customUrl != null && customUrl.isNotEmpty) {
+        return await _isHealthy(Uri.parse(customUrl));
+      }
+      final liveMetricsPort = getSignalState().metricsPort;
+      if (liveMetricsPort != null && liveMetricsPort > 0) {
+        if (await _isHealthy(
+          Uri.http('127.0.0.1:$liveMetricsPort', '/healthz'),
+        )) {
+          return true;
+        }
+      }
+      final uri = _signalHealthUri(activeSignalConfig ?? config);
       return await _isHealthy(uri);
     } on FormatException {
       return false;

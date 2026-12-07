@@ -177,10 +177,12 @@ void main() {
       expect(find.text(AppI18n().t('settings_theme_label')), findsOneWidget);
       expect(find.text(AppI18n().t('agent_list_title')), findsNothing);
 
-      // 2. Real BinaryManager detection of bundled v5.0.0 binaries + Portable badge
+      // 2. Real BinaryManager detection of bundled v5.0.x binaries + Portable badge
       final detected = await _pumpUntil(
         tester,
-        () => find.textContaining('v5.0.0').evaluate().length >= 2,
+        () =>
+            find.textContaining(BinaryManager.supportedReleaseTag).evaluate().length >= 2 ||
+            find.textContaining('v5.0.').evaluate().length >= 2,
       );
       expect(detected, isTrue);
       expect(find.textContaining('便携免安装'), findsOneWidget);
@@ -397,16 +399,16 @@ void main() {
       expect(registered, isTrue);
       await tester.pumpAndSettle();
 
-      // While running, Edit & Delete buttons for UI Proxy E2E must be disabled
+      // While running, Edit becomes read-only View and Delete remains disabled
       final uiCard = find.ancestor(
         of: find.text('UI Proxy E2E'),
         matching: find.byType(Card),
       );
-      final editBtn = tester.widget<IconButton>(
+      final viewBtn = tester.widget<IconButton>(
         find.descendant(
           of: uiCard,
           matching: find.ancestor(
-            of: find.byIcon(Icons.edit_outlined),
+            of: find.byIcon(Icons.visibility_outlined),
             matching: find.byType(IconButton),
           ),
         ),
@@ -420,7 +422,7 @@ void main() {
           ),
         ),
       );
-      expect(editBtn.onPressed, isNull);
+      expect(viewBtn.onPressed, isNotNull);
       expect(deleteBtn.onPressed, isNull);
 
       await env.appState.startAllAgents();

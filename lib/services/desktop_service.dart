@@ -29,6 +29,8 @@ class DesktopService with TrayListener, WindowListener {
   bool _trayIconInitialized = false;
   bool _isExiting = false;
   String? _cachedTrayIconPath;
+  Timer? _boundsSaveTimer;
+  Future<void> Function()? onBeforeExit;
 
   DesktopService(this.appState) {
     instance = this;
@@ -39,10 +41,21 @@ class DesktopService with TrayListener, WindowListener {
 
     try {
       await windowManager.ensureInitialized();
-      const windowOptions = WindowOptions(
-        size: Size(1160, 720),
-        minimumSize: Size(840, 560),
-        center: true,
+      final savedW = appState.appSettings.windowWidth;
+      final savedH = appState.appSettings.windowHeight;
+      final savedX = appState.appSettings.windowX;
+      final savedY = appState.appSettings.windowY;
+      final hasSavedPos =
+          savedX != null &&
+          savedY != null &&
+          savedX >= -3200 &&
+          savedX <= 6400 &&
+          savedY >= -1600 &&
+          savedY <= 3600;
+      final windowOptions = WindowOptions(
+        size: Size(savedW ?? 1160, savedH ?? 720),
+        minimumSize: const Size(840, 560),
+        center: !hasSavedPos,
         backgroundColor: Colors.transparent,
         skipTaskbar: false,
         title: 'WebRTC Gateway',
@@ -50,6 +63,11 @@ class DesktopService with TrayListener, WindowListener {
 
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
         await windowManager.setPreventClose(true);
+        if (hasSavedPos) {
+          try {
+            await windowManager.setPosition(Offset(savedX, savedY));
+          } catch (_) {}
+        }
         if (startMinimized) {
           appState.setWindowVisible(false);
           await windowManager.hide();
@@ -236,15 +254,59 @@ class DesktopService with TrayListener, WindowListener {
     }
   }
 
+  /// Unified helper to hide window to tray while pausing background metrics polling.
+  Future<void> hideToTray() async {
+    appState.setWindowVisible(false);
+    try {
+      await windowManager.hide();
+    } catch (_) {}
+  }
+
+  /// Unified helper to restore window from tray and immediately refresh live metrics.
+  Future<void> showFromTray() async {
+    appState.setWindowVisible(true);
+    try {
+      await windowManager.show();
+      await windowManager.focus();
+    } catch (_) {}
+  }
+
+  void _scheduleSaveWindowBounds() {
+    _boundsSaveTimer?.cancel();
+    _boundsSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      unawaited(_captureWindowBounds());
+    });
+  }
+
+  Future<void> _captureWindowBounds() async {
+    try {
+      if (await windowManager.isMinimized() ||
+          await windowManager.isMaximized() ||
+          !await windowManager.isVisible()) {
+        return;
+      }
+      final bounds = await windowManager.getBounds();
+      if (bounds.width >= 840 && bounds.height >= 560) {
+        appState.saveWindowBounds(
+          width: bounds.width,
+          height: bounds.height,
+          x: bounds.left,
+          y: bounds.top,
+        );
+      }
+    } catch (_) {}
+  }
+
   Future<void> shutdownAndExit() async {
     if (_isExiting) return;
     _isExiting = true;
+    _boundsSaveTimer?.cancel();
     try {
       await appState.shutdownForExit();
+      await onBeforeExit?.call();
     } catch (_) {
       _isExiting = false;
-      await windowManager.show();
-      await windowManager.focus();
+      await showFromTray();
       return;
     }
     await dispose();
@@ -261,12 +323,9 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onTrayIconMouseDown() async {
     final isVisible = await windowManager.isVisible();
     if (isVisible) {
-      appState.setWindowVisible(false);
-      await windowManager.hide();
+      await hideToTray();
     } else {
-      appState.setWindowVisible(true);
-      await windowManager.show();
-      await windowManager.focus();
+      await showFromTray();
     }
   }
 
@@ -286,6 +345,16 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   @override
+  void onWindowResized() {
+    _scheduleSaveWindowBounds();
+  }
+
+  @override
+  void onWindowMoved() {
+    _scheduleSaveWindowBounds();
+  }
+
+  @override
   Future<void> onTrayIconRightMouseDown() async {
     await trayManager.popUpContextMenu();
   }
@@ -294,12 +363,9 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onTrayMenuItemClick(MenuItem menuItem) async {
     switch (menuItem.key) {
       case 'show':
-        appState.setWindowVisible(true);
-        await windowManager.show();
-        await windowManager.focus();
+        await showFromTray();
       case 'hide':
-        appState.setWindowVisible(false);
-        await windowManager.hide();
+        await hideToTray();
       case 'start_all':
         await appState.startAllAgents();
       case 'stop_all':
@@ -322,20 +388,20 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> onWindowClose() async {
     final action = appState.closeAction;
     if (action == CloseAction.minimizeToTray) {
-      appState.setWindowVisible(false);
-      await windowManager.hide();
+      await hideToTray();
     } else if (action == CloseAction.exitApp) {
       await shutdownAndExit();
     } else {
       if (onRequestClosePrompt != null) {
         onRequestClosePrompt!();
       } else {
-        await windowManager.hide();
+        await hideToTray();
       }
     }
   }
 
   Future<void> dispose() async {
+    _boundsSaveTimer?.cancel();
     appState.removeListener(_onAppStateChanged);
     trayManager.removeListener(this);
     windowManager.removeListener(this);

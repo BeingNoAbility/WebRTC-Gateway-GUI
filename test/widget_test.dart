@@ -7,15 +7,20 @@ import 'package:webrtc_gateway_gui/main.dart';
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
 import 'package:webrtc_gateway_gui/models/issued_share_record.dart';
+import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/diagnostic_service.dart';
 import 'package:webrtc_gateway_gui/services/metrics_service.dart';
 import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
+import 'package:webrtc_gateway_gui/services/update_service.dart';
 import 'package:webrtc_gateway_gui/state/app_state.dart';
 import 'package:webrtc_gateway_gui/ui/agents/agent_edit_dialog.dart';
 import 'package:webrtc_gateway_gui/ui/agents/agent_list_view.dart';
+import 'package:webrtc_gateway_gui/ui/diagnostics/diagnostics_view.dart';
 import 'package:webrtc_gateway_gui/ui/logs/live_log_dialog.dart';
+import 'package:webrtc_gateway_gui/ui/logs/log_viewer_view.dart';
+import 'package:webrtc_gateway_gui/ui/settings/settings_view.dart';
 import 'package:webrtc_gateway_gui/ui/share/share_dialog.dart';
 import 'package:webrtc_gateway_gui/ui/wizard/setup_wizard_dialog.dart';
 
@@ -524,8 +529,9 @@ void main() {
       // Walk into Signal track and verify 3-step flow & proxy template
       await tester.tap(find.text('自建公网信令服务（Signal）'));
       await tester.pumpAndSettle();
-      expect(find.text('1. 监听地址与公网来源限制'), findsOneWidget);
+      expect(find.text('1. 监听地址与 Portal / Sandbox 双源隔离'), findsOneWidget);
 
+      final beforeRev = appState.signalConfigRevision;
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(find.text('2. 配置 Agent 接入鉴权密钥'), findsOneWidget);
@@ -540,6 +546,7 @@ void main() {
       expect(find.byType(SetupWizardDialog), findsNothing);
       expect(appState.onboardingCompleted, isTrue);
       expect(appState.signalConfig.signalSecret.isNotEmpty, isTrue);
+      expect(appState.signalConfigRevision, greaterThan(beforeRev));
 
       // Reopen via permanent sidebar button
       await tester.tap(find.text('配置向导'));
@@ -547,4 +554,170 @@ void main() {
       expect(find.byType(SetupWizardDialog), findsOneWidget);
     },
   );
+
+  testWidgets('AgentListView supports cloning nodes and read-only inspect on running nodes', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    AppI18n().setLocale('zh');
+    final runningProfile = AgentProfile(
+      id: 'p_run',
+      name: 'Running NAS',
+      nodeId: 'running-nas',
+      signalUrl: 'wss://signal.example.com/ws',
+      accessSecret: 'super-secret-1234',
+    );
+    final appState = await createTestAppState(activeAgent: runningProfile);
+    addTearDown(appState.dispose);
+    appState.addProfile(runningProfile);
+    appState.getRuntimeState(runningProfile.id).status = ProcessStatus.running;
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AgentListView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final runCard = find.ancestor(
+      of: find.text('Running NAS'),
+      matching: find.byType(Card),
+    );
+    // Running node shows read-only view icon while delete stays disabled.
+    final viewBtnFinder = find.descendant(
+      of: runCard,
+      matching: find.ancestor(
+        of: find.byIcon(Icons.visibility_outlined),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(viewBtnFinder, findsOneWidget);
+    expect(tester.widget<IconButton>(viewBtnFinder).onPressed, isNotNull);
+
+    final deleteBtn = tester.widget<IconButton>(
+      find.descendant(
+        of: runCard,
+        matching: find.ancestor(
+          of: find.byIcon(Icons.delete_outline),
+          matching: find.byType(IconButton),
+        ),
+      ),
+    );
+    expect(deleteBtn.onPressed, isNull);
+
+    // Clone node creates a distinct copy
+    final initialCount = appState.profiles.length;
+    await tester.tap(
+      find.descendant(
+        of: runCard,
+        matching: find.byIcon(Icons.content_copy_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(appState.profiles.length, initialCount + 1);
+
+    // Clicking read-only inspect opens read-only AgentEditDialog
+    await tester.tap(viewBtnFinder);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('只读模式'), findsOneWidget);
+    expect(find.text(AppI18n().t('common_save')), findsNothing);
+  });
+
+  testWidgets('LogViewerView filters logs by error/warning level', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    AppI18n().setLocale('zh');
+    final appState = await createTestAppState();
+    addTearDown(appState.dispose);
+    final runtime = appState.getRuntimeState(appState.profiles.first.id);
+    runtime.addLog('INFO agent registered successfully');
+    runtime.addLog('WARN signaling reconnect attempt 1');
+    runtime.addLog('ERROR failed to reach stun');
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const MaterialApp(home: Scaffold(body: LogViewerView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('registered successfully'), findsOneWidget);
+    expect(find.textContaining('reconnect attempt 1'), findsOneWidget);
+    expect(find.textContaining('failed to reach stun'), findsOneWidget);
+
+    await tester.tap(find.text('仅错误'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('failed to reach stun'), findsOneWidget);
+    expect(find.textContaining('registered successfully'), findsNothing);
+    expect(find.textContaining('reconnect attempt 1'), findsNothing);
+
+    await tester.tap(find.text('仅警告'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('reconnect attempt 1'), findsOneWidget);
+    expect(find.textContaining('failed to reach stun'), findsNothing);
+  });
+
+  testWidgets('DiagnosticsView renders endpoint probe card and SettingsView displays GUI version', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    AppI18n().setLocale('zh');
+    final appState = await createTestAppState();
+    addTearDown(appState.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const MaterialApp(home: Scaffold(body: DiagnosticsView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('信令与 TURN 端点连通性测试'), findsOneWidget);
+    final endpointField = find.byType(TextField);
+    await tester.ensureVisible(endpointField);
+    await tester.enterText(endpointField, 'not-a-valid-endpoint');
+    final probeBtn = find.text('测试连通性');
+    await tester.ensureVisible(probeBtn);
+    await tester.tap(probeBtn);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接失败'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: appState),
+        ],
+        child: const MaterialApp(home: Scaffold(body: SettingsView())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(UpdateService.currentGuiVersion),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(BinaryManager.compatibleVersionLabel),
+      findsWidgets,
+    );
+  });
 }

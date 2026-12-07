@@ -10,15 +10,15 @@
 
 Share local web services (such as Ollama, ComfyUI, Jellyfin, or a home NAS), folders, or single files from your computer directly to remote browsers over WebRTC—**no client app or VPN required for visitors**.
 
-This is the official desktop manager for [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway). Release packages bundle verified **v5.0.0** core binaries so you can unzip and run immediately.
+This is the official desktop manager for [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway). Release packages bundle verified **v5.0.2** core binaries (compatible with **v5.0.x**) so you can unzip and run immediately.
 
 ## Highlights
 
 - **Three Sharing Modes**: Reverse-proxy local HTTP/HTTPS services (`-target`), serve read-only directories (`-dir`), or share single files (`-file`), complete with quick presets for common local apps.
 - **Safe & Scoped Sharing**: Protect nodes with visitor passwords, share via QR codes, or mint temporary capability links with expiration, path scope, read-only restrictions, and connection limits—and revoke them at any time.
 - **Built-in Local Signaling**: Connect to your public signaling server, or run a local signaling server right inside the app for quick LAN/loopback testing.
-- **Full Upstream v5.0.0 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.0.0—common fields up front, advanced options tucked cleanly into collapsible panels—with full import/export for upstream `agent.yaml` and `server.yaml`.
-- **Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, Chinese/English UI toggle, system tray background mode, silent launch on boot, live log filtering, and STUN/NAT diagnostics.
+- **Full Upstream v5.0.2 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.0.2—common fields up front, advanced options tucked cleanly into collapsible panels—with upfront validation for Node IDs, pure-origin `-portal-url`, secret hygiene, and three sandbox tiers (dual-domain / same-site / fixed-host), upstream `agent.yaml` / `server.yaml` import/export, and upstream-aligned Caddy / Nginx reverse-proxy templates.
+- **Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, window bounds persistence, Chinese/English UI toggle, system tray background mode, cross-platform single-instance guard, silent launch on boot (including macOS LaunchAgent), realtime stream sparklines, chronologically interleaved log search & export (`Ctrl+F`), and STUN / NAT / Signal & TURN endpoint diagnostics.
 
 ## Screenshots
 
@@ -79,7 +79,7 @@ WebRTC Gateway consists of two separate programs that **normally run on two diff
 | Linux x64 | `.tar.gz` | Requires GTK3 & Ayatana AppIndicator (bundles `bin/agent` & `bin/signal`) |
 | macOS Apple Silicon | `.zip` | Ad-hoc signed `.app` bundling core binaries in `Contents/Resources/bin` |
 
-To use custom core binaries, select compatible binaries from [WebRTC-Gateway v5.0.0](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.0.0) in **Settings → Core Binary Management**.
+To use custom core binaries, select compatible v5.0.x binaries from [WebRTC-Gateway v5.0.2](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.0.2) in **Settings → Core Binary Management**.
 
 ## Building from Source
 
@@ -92,7 +92,7 @@ flutter test -r expanded
 flutter run -d windows
 ```
 
-To run the Windows end-to-end integration tests with real core processes, place the official v5.0.0 `agent.exe` and `signal.exe` inside `bin/` and run:
+To run the Windows end-to-end integration tests with real core processes, place the official v5.0.2 `agent.exe` and `signal.exe` inside `bin/` and run:
 
 ```sh
 flutter test integration_test/app_e2e_test.dart -d windows -r expanded

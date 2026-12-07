@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/validators.dart';
 import '../models/agent_profile.dart';
 
 class CapabilityShare {
@@ -26,7 +27,19 @@ class GatewayShareService {
   }) async {
     final portal = _portalUri(profile);
     if (portal == null) {
-      throw const FormatException('Invalid Portal URL for this node.');
+      throw const FormatException(
+        'Invalid Portal URL for this node (upstream v5.0.1+ requires a pure http(s) origin).',
+      );
+    }
+    if (lifetime < const Duration(seconds: 1) ||
+        lifetime > const Duration(days: 365)) {
+      throw const FormatException(
+        'Share lifetime must be between 1 second and 365 days.',
+      );
+    }
+    final pathError = GatewayValidators.validateCapPathPrefix(path);
+    if (pathError != null) {
+      throw FormatException(pathError);
     }
     final result = await _runCommand(profile, [
       '-mint-link',
@@ -39,11 +52,12 @@ class GatewayShareService {
       ],
     ]);
     if (result.exitCode != 0) {
-      throw StateError('The core rejected the sharing options.');
+      final detail = (result.stderr as String).trim();
+      throw StateError(
+        detail.isNotEmpty ? detail : 'The core rejected the sharing options.',
+      );
     }
     final share = parseShare(profile, (result.stdout as String).trim());
-    // The CLI appends a slash to the base. Preserve the configured entry
-    // point (e.g. /index.html) while keeping its capability fragment intact.
     return CapabilityShare._(
       _replaceFragment(portal, _rawFragment(share.url)),
       share.id,
@@ -55,8 +69,20 @@ class GatewayShareService {
     final validated = parseShare(profile, share.url);
     final result = await _runCommand(profile, ['-revoke-cap', validated.id]);
     if (result.exitCode != 0) {
-      throw StateError('The core could not revoke the share.');
+      final detail = (result.stderr as String).trim();
+      throw StateError(
+        detail.isNotEmpty ? detail : 'The core could not revoke the share.',
+      );
     }
+  }
+
+  /// Constructs a pinned access URL from a previously observed 22-char `pk` hash.
+  static String? pinnedUrlFromPkHash(AgentProfile profile, String? pkHash) {
+    if (pkHash == null || !_pinPattern.hasMatch(pkHash)) return null;
+    final portal = _portalUri(profile);
+    if (portal == null) return null;
+    final node = profile.nodeId.trim().toLowerCase();
+    return _replaceFragment(portal, '$node?pk=$pkHash');
   }
 
   static String? pinnedAccessUrl(AgentProfile profile, String? coreUrl) {
@@ -67,7 +93,7 @@ class GatewayShareService {
         uri == null ||
         !_matchesPortalOrigin(portal, uri) ||
         uri.hasQuery ||
-        uri.path != '/' ||
+        (uri.path.isNotEmpty && uri.path != '/') ||
         !uri.hasFragment) {
       return null;
     }
@@ -77,8 +103,14 @@ class GatewayShareService {
         !_pinPattern.hasMatch(fragment.substring(prefix.length))) {
       return null;
     }
-    // The startup log intentionally reports only the Portal origin.
     return _replaceFragment(portal, fragment);
+  }
+
+  /// Extracts the 22-char `pk` fingerprint from a validated pinned URL, if present.
+  static String? extractPkHash(String? pinnedUrl) {
+    if (pinnedUrl == null) return null;
+    final match = RegExp(r'[?&]pk=([A-Za-z0-9_-]{22})(?:&|$)').firstMatch(pinnedUrl);
+    return match?.group(1);
   }
 
   /// Reads the public link's identifier for the core's revoke command.
@@ -137,8 +169,18 @@ class GatewayShareService {
   }
 
   static Uri? _portalUri(AgentProfile profile) {
+    final raw = profile.portalUrl.trim();
+    if (raw.isNotEmpty && GatewayValidators.validatePortalUrl(raw) != null) {
+      return null;
+    }
     final uri = Uri.tryParse(profile.directPortalUrl);
-    return uri != null && uri.hasFragment && _isHttpUrl(uri) ? uri : null;
+    return uri != null &&
+            uri.hasFragment &&
+            _isHttpUrl(uri) &&
+            (uri.path.isEmpty || uri.path == '/') &&
+            !uri.hasQuery
+        ? uri
+        : null;
   }
 
   static bool _isHttpUrl(Uri uri) =>

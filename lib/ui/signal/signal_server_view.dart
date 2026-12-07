@@ -1,19 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/secret_utils.dart';
 import '../../core/ui_scale.dart';
+import '../../core/validators.dart';
 import '../../models/runtime_state.dart';
 import '../../models/signal_profile.dart';
 import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
 import '../logs/live_log_dialog.dart';
+import 'signal_advanced_section.dart';
+import 'signal_log_panel.dart';
 
 class SignalServerView extends StatefulWidget {
   const SignalServerView({super.key});
@@ -51,9 +54,8 @@ class _SignalServerViewState extends State<SignalServerView> {
   bool _isProbingHealth = false;
   String? _healthResult;
 
-  final ScrollController _signalLogScrollCtrl = ScrollController();
-  bool _signalLogsAutoScroll = true;
-  int _lastSignalLogVersion = -1;
+  Timer? _syncDebounce;
+  bool _hasUnsavedChanges = false;
   int _syncedConfigRevision = -1;
 
   void _applyConfigToControllers(SignalServerConfig cfg) {
@@ -78,6 +80,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     _clientIpHeaderCtrl.text = cfg.clientIpHeader;
     _maxIpConnsCtrl.text = cfg.maxIpConns.toString();
     _maxIpMsgsCtrl.text = cfg.maxIpMsgs.toString();
+    _hasUnsavedChanges = false;
   }
 
   @override
@@ -111,6 +114,7 @@ class _SignalServerViewState extends State<SignalServerView> {
 
   @override
   void dispose() {
+    _syncDebounce?.cancel();
     _addrCtrl.dispose();
     _staticCtrl.dispose();
     _metricsCtrl.dispose();
@@ -125,20 +129,20 @@ class _SignalServerViewState extends State<SignalServerView> {
     _clientIpHeaderCtrl.dispose();
     _maxIpConnsCtrl.dispose();
     _maxIpMsgsCtrl.dispose();
-    _signalLogScrollCtrl.dispose();
     super.dispose();
   }
 
-  String _generateSecret([int length = 20]) {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-    final rand = Random.secure();
-    return List<String>.generate(
-      length,
-      (_) => chars[rand.nextInt(chars.length)],
-    ).join();
+  void _scheduleSyncConfig(AppState state) {
+    _hasUnsavedChanges = true;
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _syncConfigNow(state);
+    });
   }
 
-  void _syncConfig(AppState state) {
+  void _syncConfigNow(AppState state) {
+    _syncDebounce?.cancel();
+    _hasUnsavedChanges = false;
     state.signalConfig.addr = _addrCtrl.text.trim();
     state.signalConfig.staticDir = _staticCtrl.text.trim();
     state.signalConfig.metricsAddr = _metricsCtrl.text.trim();
@@ -155,7 +159,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     state.signalConfig.allowAllOrigins = _allowAllOrigins;
     state.signalConfig.allowAnonymousAgents = _allowAnonymousAgents;
     state.signalConfig.allowForceRekey = _allowForceRekey;
-    state.signalConfig.signalSecret = _signalSecretCtrl.text.trim();
+    state.signalConfig.signalSecret = _signalSecretCtrl.text;
     state.signalConfig.trustedProxies = _trustedProxiesCtrl.text.trim();
     state.signalConfig.clientIpHeader = _clientIpHeaderCtrl.text.trim();
     state.signalConfig.maxIpConns =
@@ -165,24 +169,27 @@ class _SignalServerViewState extends State<SignalServerView> {
     state.syncSignalConfig();
   }
 
-  Future<void> _pickStaticDir() async {
+  Future<void> _pickStaticDir(AppState state) async {
     final uri = await FilePicker.pickDirectory();
     if (uri != null && mounted) {
       setState(() => _staticCtrl.text = uri.toFilePath());
+      _syncConfigNow(state);
     }
   }
 
-  Future<void> _pickCert() async {
+  Future<void> _pickCert(AppState state) async {
     final res = await FilePicker.pickFiles();
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsCertCtrl.text = res.first.path!);
+      _syncConfigNow(state);
     }
   }
 
-  Future<void> _pickKey() async {
+  Future<void> _pickKey(AppState state) async {
     final res = await FilePicker.pickFiles();
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsKeyCtrl.text = res.first.path!);
+      _syncConfigNow(state);
     }
   }
 
@@ -190,7 +197,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     final res = await FilePicker.pickFiles();
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _nodeSecretsFileCtrl.text = res.first.path!);
-      _syncConfig(state);
+      _syncConfigNow(state);
     }
   }
 
@@ -198,7 +205,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     final res = await FilePicker.pickFiles();
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _boundKeysFileCtrl.text = res.first.path!);
-      _syncConfig(state);
+      _syncConfigNow(state);
     }
   }
 
@@ -232,7 +239,7 @@ class _SignalServerViewState extends State<SignalServerView> {
 
   Future<void> _exportConfig(AppState state) async {
     final i18n = AppI18n();
-    _syncConfig(state);
+    _syncConfigNow(state);
     final yamlStr = state.signalConfig.toYamlString();
     final bytes = Uint8List.fromList(utf8.encode(yamlStr));
     final uri = await FilePicker.saveFile(
@@ -269,45 +276,21 @@ class _SignalServerViewState extends State<SignalServerView> {
     try {
       final summary = await state.importConfigFile(result.first.path!);
       if (!mounted) return;
-      final cfg = state.signalConfig;
-      setState(() {
-        _addrCtrl.text = cfg.addr;
-        _staticCtrl.text = cfg.staticDir;
-        _metricsCtrl.text = cfg.metricsAddr;
-        _tlsAuto = cfg.tlsAuto;
-        _autoStart = cfg.autoStart;
-        _tlsCertCtrl.text = cfg.tlsCert;
-        _tlsKeyCtrl.text = cfg.tlsKey;
-        _sandboxOriginCtrl.text = cfg.sandboxOrigin;
-        _portalOriginCtrl.text = cfg.portalOrigin;
-        _nodeSecretsFileCtrl.text = cfg.nodeSecretsFile;
-        _boundKeysFileCtrl.text = cfg.boundKeysFile;
-        _dev = cfg.dev;
-        _allowSameSiteSandbox = cfg.allowSameSiteSandbox;
-        _allowAllOrigins = cfg.allowAllOrigins;
-        _allowAnonymousAgents = cfg.allowAnonymousAgents;
-        _allowForceRekey = cfg.allowForceRekey;
-        _signalSecretCtrl.text = cfg.signalSecret;
-        _trustedProxiesCtrl.text = cfg.trustedProxies;
-        _clientIpHeaderCtrl.text = cfg.clientIpHeader;
-        _maxIpConnsCtrl.text = cfg.maxIpConns.toString();
-        _maxIpMsgsCtrl.text = cfg.maxIpMsgs.toString();
-      });
-      if (mounted) {
-        final signalUpdated = summary['signal'] as bool? ?? false;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              signalUpdated
-                  ? i18n.pick(
-                      '已成功导入并加载 server.yaml 信令配置',
-                      'Signal config imported',
-                    )
-                  : i18n.pick('未在文件中检测到信令配置', 'No signal config found in file'),
-            ),
+      _syncedConfigRevision = state.signalConfigRevision;
+      setState(() => _applyConfigToControllers(state.signalConfig));
+      final signalUpdated = summary['signal'] as bool? ?? false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            signalUpdated
+                ? i18n.pick(
+                    '已成功导入并加载 server.yaml 信令配置',
+                    'Signal config imported',
+                  )
+                : i18n.pick('未在文件中检测到信令配置', 'No signal config found in file'),
           ),
-        );
-      }
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -325,6 +308,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     final state = context.watch<AppState>();
     if (_syncedConfigRevision != state.signalConfigRevision) {
       _syncedConfigRevision = state.signalConfigRevision;
+      _syncDebounce?.cancel();
       _applyConfigToControllers(state.signalConfig);
     }
     final i18n = AppI18n();
@@ -355,6 +339,7 @@ class _SignalServerViewState extends State<SignalServerView> {
         !_allowAnonymousAgents &&
         _signalSecretCtrl.text.trim().isEmpty &&
         _nodeSecretsFileCtrl.text.trim().isEmpty;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -422,11 +407,9 @@ class _SignalServerViewState extends State<SignalServerView> {
                         : () {
                             if (canStop) {
                               unawaited(state.stopSignalServer());
-                            } else {
-                              if (_formKey.currentState?.validate() ?? true) {
-                                _syncConfig(state);
-                                unawaited(state.startSignalServer());
-                              }
+                            } else if (_formKey.currentState?.validate() ?? true) {
+                              _syncConfigNow(state);
+                              unawaited(state.startSignalServer());
                             }
                           },
                     icon: Icon(
@@ -452,11 +435,7 @@ class _SignalServerViewState extends State<SignalServerView> {
               }
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  titleBlock,
-                  const SizedBox(height: 12),
-                  actionsBlock,
-                ],
+                children: [titleBlock, const SizedBox(height: 12), actionsBlock],
               );
             },
           ),
@@ -498,7 +477,10 @@ class _SignalServerViewState extends State<SignalServerView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Text(
                               statusText,
@@ -508,7 +490,6 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 color: statusColor,
                               ),
                             ),
-                            const SizedBox(width: 12),
                             if (isRunning && runtime.pid != null)
                               Chip(
                                 visualDensity: VisualDensity.compact,
@@ -519,8 +500,9 @@ class _SignalServerViewState extends State<SignalServerView> {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        if (isRunning) ...[
-                          Row(
+                        if (isRunning)
+                          Wrap(
+                            spacing: 6,
                             children: [
                               Text(
                                 '${i18n.pick("Web 控制台入口:", "Portal URL:")} ',
@@ -535,8 +517,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 ),
                               ),
                             ],
-                          ),
-                        ] else ...[
+                          )
+                        else
                           Text(
                             runtime.lastError ??
                                 i18n.pick(
@@ -550,7 +532,6 @@ class _SignalServerViewState extends State<SignalServerView> {
                               fontSize: 13,
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ),
@@ -596,6 +577,7 @@ class _SignalServerViewState extends State<SignalServerView> {
             ),
           ],
           const SizedBox(height: 20),
+
           // 2. CLI Options Configuration
           Card(
             shape: RoundedRectangleBorder(
@@ -617,15 +599,18 @@ class _SignalServerViewState extends State<SignalServerView> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          i18n.pick(
-                            '信令服务参数配置',
-                            'Signal Server Options',
-                          ),
+                          i18n.pick('信令服务参数配置', 'Signal Server Options'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const Spacer(),
+                        if (_hasUnsavedChanges)
+                          Text(
+                            i18n.pick('自动保存中...', 'Saving...'),
+                            style: TextStyle(fontSize: 11.5, color: muted),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -639,21 +624,16 @@ class _SignalServerViewState extends State<SignalServerView> {
                         ),
                       ),
                       value: _autoStart,
-                      onChanged: isRunning
+                      onChanged: busy
                           ? null
                           : (v) {
                               setState(() => _autoStart = v ?? false);
-                              _syncConfig(state);
+                              _syncConfigNow(state);
                             },
                     ),
                     const SizedBox(height: 12),
-
-                    // Section A
                     Text(
-                      i18n.pick(
-                        '基础服务与安全配置',
-                        'A. Server & Network',
-                      ),
+                      i18n.pick('基础服务与安全配置', 'Server & Network'),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 14,
@@ -670,16 +650,35 @@ class _SignalServerViewState extends State<SignalServerView> {
                               'HTTP/WS 监听地址 (-addr)',
                               'Listen Address (-addr)',
                             ),
-                            hintText: ':8888 或 0.0.0.0:8888',
+                            hintText: '127.0.0.1:8888 或 0.0.0.0:8888',
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(
                               Icons.settings_input_component_rounded,
                             ),
                           ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? i18n.pick('监听地址不能为空', 'Required')
-                              : null,
-                          onChanged: (_) => _syncConfig(state),
+                          validator: (v) {
+                            final parsed = GatewayValidators.parseListenAddr(
+                              v ?? '',
+                            );
+                            if (parsed == null || parsed.port == 0) {
+                              return i18n.pick(
+                                '须为有效固定端口（如 127.0.0.1:8888）',
+                                'Enter a valid host:port (e.g. 127.0.0.1:8888)',
+                              );
+                            }
+                            if (_metricsCtrl.text.trim().isNotEmpty &&
+                                GatewayValidators.listenAddrsConflict(
+                                  v ?? '',
+                                  _metricsCtrl.text,
+                                )) {
+                              return i18n.pick(
+                                '监听地址与指标端口冲突',
+                                'Listen address conflicts with metrics address',
+                              );
+                            }
+                            return null;
+                          },
+                          onChanged: (_) => _scheduleSyncConfig(state),
                         ),
                         TextFormField(
                           controller: _metricsCtrl,
@@ -693,7 +692,27 @@ class _SignalServerViewState extends State<SignalServerView> {
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(Icons.analytics_outlined),
                           ),
-                          onChanged: (_) => _syncConfig(state),
+                          validator: (v) {
+                            final raw = (v ?? '').trim();
+                            if (raw.isEmpty) return null;
+                            if (GatewayValidators.parseListenAddr(raw) == null) {
+                              return i18n.pick(
+                                '须为本机地址，如 127.0.0.1:9090',
+                                'Expected loopback address, e.g. 127.0.0.1:9090',
+                              );
+                            }
+                            if (GatewayValidators.listenAddrsConflict(
+                              _addrCtrl.text,
+                              raw,
+                            )) {
+                              return i18n.pick(
+                                '与信令监听地址端口冲突',
+                                'Conflicts with signal listen port',
+                              );
+                            }
+                            return null;
+                          },
+                          onChanged: (_) => _scheduleSyncConfig(state),
                         ),
                       ],
                     ),
@@ -702,9 +721,18 @@ class _SignalServerViewState extends State<SignalServerView> {
                       controller: _signalSecretCtrl,
                       enabled: !busy,
                       obscureText: !_showSignalSecret,
+                      validator: (v) => GatewayValidators.validateSecretHygiene(
+                        v,
+                        fieldLabelZh: '集群密钥',
+                        fieldLabelEn: 'Cluster secret',
+                        minUtf8Bytes: (v ?? '').isNotEmpty
+                            ? GatewayValidators.minSignalSecretBytes
+                            : 0,
+                        i18n: i18n,
+                      ),
                       onChanged: (_) {
                         setState(() {});
-                        _syncConfig(state);
+                        _scheduleSyncConfig(state);
                       },
                       decoration: InputDecoration(
                         labelText: i18n.pick(
@@ -712,30 +740,28 @@ class _SignalServerViewState extends State<SignalServerView> {
                           'Cluster Pre-Shared Secret (-signal-secret)',
                         ),
                         helperText: i18n.pick(
-                          '连接的 Agent 必须匹配此密钥才允许注册节点',
-                          'Agents must match this secret to register',
+                          '至少 16 字节（无首尾空白）；连接的 Agent 必须匹配此密钥才允许注册',
+                          'At least 16 bytes (no outer whitespace); Agents must match to register',
                         ),
                         border: const OutlineInputBorder(),
                         prefixIcon: const Icon(Icons.key_rounded),
                         suffixIcon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (!isRunning)
+                            if (!busy)
                               IconButton(
                                 tooltip: i18n.pick(
                                   '生成随机集群密钥',
                                   'Generate Random Secret',
                                 ),
-                                icon: const Icon(
-                                  Icons.casino_outlined,
-                                  size: 19,
-                                ),
+                                icon: const Icon(Icons.casino_outlined, size: 19),
                                 onPressed: () {
                                   setState(() {
-                                    _signalSecretCtrl.text = _generateSecret();
+                                    _signalSecretCtrl.text =
+                                        generateSecureSecret();
                                     _showSignalSecret = true;
                                   });
-                                  _syncConfig(state);
+                                  _syncConfigNow(state);
                                 },
                               ),
                             IconButton(
@@ -752,7 +778,6 @@ class _SignalServerViewState extends State<SignalServerView> {
                         ),
                       ),
                     ),
-
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -774,493 +799,71 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 Icons.folder_copy_outlined,
                               ),
                             ),
-                            onChanged: (_) => _syncConfig(state),
+                            onChanged: (_) => _scheduleSyncConfig(state),
                           ),
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton(
                           onPressed: busy
                               ? null
-                              : () => unawaited(_pickStaticDir()),
+                              : () => unawaited(_pickStaticDir(state)),
                           child: Text(i18n.t('common_browse')),
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 16),
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .outlineVariant
-                              .withValues(alpha: 0.6),
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Theme(
-                        data: Theme.of(context).copyWith(
-                          dividerColor: Colors.transparent,
-                        ),
-                        child: ExpansionTile(
-                          initiallyExpanded: false,
-                          tilePadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 2,
-                          ),
-                          childrenPadding: const EdgeInsets.fromLTRB(
-                            14,
-                            4,
-                            14,
-                            14,
-                          ),
-                          leading: const Icon(
-                            Icons.tune_rounded,
-                            size: 18,
-                            color: Color(0xFF6366F1),
-                          ),
-                          title: Text(
-                            i18n.pick(
-                              '高级配置（TLS 证书、鉴权、反代与限流）',
-                              'Advanced Options (TLS, Auth, Proxy & Rate Limits)',
-                            ),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          children: [
-                    // Section B
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                      i18n.pick(
-                        'TLS / HTTPS 证书',
-                        'TLS & HTTPS',
-                      ),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '内存自签 ECDSA 证书开启 (-tls-auto)',
-                          'Auto In-Memory Self-Signed TLS (-tls-auto)',
-                        ),
-                      ),
-                      subtitle: Text(
-                        i18n.pick(
-                          '自动生成覆盖 localhost 与局域网 IP 的证书以激活浏览器 Service Worker 安全上下文',
-                          'Generates self-signed HTTPS certificate for localhost and LAN IPs',
-                        ),
-                      ),
-                      value: _tlsAuto,
-                      onChanged: isRunning
-                          ? null
-                          : (v) {
-                              setState(() => _tlsAuto = v ?? true);
-                              _syncConfig(state);
-                            },
-                    ),
-                    if (!_tlsAuto) ...[
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _tlsCertCtrl,
-                              enabled: !busy,
-                              decoration: InputDecoration(
-                                labelText: i18n.pick(
-                                  'TLS 证书 PEM 路径 (-tls-cert)',
-                                  'TLS Cert PEM (-tls-cert)',
-                                ),
-                                hintText: r'C:\certs\fullchain.pem',
-                                border: const OutlineInputBorder(),
-                              ),
-                              onChanged: (_) {
-                                setState(() {});
-                                _syncConfig(state);
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () => unawaited(_pickCert()),
-                            child: Text(i18n.t('common_browse')),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _tlsKeyCtrl,
-                              enabled: !busy,
-                              decoration: InputDecoration(
-                                labelText: i18n.pick(
-                                  'TLS 私钥 PEM 路径 (-tls-key)',
-                                  'TLS Key PEM (-tls-key)',
-                                ),
-                                hintText: r'C:\certs\privkey.pem',
-                                border: const OutlineInputBorder(),
-                              ),
-                              onChanged: (_) {
-                                setState(() {});
-                                _syncConfig(state);
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: busy
-                                ? null
-                                : () => unawaited(_pickKey()),
-                            child: Text(i18n.t('common_browse')),
-                          ),
-                        ],
-                      ),
-                    ],
-
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 8),
-
-                    // Section C
-                    Text(
-                      i18n.pick(
-                        '安全鉴权、反代与限流',
-                        'C. Security & Origins',
-                      ),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _nodeSecretsFileCtrl,
-                            enabled: !busy,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '节点独立密钥文件 (-node-secrets-file)',
-                                'Node secrets file (-node-secrets-file)',
-                              ),
-                              hintText: i18n.pick(
-                                'YAML/JSON 格式的 node_id -> secret 映射文件',
-                                'YAML/JSON map of node_id -> per-node secret',
-                              ),
-                              border: const OutlineInputBorder(),
-                            ),
-                            onChanged: (_) {
-                              setState(() {});
-                              _syncConfig(state);
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => unawaited(_pickNodeSecretsFile(state)),
-                          child: Text(i18n.t('common_browse')),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _boundKeysFileCtrl,
-                            enabled: !busy,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '节点公钥绑定持久化文件 (-bound-keys-file)',
-                                'Bound Ed25519 keys file (-bound-keys-file)',
-                              ),
-                              hintText: i18n.pick(
-                                '留空默认保存在 GUI 数据目录 bound-keys.json',
-                                'Empty defaults to bound-keys.json in GUI data dir',
-                              ),
-                              border: const OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => _syncConfig(state),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => unawaited(_pickBoundKeysFile(state)),
-                          child: Text(i18n.t('common_browse')),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '允许节点强制轮换公钥策略 (-allow-force-rekey)',
-                          'Node Key Rotation Policy (-allow-force-rekey)',
-                        ),
-                      ),
-                      subtitle: Text(
-                        i18n.pick(
-                          '自动模式下仅在启用 -node-secrets-file 且未设共享密钥时允许轮换',
-                          'Auto enables rotation only with node_secrets_file and no shared secret',
-                        ),
-                      ),
-                      trailing: DropdownButton<bool?>(
-                        value: _allowForceRekey,
-                        underline: const SizedBox(),
-                        items: [
-                          DropdownMenuItem<bool?>(
-                            value: null,
-                            child: Text(i18n.pick('自动 (Auto)', 'Auto')),
-                          ),
-                          DropdownMenuItem<bool?>(
-                            value: true,
-                            child: Text(i18n.pick('允许 (true)', 'Allow (true)')),
-                          ),
-                          DropdownMenuItem<bool?>(
-                            value: false,
-                            child: Text(i18n.pick('禁止 (false)', 'Deny (false)')),
-                          ),
-                        ],
-                        onChanged: busy
-                            ? null
-                            : (value) {
-                                setState(() => _allowForceRekey = value);
-                                _syncConfig(state);
-                              },
-                      ),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '允许匿名节点注册 (-allow-anonymous-agents)',
-                          'Allow anonymous agent registration (-allow-anonymous-agents)',
-                        ),
-                      ),
-                      value: _allowAnonymousAgents,
-                      onChanged: busy
-                          ? null
-                          : (value) {
-                              setState(
-                                () => _allowAnonymousAgents = value ?? false,
-                              );
-                              _syncConfig(state);
-                            },
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '本机开发模式 (-dev)',
-                          'Loopback development mode (-dev)',
-                        ),
-                      ),
-                      subtitle: Text(
-                        i18n.pick(
-                          '使用 localhost 和 *.localhost，仅监听回环地址。',
-                          'Uses localhost and *.localhost on a loopback listener.',
-                        ),
-                      ),
-                      value: _dev,
-                      onChanged:
-                          busy ||
-                              _portalOriginCtrl.text.isNotEmpty ||
-                              _sandboxOriginCtrl.text.isNotEmpty
-                          ? null
-                          : (value) {
-                              setState(() => _dev = value ?? false);
-                              _syncConfig(state);
-                            },
-                    ),
-                    AdaptiveFieldRow(
-                      children: [
-                        TextFormField(
-                          controller: _portalOriginCtrl,
-                          enabled: !busy && !_dev,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '访客门户来源 (-portal-origin)',
-                              'Portal origin (-portal-origin)',
-                            ),
-                            hintText: 'https://portal.example.com',
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) {
-                            setState(() {});
-                            _syncConfig(state);
-                          },
-                        ),
-                        TextFormField(
-                          controller: _sandboxOriginCtrl,
-                          enabled: !busy && !_dev,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '隔离页面来源 (-sandbox-origin)',
-                              'Sandbox origin (-sandbox-origin)',
-                            ),
-                            hintText: 'https://*.sandbox.example.net',
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) {
-                            setState(() {});
-                            _syncConfig(state);
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '允许同站通配符沙箱 (-allow-same-site-sandbox)',
-                          'Allow same-site wildcard sandbox (-allow-same-site-sandbox)',
-                        ),
-                      ),
-                      subtitle: Text(
-                        i18n.pick(
-                          '单域名 Tier 2 模式（如 portal.example.com + *.sbx.example.com），启用 Origin-Agent-Cluster 隔离',
-                          'Single-domain Tier 2 mode with Origin-Agent-Cluster isolation',
-                        ),
-                      ),
-                      value: _allowSameSiteSandbox,
-                      onChanged: busy || _dev
-                          ? null
-                          : (value) {
-                              setState(
-                                () => _allowSameSiteSandbox = value ?? false,
-                              );
-                              _syncConfig(state);
-                            },
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        i18n.pick(
-                          '允许所有 WebSocket Origin (-allow-all-origins)',
-                          'Allow all WebSocket Origins (-allow-all-origins)',
-                        ),
-                      ),
-                      subtitle: Text(
-                        i18n.pick(
-                          '仅限开发/测试环境使用，生产环境切勿开启',
-                          'Dev/testing only; do not enable in production',
-                        ),
-                      ),
-                      value: _allowAllOrigins,
-                      onChanged: busy
-                          ? null
-                          : (value) {
-                              setState(
-                                () => _allowAllOrigins = value ?? false,
-                              );
-                              _syncConfig(state);
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    AdaptiveFieldRow(
-                      children: [
-                        TextFormField(
-                          controller: _maxIpConnsCtrl,
-                          enabled: !busy,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '单 IP 最大并发连接 (-max-ip-conns)',
-                              'Max connections per IP (-max-ip-conns)',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                          validator: (value) {
-                            final count = int.tryParse(value?.trim() ?? '');
-                            return count == null || count < 1 || count > 10000
-                                ? i18n.pick('请输入 1～10000', 'Enter 1–10000')
-                                : null;
-                          },
-                          onChanged: (_) => _syncConfig(state),
-                        ),
-                        TextFormField(
-                          controller: _maxIpMsgsCtrl,
-                          enabled: !busy,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '单 IP 每 10 秒最大信令消息 (-max-ip-msgs)',
-                              'Max msgs / 10s per IP (-max-ip-msgs)',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                          validator: (value) {
-                            final count = int.tryParse(value?.trim() ?? '');
-                            return count == null || count < 1 || count > 100000
-                                ? i18n.pick('请输入 1～100000', 'Enter 1–100000')
-                                : null;
-                          },
-                          onChanged: (_) => _syncConfig(state),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    AdaptiveFieldRow(
-                      children: [
-                        TextFormField(
-                          controller: _trustedProxiesCtrl,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '受信任的反代 CIDR 网段 (-trusted-proxies)',
-                              'Trusted Proxies (-trusted-proxies)',
-                            ),
-                            hintText: '127.0.0.0/8,::1/128',
-                            helperText: i18n.pick(
-                              '用于提取真实客户端 IP，直接暴露公网时填 none',
-                              'CIDRs trusted for forwarded IPs, or "none"',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => _syncConfig(state),
-                        ),
-                        TextFormField(
-                          controller: _clientIpHeaderCtrl,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              '客户端真实 IP 请求头 (-client-ip-header)',
-                              'Client IP Header (-client-ip-header)',
-                            ),
-                            hintText: 'CF-Connecting-IP / X-Real-IP',
-                            helperText: i18n.pick(
-                              '反代/CDN 透传的单值 IP 请求头，留空默认使用 X-Forwarded-For',
-                              'Single-value proxy/CDN header (e.g. CF-Connecting-IP, Fastly-Client-IP)',
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) => _syncConfig(state),
-                        ),
-                      ],
-                    ),
-                          ],
-                        ),
-                      ),
+                    SignalAdvancedSection(
+                      busy: busy,
+                      tlsAuto: _tlsAuto,
+                      tlsCertCtrl: _tlsCertCtrl,
+                      tlsKeyCtrl: _tlsKeyCtrl,
+                      nodeSecretsFileCtrl: _nodeSecretsFileCtrl,
+                      boundKeysFileCtrl: _boundKeysFileCtrl,
+                      allowForceRekey: _allowForceRekey,
+                      allowAnonymousAgents: _allowAnonymousAgents,
+                      dev: _dev,
+                      portalOriginCtrl: _portalOriginCtrl,
+                      sandboxOriginCtrl: _sandboxOriginCtrl,
+                      allowSameSiteSandbox: _allowSameSiteSandbox,
+                      allowAllOrigins: _allowAllOrigins,
+                      maxIpConnsCtrl: _maxIpConnsCtrl,
+                      maxIpMsgsCtrl: _maxIpMsgsCtrl,
+                      trustedProxiesCtrl: _trustedProxiesCtrl,
+                      clientIpHeaderCtrl: _clientIpHeaderCtrl,
+                      onTlsAutoChanged: (v) {
+                        setState(() => _tlsAuto = v);
+                        _syncConfigNow(state);
+                      },
+                      onPickCert: () => unawaited(_pickCert(state)),
+                      onPickKey: () => unawaited(_pickKey(state)),
+                      onPickNodeSecretsFile: () =>
+                          unawaited(_pickNodeSecretsFile(state)),
+                      onPickBoundKeysFile: () =>
+                          unawaited(_pickBoundKeysFile(state)),
+                      onAllowForceRekeyChanged: (v) {
+                        setState(() => _allowForceRekey = v);
+                        _syncConfigNow(state);
+                      },
+                      onAllowAnonymousAgentsChanged: (v) {
+                        setState(() => _allowAnonymousAgents = v);
+                        _syncConfigNow(state);
+                      },
+                      onDevChanged: (v) {
+                        setState(() => _dev = v);
+                        _syncConfigNow(state);
+                      },
+                      onAllowSameSiteSandboxChanged: (v) {
+                        setState(() => _allowSameSiteSandbox = v);
+                        _syncConfigNow(state);
+                      },
+                      onAllowAllOriginsChanged: (v) {
+                        setState(() => _allowAllOrigins = v);
+                        _syncConfigNow(state);
+                      },
+                      onTextFieldChanged: () {
+                        setState(() {});
+                        _scheduleSyncConfig(state);
+                      },
                     ),
                   ],
                 ),
@@ -1270,196 +873,7 @@ class _SignalServerViewState extends State<SignalServerView> {
           const SizedBox(height: 24),
 
           // 3. Embedded Live Signal Logs
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            elevation: 0,
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: AnimatedBuilder(
-                animation: state.logNotifier,
-                builder: (context, _) {
-                  final logs = runtime.recentLogs;
-                  if (_signalLogsAutoScroll &&
-                      runtime.logVersion != _lastSignalLogVersion) {
-                    _lastSignalLogVersion = runtime.logVersion;
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted &&
-                          _signalLogsAutoScroll &&
-                          _signalLogScrollCtrl.hasClients) {
-                        _signalLogScrollCtrl.jumpTo(
-                          _signalLogScrollCtrl.position.maxScrollExtent,
-                        );
-                      }
-                    });
-                  }
-
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.receipt_long_rounded,
-                            color: Color(0xFF6366F1),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            i18n.pick(
-                              '信令服务实时日志',
-                              'Signal Live Logs',
-                            ),
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: _signalLogsAutoScroll
-                                ? i18n.t('logs_pause_scroll')
-                                : i18n.t('logs_resume_scroll'),
-                            icon: Icon(
-                              _signalLogsAutoScroll
-                                  ? Icons.pause_circle_outline_rounded
-                                  : Icons.play_circle_outline_rounded,
-                              color: _signalLogsAutoScroll
-                                  ? null
-                                  : Colors.orangeAccent,
-                            ),
-                            onPressed: () => setState(
-                              () => _signalLogsAutoScroll =
-                                  !_signalLogsAutoScroll,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: i18n.pick('复制信令日志', 'Copy Signal Logs'),
-                            icon: const Icon(Icons.copy_all_rounded),
-                            onPressed: () {
-                              unawaited(
-                                Clipboard.setData(
-                                  ClipboardData(text: logs.join('\n')),
-                                ),
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    i18n.pick(
-                                      '已复制信令日志到剪贴板',
-                                      'Copied to clipboard',
-                                    ),
-                                  ),
-                                  duration: const Duration(seconds: 1),
-                                ),
-                              );
-                            },
-                          ),
-                          IconButton(
-                            tooltip: i18n.pick('弹窗查看日志', 'Pop out Log Dialog'),
-                            icon: const Icon(Icons.open_in_new_rounded),
-                            onPressed: () {
-                              LiveLogDialog.show(
-                                context,
-                                title: i18n.t('logs_signal_node'),
-                                profileId: '__signal__',
-                                isSignal: true,
-                              );
-                            },
-                          ),
-                          IconButton(
-                            tooltip: i18n.pick('清空信令日志', 'Clear Signal Logs'),
-                            icon: const Icon(Icons.delete_sweep_outlined),
-                            onPressed: () => state.clearLogs('__signal__'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        height: 220,
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F172A),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: logs.isEmpty
-                            ? Center(
-                                child: Text(
-                                  i18n.pick(
-                                    '信令服务启动后，此处将实时流式输出调度日志...',
-                                    'Logs will stream here once Signal Server starts...',
-                                  ),
-                                  style: const TextStyle(
-                                    color: Colors.grey,
-                                    fontFamily: 'Consolas',
-                                    fontFamilyFallback: [
-                                      'Courier New',
-                                      'monospace',
-                                    ],
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              )
-                            : RepaintBoundary(
-                                child: ListView.builder(
-                                  controller: _signalLogScrollCtrl,
-                                  itemCount: logs.length,
-                                  itemBuilder: (ctx, idx) {
-                                    final line = logs[idx];
-                                    return InkWell(
-                                      borderRadius: BorderRadius.circular(6),
-                                      onTap: () {
-                                        unawaited(
-                                          Clipboard.setData(
-                                            ClipboardData(text: line),
-                                          ),
-                                        );
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  i18n.pick(
-                                                    '已复制该行日志',
-                                                    'Copied log line',
-                                                  ),
-                                                ),
-                                                duration: const Duration(
-                                                  seconds: 1,
-                                                ),
-                                              ),
-                                            );
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 1.5,
-                                        ),
-                                        child: Text(
-                                          line,
-                                          style: const TextStyle(
-                                            fontFamily: 'Consolas',
-                                            fontFamilyFallback: [
-                                              'Cascadia Mono',
-                                              'Courier New',
-                                              'monospace',
-                                            ],
-                                            fontSize: 12,
-                                            color: Color(0xFFE2E8F0),
-                                            height: 1.35,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
+          SignalLogPanel(state: state, runtime: runtime),
         ],
       ),
     );

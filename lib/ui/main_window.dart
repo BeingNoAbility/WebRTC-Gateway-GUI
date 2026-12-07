@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -144,7 +146,13 @@ class _MainWindowState extends State<MainWindow> {
                   if (remember) {
                     state.setCloseAction(CloseAction.minimizeToTray);
                   }
-                  await windowManager.hide();
+                  final desktop = DesktopService.instance;
+                  if (desktop != null) {
+                    await desktop.hideToTray();
+                  } else {
+                    state.setWindowVisible(false);
+                    await windowManager.hide();
+                  }
                 },
                 child: Text(i18n.pick('最小化到托盘', 'Minimize to Tray')),
               ),
@@ -191,32 +199,46 @@ class _MainWindowState extends State<MainWindow> {
     final state = context.read<AppState>();
     final uiScale = UiScaleTheme.of(context);
 
-    return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact =
-              constraints.maxWidth < (760 * uiScale.clamp(1.0, 1.35));
-          return Row(
-            children: [
-              _DesktopSidebar(
-                selectedIndex: nav.tabIndex,
-                runningCount: nav.runningCount,
-                signalRunning: nav.signalRunning,
-                locale: nav.locale,
-                compact: compact,
-                uiScale: uiScale,
-                onSelect: state.setTabIndex,
-                onOpenWizard: _openSetupWizard,
-                onToggleLocale: state.toggleLocale,
-              ),
-              Expanded(
-                child: _SmoothTabStack(
-                  selectedIndex: nav.tabIndex,
-                ),
-              ),
-            ],
-          );
-        },
+    final useMeta = Platform.isMacOS;
+    return CallbackShortcuts(
+      bindings: {
+        SingleActivator(LogicalKeyboardKey.digit1, control: !useMeta, meta: useMeta): () => state.setTabIndex(0),
+        SingleActivator(LogicalKeyboardKey.digit2, control: !useMeta, meta: useMeta): () => state.setTabIndex(1),
+        SingleActivator(LogicalKeyboardKey.digit3, control: !useMeta, meta: useMeta): () => state.setTabIndex(2),
+        SingleActivator(LogicalKeyboardKey.digit4, control: !useMeta, meta: useMeta): () => state.setTabIndex(3),
+        SingleActivator(LogicalKeyboardKey.digit5, control: !useMeta, meta: useMeta): () => state.setTabIndex(4),
+        SingleActivator(LogicalKeyboardKey.digit6, control: !useMeta, meta: useMeta): () => state.setTabIndex(5),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact =
+                  constraints.maxWidth < (760 * uiScale.clamp(1.0, 1.35));
+              return Row(
+                children: [
+                  _DesktopSidebar(
+                    selectedIndex: nav.tabIndex,
+                    runningCount: nav.runningCount,
+                    signalRunning: nav.signalRunning,
+                    locale: nav.locale,
+                    compact: compact,
+                    uiScale: uiScale,
+                    onSelect: state.setTabIndex,
+                    onOpenWizard: _openSetupWizard,
+                    onToggleLocale: state.toggleLocale,
+                  ),
+                  Expanded(
+                    child: _SmoothTabStack(
+                      selectedIndex: nav.tabIndex,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }

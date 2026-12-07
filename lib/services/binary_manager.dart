@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/i18n.dart';
+
 enum CoreRole { agent, signal }
 
 class BinaryInfo {
@@ -35,7 +37,18 @@ class _CachedBinaryEntry {
 }
 
 class BinaryManager {
-  static const supportedReleaseTag = 'v5.0.0';
+  /// Bundled / recommended upstream core release tag.
+  static const supportedReleaseTag = 'v5.0.2';
+
+  /// Compatible upstream SemVer display range (v5.0.x frozen CLI/env/metrics contract).
+  static const compatibleVersionLabel = 'v5.0.x';
+
+  static final RegExp _compatibleVersionPattern = RegExp(r'^v5\.0\.\d+$');
+
+  /// Returns true when [version] matches the frozen WebRTC-Gateway v5.0.x contract.
+  static bool isCompatibleCoreVersion(String? version) =>
+      version != null && _compatibleVersionPattern.hasMatch(version.trim());
+
   static const _keyCustomAgent = 'custom_agent_binary_path';
   static const _keyCustomSignal = 'custom_signal_binary_path';
 
@@ -181,9 +194,14 @@ class BinaryManager {
       );
     }
 
+    final i18n = AppI18n();
     final file = File(path);
     if (!await file.exists()) {
-      return BinaryInfo(path: path, exists: false, error: '核心程序不存在: $path');
+      return BinaryInfo(
+        path: path,
+        exists: false,
+        error: i18n.pick('核心程序不存在: $path', 'Core binary not found: $path'),
+      );
     }
 
     BinaryInfo checkRole(BinaryInfo info) {
@@ -197,7 +215,10 @@ class BinaryManager {
         exists: true,
         version: info.version,
         role: info.role,
-        error: '需要 ${expectedRole.name} 核心，找到 ${info.role!.name}',
+        error: i18n.pick(
+          '需要 ${expectedRole.name} 核心，找到 ${info.role!.name}',
+          'Expected ${expectedRole.name} core, found ${info.role!.name}',
+        ),
       );
     }
 
@@ -244,7 +265,9 @@ class BinaryManager {
       } on TimeoutException {
         process.kill(ProcessSignal.sigkill);
         await exit;
-        throw TimeoutException('核心版本检查超时');
+        throw TimeoutException(
+          i18n.pick('核心版本检查超时', 'Core version probe timed out'),
+        );
       } finally {
         await Future.wait([stdout.cancel(), stderr.cancel()])
             .timeout(const Duration(seconds: 1), onTimeout: () => const []);
@@ -260,9 +283,12 @@ class BinaryManager {
       };
       final version = match?.group(2);
       final error = exitCode != 0 || role == null
-          ? '未识别为 WebRTC Gateway 核心'
-          : version != supportedReleaseTag
-          ? '核心版本 $version 不兼容，需要 $supportedReleaseTag'
+          ? i18n.pick('未识别为 WebRTC Gateway 核心', 'Not a recognized WebRTC Gateway binary')
+          : !isCompatibleCoreVersion(version)
+          ? i18n.pick(
+              '核心版本 $version 不兼容，需要 $compatibleVersionLabel（推荐 $supportedReleaseTag）',
+              'Core version $version is incompatible (requires $compatibleVersionLabel, recommended $supportedReleaseTag)',
+            )
           : null;
       final info = BinaryInfo(
         path: path,
@@ -274,9 +300,17 @@ class BinaryManager {
       _inspectCache[path] = _CachedBinaryEntry(stat.modified, stat.size, info);
       return checkRole(info);
     } on TimeoutException {
-      return BinaryInfo(path: path, exists: true, error: '核心版本检查超时');
+      return BinaryInfo(
+        path: path,
+        exists: true,
+        error: i18n.pick('核心版本检查超时', 'Core version probe timed out'),
+      );
     } catch (_) {
-      return BinaryInfo(path: path, exists: true, error: '无法执行核心版本检查');
+      return BinaryInfo(
+        path: path,
+        exists: true,
+        error: i18n.pick('无法执行核心版本检查', 'Could not run core version check'),
+      );
     }
   }
 }

@@ -8,6 +8,7 @@ import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
+import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/gateway_share_service.dart';
 import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
 
@@ -237,8 +238,33 @@ void main() {
       );
       final pinnedUrl = firstState.pinnedPortalUrl;
       expect(pinnedUrl, contains('pk='));
+      expect(firstState.lastKnownPkHash, isNotNull);
+      expect(
+        GatewayShareService.pinnedUrlFromPkHash(
+          first,
+          firstState.lastKnownPkHash,
+        ),
+        pinnedUrl,
+      );
       expect(minted.url, contains(pinnedUrl!));
       await sharing.revoke(first, minted);
+
+      // Verify read-only state_file sync sees the real core revocation.
+      final revokedIds = await ConfigRepository.readRevokedCapabilityIds(
+        supervisor.resolveAgentStateFilePath(first),
+      );
+      expect(revokedIds, contains(minted.id));
+
+      // Verify chronological global log queue recorded both SIGNAL and agent lines.
+      expect(
+        supervisor.globalLogs.any((e) => e.sourceTag == 'SIGNAL'),
+        isTrue,
+      );
+      expect(
+        supervisor.globalLogs.any((e) => e.sourceTag == first.nodeId),
+        isTrue,
+      );
+
       await manager.setCustomAgentPath(agent);
       expect(await supervisor.stopAgent(first.id), isTrue);
       expect(

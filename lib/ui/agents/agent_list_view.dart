@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -8,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/secret_utils.dart';
 import '../../models/agent_profile.dart';
 import '../../models/runtime_state.dart';
 import '../../state/app_state.dart';
@@ -17,16 +17,6 @@ import 'agent_edit_dialog.dart';
 
 class AgentListView extends StatelessWidget {
   const AgentListView({super.key});
-
-  String _generateRandomPassword([int length = 14]) {
-    const chars =
-        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#%*';
-    final rand = Random.secure();
-    return List<String>.generate(
-      length,
-      (_) => chars[rand.nextInt(chars.length)],
-    ).join();
-  }
 
   Future<void> _startAgentWithSecurityCheck(
     BuildContext context,
@@ -91,7 +81,7 @@ class AgentListView extends StatelessWidget {
     );
 
     if (choice == 'protect') {
-      final pwd = _generateRandomPassword();
+      final pwd = generateVisitorPassword();
       final updated = profile.copyWith(accessSecret: pwd, allowPublic: false);
       state.updateProfile(updated);
       final started = await state.startAgent(updated);
@@ -162,12 +152,14 @@ class AgentListView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 16,
-            runSpacing: 12,
-            children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 16,
+              runSpacing: 12,
+              children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -255,6 +247,7 @@ class AgentListView extends StatelessWidget {
                 ],
               ),
             ],
+            ),
           ),
           const SizedBox(height: 20),
 
@@ -420,8 +413,12 @@ class _AgentCard extends StatelessWidget {
                 vertical: 2,
               ),
               decoration: BoxDecoration(
-                color: (isPublic ? Colors.amber : Colors.green)
-                    .withValues(alpha: 0.15),
+                color: (isPublic
+                        ? Colors.amber
+                        : hasPassword
+                        ? Colors.green
+                        : Colors.deepOrange)
+                    .withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
@@ -437,7 +434,7 @@ class _AgentCard extends StatelessWidget {
                       ? Colors.amber.shade800
                       : hasPassword
                       ? Colors.green
-                      : muted,
+                      : Colors.deepOrange.shade700,
                 ),
               ),
             ),
@@ -504,14 +501,55 @@ class _AgentCard extends StatelessWidget {
     final runtimeMeta = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '${i18n.pick("状态", "Status")}: $statusText',
-          style: TextStyle(
-            color: statusColor,
-            fontWeight: FontWeight.w600,
-            fontSize: 13,
+        if (isRunning)
+          AnimatedBuilder(
+            animation: state.metricsNotifier,
+            builder: (context, _) {
+              final registered =
+                  state.metricsService.getSignalingRegistered(profile.id);
+              final sample = state.metricsService.getLatest(profile.id);
+              final regColor = registered == true
+                  ? Colors.green
+                  : Colors.orange;
+              final regLabel = switch (registered) {
+                true => i18n.pick('已注册信令', 'Registered'),
+                false => i18n.pick('正在连接信令', 'Connecting...'),
+                null => statusText,
+              };
+              return Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${i18n.pick("状态", "Status")}: $regLabel',
+                    style: TextStyle(
+                      color: registered == null ? statusColor : regColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (sample != null)
+                    Text(
+                      i18n.pick(
+                        '· ${sample.activeSessions} 访客 / ${sample.activeStreams} 流',
+                        '· ${sample.activeSessions} sess / ${sample.activeStreams} str',
+                      ),
+                      style: TextStyle(color: muted, fontSize: 12),
+                    ),
+                ],
+              );
+            },
+          )
+        else
+          Text(
+            '${i18n.pick("状态", "Status")}: $statusText',
+            style: TextStyle(
+              color: statusColor,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
-        ),
         const SizedBox(height: 4),
         if (isRunning && runtime.metricsPort != null) ...[
           Text(
@@ -613,20 +651,36 @@ class _AgentCard extends StatelessWidget {
         },
       ),
       IconButton(
+        tooltip: i18n.pick('克隆节点', 'Clone Node'),
+        icon: const Icon(Icons.content_copy_rounded, size: 19),
+        onPressed: () {
+          final copy = state.duplicateProfile(profile);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                i18n.pick(
+                  '已克隆节点：${copy.name} (${copy.nodeId})',
+                  'Cloned node: ${copy.name} (${copy.nodeId})',
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+      IconButton(
         tooltip: isBusy
-            ? i18n.pick('运行中无法编辑，请先停止节点', 'Stop node before editing')
+            ? i18n.pick('查看运行中配置（只读）', 'View Running Config (Read-Only)')
             : i18n.pick('编辑配置', 'Edit'),
-        icon: const Icon(Icons.edit_outlined),
-        onPressed: isBusy
-            ? null
-            : () {
-                AgentEditDialog.show(
-                  context,
-                  profile: profile,
-                  existingProfiles: state.profiles,
-                  onSave: state.updateProfile,
-                );
-              },
+        icon: Icon(isBusy ? Icons.visibility_outlined : Icons.edit_outlined),
+        onPressed: () {
+          AgentEditDialog.show(
+            context,
+            profile: state.supervisor.activeAgentProfile(profile.id) ?? profile,
+            existingProfiles: state.profiles,
+            onSave: state.updateProfile,
+            readOnly: isBusy,
+          );
+        },
       ),
       IconButton(
         tooltip: isBusy
@@ -636,35 +690,65 @@ class _AgentCard extends StatelessWidget {
         onPressed: isBusy
             ? null
             : () {
+                var deleteKeys = false;
                 unawaited(
                   showDialog<void>(
                     context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: Text(
-                        i18n.pick('确认删除节点', 'Confirm Deletion'),
-                      ),
-                      content: Text(
-                        i18n.pick(
-                          '确定要删除 "${profile.name}" 吗？此操作无法撤销。',
-                          'Delete "${profile.name}"? This cannot be undone.',
+                    builder: (ctx) => StatefulBuilder(
+                      builder: (ctx, setDialogState) => AlertDialog(
+                        title: Text(
+                          i18n.pick('确认删除节点', 'Confirm Deletion'),
                         ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: Text(i18n.t('common_cancel')),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              i18n.pick(
+                                '确定要删除 "${profile.name}" 吗？此操作无法撤销。',
+                                'Delete "${profile.name}"? This cannot be undone.',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              value: deleteKeys,
+                              onChanged: (v) => setDialogState(
+                                () => deleteKeys = v ?? false,
+                              ),
+                              title: Text(
+                                i18n.pick(
+                                  '同时删除本地托管的 Ed25519 私钥与吊销状态文件',
+                                  'Also delete managed Ed25519 key & revocation state files',
+                                ),
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          ],
                         ),
-                        FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: Text(i18n.t('common_cancel')),
                           ),
-                          onPressed: () {
-                            unawaited(state.deleteProfile(profile.id));
-                            Navigator.of(ctx).pop();
-                          },
-                          child: Text(i18n.t('common_delete')),
-                        ),
-                      ],
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.redAccent,
+                            ),
+                            onPressed: () {
+                              unawaited(
+                                state.deleteProfile(
+                                  profile.id,
+                                  deleteIdentityFiles: deleteKeys,
+                                ),
+                              );
+                              Navigator.of(ctx).pop();
+                            },
+                            child: Text(i18n.t('common_delete')),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 );

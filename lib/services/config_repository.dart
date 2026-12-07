@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:yaml/yaml.dart';
@@ -164,10 +165,72 @@ class ConfigRepository {
           .convert(_bundle(includeSecrets: true));
       await file.parent.create(recursive: true);
       await temporary.writeAsString(content, flush: true);
+      if (!Platform.isWindows) {
+        try {
+          await Process.run('chmod', ['600', temporary.path]);
+        } catch (_) {}
+      }
       await temporary.rename(file.path);
       lastSaveError = null;
     } on FileSystemException catch (error) {
       lastSaveError = error.toString();
+    }
+  }
+
+  /// Resolves the managed per-profile identity/state directory under [dataDirectory].
+  Directory? agentDataDir(String profileId) {
+    final base = dataDirectory;
+    if (base == null || profileId.isEmpty) return null;
+    return Directory(
+      p.join(
+        base.path,
+        'agents',
+        sha256.convert(utf8.encode(profileId)).toString(),
+      ),
+    );
+  }
+
+  /// Deletes the managed per-profile Ed25519 key & capability state directory if present.
+  Future<void> deleteAgentDataDir(String profileId) async {
+    final dir = agentDataDir(profileId);
+    if (dir == null) return;
+    try {
+      if (await dir.exists()) {
+        await dir.delete(recursive: true);
+      }
+    } catch (_) {}
+  }
+
+  /// Read-only inspection of upstream `<state_file>` JSON so the GUI share ledger
+  /// stays synchronized with revocations performed via CLI or the Web Portal.
+  static Future<Set<String>> readRevokedCapabilityIds(
+    String stateFilePath,
+  ) async {
+    if (stateFilePath.trim().isEmpty) return const {};
+    try {
+      final file = File(stateFilePath);
+      if (!await file.exists()) return const {};
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return const {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return const {};
+      final revoked = decoded['revoked'];
+      if (revoked is! Map) return const {};
+      final nowUnix = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final activeRevoked = <String>{};
+      for (final entry in revoked.entries) {
+        final jti = entry.key;
+        final exp = entry.value;
+        if (jti is String && jti.isNotEmpty) {
+          final expInt = exp is num ? exp.toInt() : 0;
+          if (expInt == 0 || expInt > nowUnix) {
+            activeRevoked.add(jti);
+          }
+        }
+      }
+      return activeRevoked;
+    } catch (_) {
+      return const {};
     }
   }
 
@@ -214,6 +277,32 @@ class ConfigRepository {
   void removeIssuedShare(String jti) {
     _issuedShares.removeWhere((r) => r.id == jti);
     unawaited(save());
+  }
+
+  int pruneInactiveShares(String profileId) {
+    final before = _issuedShares.length;
+    _issuedShares.removeWhere(
+      (r) => r.profileId == profileId && (r.revoked || r.isExpired),
+    );
+    final removed = before - _issuedShares.length;
+    if (removed > 0) unawaited(save());
+    return removed;
+  }
+
+  int applyExternalRevocations(String profileId, Set<String> revokedJtis) {
+    if (revokedJtis.isEmpty) return 0;
+    var updated = 0;
+    for (var i = 0; i < _issuedShares.length; i++) {
+      final rec = _issuedShares[i];
+      if (rec.profileId == profileId &&
+          !rec.revoked &&
+          revokedJtis.contains(rec.id)) {
+        _issuedShares[i] = rec.copyWith(revoked: true);
+        updated++;
+      }
+    }
+    if (updated > 0) unawaited(save());
+    return updated;
   }
 
   AgentProfile? getById(String id) =>
