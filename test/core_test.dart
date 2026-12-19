@@ -1594,6 +1594,7 @@ node_secrets_file: 12345
         'https://portal.example.com%2f',
         'https://portal.example.com%09',
         'https://[fe80::1%25eth0]:8443',
+        'https://[fe80::1%eth0]:8443',
       ]) {
         expect(
           GatewayValidators.validatePortalUrl(badPortal),

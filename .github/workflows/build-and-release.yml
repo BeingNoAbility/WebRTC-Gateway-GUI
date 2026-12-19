@@ -99,7 +99,13 @@ jobs:
             fi
           )
           if [[ "$ARCHIVE_EXT" == .zip ]]; then
-            unzip -q "bin_upstream/$archive" -d bin_extract
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -q "bin_upstream/$archive" -d bin_extract
+            elif command -v 7z >/dev/null 2>&1; then
+              7z x -y -obin_extract "bin_upstream/$archive" >/dev/null
+            else
+              tar -xf "bin_upstream/$archive" -C bin_extract
+            fi
           else
             tar -xzf "bin_upstream/$archive" -C bin_extract
           fi

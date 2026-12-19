@@ -66,7 +66,11 @@ class GatewayValidators {
       final closeIdx = hostPort.indexOf(']');
       if (closeIdx <= 1) return null;
       final ipv6 = hostPort.substring(1, closeIdx);
-      if (InternetAddress.tryParse(ipv6)?.type != InternetAddressType.IPv6) {
+      // Reject RFC 4007 IPv6 zone IDs (`%...`) consistently across OSes; Dart's
+      // InternetAddress.tryParse accepts zone suffixes on macOS/Windows while
+      // upstream Go net.ParseIP rejects them.
+      if (ipv6.contains('%') ||
+          InternetAddress.tryParse(ipv6)?.type != InternetAddressType.IPv6) {
         return null;
       }
       final tail = hostPort.substring(closeIdx + 1);
