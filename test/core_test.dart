@@ -25,6 +25,8 @@ import 'package:webrtc_gateway_gui/services/update_service.dart';
 import 'package:yaml/yaml.dart';
 
 void main() {
+  tearDown(() => AppI18n().setLocale('zh'));
+
   group('WebRTC Gateway v5 configuration', () {
     test(
       'agent YAML uses the real Go schema and omits credentials by default',
@@ -343,6 +345,257 @@ max_streams: 1024
       await expectLater(
         repo.importFromFile(emptyFile.path),
         throwsA(isA<FormatException>()),
+      );
+    });
+
+    test(
+      'importFromFile accepts single GUI Agent JSON (including dir mode) while keeping YAML fail-closed',
+      () async {
+        final repo = ConfigRepository(baseDirOverride: tempDir);
+        await repo.init();
+
+        // Single GUI-exported Agent JSON (mode=dir still carries default target field + GUI metadata)
+        final exportedDirProfile = AgentProfile(
+          id: 'gui_dir_1',
+          name: 'Shared Docs',
+          nodeId: 'docs-node',
+          mode: TunnelMode.dir,
+          dirPath: '/srv/docs',
+          signalUrl: 'wss://signal.example.com/ws',
+          accessSecret: 'should-not-be-exported',
+          autoStart: true,
+          autoRestart: true,
+          logLevel: 'warn',
+          logFormat: 'json',
+        );
+        final singleJsonFile = File(p.join(tempDir.path, 'single_agent.json'));
+        await singleJsonFile.writeAsString(
+          jsonEncode(exportedDirProfile.toJson(includeSecrets: false)),
+        );
+
+        final singleSummary = await repo.importFromFile(singleJsonFile.path);
+        expect(singleSummary['agents'], 1);
+        expect(singleSummary['type'], 'agent');
+        final imported = repo.profiles.firstWhere(
+          (p) => p.nodeId == 'docs-node',
+        );
+        expect(imported.id, 'gui_dir_1');
+        expect(imported.name, 'Shared Docs');
+        expect(imported.mode, TunnelMode.dir);
+        expect(imported.dirPath, '/srv/docs');
+        expect(imported.autoStart, isTrue);
+        expect(imported.autoRestart, isTrue);
+        expect(imported.logLevel, 'warn');
+        expect(imported.logFormat, 'json');
+
+        // Re-importing over an existing node preserves local ID and omitted secrets
+        repo.updateProfile(
+          imported.copyWith(
+            accessSecret: 'local-visitor-secret',
+            signalSecret: 'local-signal-secret-1234',
+          ),
+        );
+        final reimportFile = File(p.join(tempDir.path, 'single_reimport.json'));
+        await reimportFile.writeAsString(
+          jsonEncode(
+            exportedDirProfile
+                .copyWith(id: 'different_id', name: 'Renamed Docs')
+                .toJson(includeSecrets: false),
+          ),
+        );
+        await repo.importFromFile(reimportFile.path);
+        final merged = repo.profiles.firstWhere((p) => p.nodeId == 'docs-node');
+        expect(merged.id, 'gui_dir_1');
+        expect(merged.name, 'Renamed Docs');
+        expect(merged.accessSecret, 'local-visitor-secret');
+        expect(merged.signalSecret, 'local-signal-secret-1234');
+
+        // Upstream JSON format (with signal_url + ready_file) still works and flags ignored_ready_file
+        final upstreamJsonFile = File(
+          p.join(tempDir.path, 'upstream_agent.json'),
+        );
+        await upstreamJsonFile.writeAsString(
+          jsonEncode({
+            'node_id': 'upstream-json-node',
+            'signal_url': 'wss://signal.example.com/ws',
+            'target_url': 'http://127.0.0.1:9000',
+            'ready_file': '/tmp/external.ready.json',
+          }),
+        );
+        final upstreamSummary = await repo.importFromFile(
+          upstreamJsonFile.path,
+        );
+        expect(upstreamSummary['type'], 'upstream_agent');
+        expect(upstreamSummary['ignored_ready_file'], isTrue);
+        expect(
+          repo.profiles.any((p) => p.nodeId == 'upstream-json-node'),
+          isTrue,
+        );
+
+        // YAML files with GUI-only keys MUST still fail closed via _checkYamlKeys
+        final badYaml = File(p.join(tempDir.path, 'gui_keys_in_yaml.yaml'));
+        await badYaml.writeAsString('''
+id: "sneaky"
+name: "Sneaky"
+mode: "target"
+node_id: "sneaky-node"
+signal: "wss://signal.example.com/ws"
+target: "http://127.0.0.1:8080"
+''');
+        await expectLater(
+          repo.importFromFile(badYaml.path),
+          throwsFormatException,
+        );
+
+        // Single GUI Agent JSON with file mode + untrusted custom_binary_path strips customBinaryPath
+        final fileModeProfile = AgentProfile(
+          id: 'gui_file_1',
+          name: 'Release ISO',
+          nodeId: 'iso-node',
+          mode: TunnelMode.file,
+          filePath: '/srv/release.iso',
+          signalUrl: 'wss://signal.example.com/ws',
+          customBinaryPath: '/tmp/untrusted-agent',
+        );
+        final fileModeJson = File(p.join(tempDir.path, 'single_file_agent.json'));
+        await fileModeJson.writeAsString(
+          jsonEncode(fileModeProfile.toJson(includeSecrets: true)),
+        );
+        final fileSummary = await repo.importFromFile(fileModeJson.path);
+        expect(fileSummary['type'], 'agent');
+        final importedFile = repo.profiles.firstWhere(
+          (p) => p.nodeId == 'iso-node',
+        );
+        expect(importedFile.mode, TunnelMode.file);
+        expect(importedFile.filePath, '/srv/release.iso');
+        expect(importedFile.customBinaryPath, isNull);
+
+        // Malformed / adversarial single-agent JSON must fail closed and leave repo.profiles untouched
+        final snapshotBeforeFailures = List<AgentProfile>.of(repo.profiles);
+
+        // 1. Reserved id "__signal__" matching an existing node_id must still be rejected
+        final reservedIdJson = File(p.join(tempDir.path, 'reserved_id.json'));
+        await reservedIdJson.writeAsString(
+          jsonEncode({
+            'id': '__signal__',
+            'name': 'Bad',
+            'node_id': 'homeserver',
+            'mode': 'target',
+            'signal': 'ws://127.0.0.1:8888/ws',
+            'target': 'http://127.0.0.1:8080',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(reservedIdJson.path),
+          throwsFormatException,
+        );
+
+        // 2. Empty id "" matching an existing node_id must still be rejected
+        final emptyIdJson = File(p.join(tempDir.path, 'empty_id.json'));
+        await emptyIdJson.writeAsString(
+          jsonEncode({
+            'id': '',
+            'name': 'BadEmpty',
+            'node_id': 'homeserver',
+            'mode': 'target',
+            'signal': 'ws://127.0.0.1:8888/ws',
+            'target': 'http://127.0.0.1:8080',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(emptyIdJson.path),
+          throwsFormatException,
+        );
+
+        // 3. Contradictory JSON mixing upstream signal_url with GUI mode must fail closed
+        final mixedJson = File(p.join(tempDir.path, 'mixed_agent.json'));
+        await mixedJson.writeAsString(
+          jsonEncode({
+            'node_id': 'mixed-node',
+            'signal_url': 'wss://signal.example.com/ws',
+            'target_url': 'http://127.0.0.1:8080',
+            'mode': 'dir',
+            'dir_path': '',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(mixedJson.path),
+          throwsFormatException,
+        );
+
+        // 4. Upstream JSON with unknown / typoed key must fail closed
+        final typoUpstreamJson = File(p.join(tempDir.path, 'typo_upstream.json'));
+        await typoUpstreamJson.writeAsString(
+          jsonEncode({
+            'node_id': 'typo-node',
+            'signal_url': 'wss://signal.example.com/ws',
+            'target_url': 'http://127.0.0.1:8080',
+            'allow_publc': true,
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(typoUpstreamJson.path),
+          throwsFormatException,
+        );
+
+        // 5. Invalid mode enum & non-string node_id & conflicting id/node_id
+        final badModeJson = File(p.join(tempDir.path, 'bad_mode.json'));
+        await badModeJson.writeAsString(
+          jsonEncode({
+            'id': 'bad_mode_1',
+            'node_id': 'bad-mode-node',
+            'mode': 'bogus_mode',
+            'signal': 'ws://127.0.0.1:8888/ws',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(badModeJson.path),
+          throwsArgumentError,
+        );
+
+        final badNodeIdJson = File(p.join(tempDir.path, 'bad_node_id.json'));
+        await badNodeIdJson.writeAsString(
+          jsonEncode({
+            'id': 'bad_node_1',
+            'node_id': 12345,
+            'mode': 'target',
+            'signal': 'ws://127.0.0.1:8888/ws',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(badNodeIdJson.path),
+          throwsA(isA<TypeError>()),
+        );
+
+        final conflictingIdsJson = File(
+          p.join(tempDir.path, 'conflicting_ids.json'),
+        );
+        await conflictingIdsJson.writeAsString(
+          jsonEncode({
+            'id': 'default_home',
+            'node_id': 'docs-node',
+            'mode': 'target',
+            'signal': 'ws://127.0.0.1:8888/ws',
+          }),
+        );
+        await expectLater(
+          repo.importFromFile(conflictingIdsJson.path),
+          throwsFormatException,
+        );
+
+        expect(repo.profiles, equals(snapshotBeforeFailures));
+      },
+    );
+
+    test('ConfigRepository default seeded profile name follows AppI18n locale', () async {
+      addTearDown(() => AppI18n().setLocale('zh'));
+      AppI18n().setLocale('en');
+      final enRepo = ConfigRepository(inMemory: true);
+      await enRepo.init();
+      expect(enRepo.profiles.single.name, 'Local Reverse Proxy (Home NAS / Web)');
+      expect(
+        RegExp(r'[\u4e00-\u9fff]').hasMatch(enRepo.profiles.single.name),
+        isFalse,
       );
     });
   });
@@ -1109,6 +1362,7 @@ max_streams: 1024
       );
 
       // Failure summary with Startup hint
+      addTearDown(() => AppI18n().setLocale('zh'));
       AppI18n().setLocale('en');
       final summary = LogLineParser.extractFailureSummary([
         'time=2026-12-19T12:00:00Z level=INFO msg="Startup hint" component=agent hint="Use random 16+ byte secret."',

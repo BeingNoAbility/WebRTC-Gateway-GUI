@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webrtc_gateway_gui/core/i18n.dart';
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
@@ -45,6 +46,8 @@ Future<SharedPreferences> _preferences() async {
 }
 
 void main() {
+  tearDown(() => AppI18n().setLocale('zh'));
+
   test(
     'core children inherit OS setup and only the selected profile secrets',
     () {
@@ -168,6 +171,219 @@ void main() {
       expect(manager.inspections, 0);
       expect(supervisor.hasActiveProcesses, isFalse);
     },
+  );
+
+  test(
+    'buildSignalArgs normalizes loopback metrics addresses and rejects non-loopback/malformed values',
+    () {
+      for (final entry in <String, String>{
+        ':9090': '127.0.0.1:9090',
+        '127.0.0.1:0': '127.0.0.1:0',
+        '127.0.0.1:9090': '127.0.0.1:9090',
+        'localhost:9091': '127.0.0.1:9091',
+        'LOCALHOST:9092': '127.0.0.1:9092',
+        '[::1]:9093': '127.0.0.1:9093',
+        '0.0.0.0:9094': '127.0.0.1:9094',
+        '[::]:9095': '127.0.0.1:9095',
+      }.entries) {
+        final args = ProcessSupervisor.buildSignalArgs(
+          SignalServerConfig(metricsAddr: entry.key),
+        );
+        expect(
+          args,
+          containsAllInOrder(['-metrics-addr', entry.value]),
+          reason: 'Expected ${entry.key} -> ${entry.value}',
+        );
+      }
+
+      final emptyArgs = ProcessSupervisor.buildSignalArgs(
+        SignalServerConfig(metricsAddr: '   '),
+      );
+      expect(emptyArgs, isNot(contains('-metrics-addr')));
+
+      for (final bad in [
+        '192.168.1.5:9090',
+        'example.com:9090',
+        '[127.0.0.1]:9090',
+        '[localhost]:9090',
+        '::1:9090',
+        '127.0.0.1:65536',
+        '127.0.0.1:abc',
+        '9090',
+      ]) {
+        expect(
+          () => ProcessSupervisor.buildSignalArgs(
+            SignalServerConfig(metricsAddr: bad),
+          ),
+          throwsFormatException,
+          reason: 'Should reject invalid metricsAddr: $bad',
+        );
+      }
+    },
+  );
+
+  test(
+    'ProcessSupervisor emits localized English errors without Chinese when locale is en',
+    () async {
+      addTearDown(() => AppI18n().setLocale('zh'));
+      AppI18n().setLocale('en');
+      final hasChinese = RegExp(r'[\u4e00-\u9fff]');
+
+      final manager = _GatedBinaryManager(await _preferences());
+      final supervisor = ProcessSupervisor(manager);
+      addTearDown(supervisor.dispose);
+
+      // 1. Non-loopback metricsAddr
+      expect(
+        () => ProcessSupervisor.buildSignalArgs(
+          SignalServerConfig(metricsAddr: '192.168.1.10:9090'),
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('loopback'), isNot(matches(hasChinese))),
+          ),
+        ),
+      );
+
+      // 2. Invalid signal listening port (port 0 or malformed)
+      for (final badAddr in ['127.0.0.1:0', '127.0.0.1:70000', 'bad-addr']) {
+        expect(
+          await supervisor.startSignalServer(SignalServerConfig(addr: badAddr)),
+          isFalse,
+        );
+        final err = supervisor.getSignalState().lastError ?? '';
+        expect(err, isNotEmpty);
+        expect(err, isNot(matches(hasChinese)), reason: 'badAddr=$badAddr');
+      }
+
+      // 3. Identity key == state file
+      final dupPathAgent = AgentProfile(
+        id: 'dup-path',
+        name: 'Dup',
+        accessSecret: 'visitor',
+        identityKey: p.join('dir', 'same.pem'),
+        stateFile: p.join('dir', 'same.pem'),
+      );
+      expect(await supervisor.startAgent(dupPathAgent), isFalse);
+      final dupErr = supervisor.getOrCreateState(dupPathAgent.id).lastError ?? '';
+      expect(dupErr, contains('different files'));
+      expect(dupErr, isNot(matches(hasChinese)));
+
+      // 4. Capability command validation & guards
+      final signalIdAgent = AgentProfile(
+        id: '__signal__',
+        name: 'Bad',
+        accessSecret: 'visitor',
+      );
+      await expectLater(
+        supervisor.runAgentCommand(signalIdAgent, ['-mint-link', '1h']),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            isNot(matches(hasChinese)),
+          ),
+        ),
+      );
+
+      final ephemeralAgent = AgentProfile(
+        id: 'eph',
+        name: 'Eph',
+        ephemeralIdentity: true,
+        accessSecret: 'visitor',
+      );
+      await expectLater(
+        supervisor.runAgentCommand(ephemeralAgent, ['-mint-link', '1h']),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('Ephemeral'), isNot(matches(hasChinese))),
+          ),
+        ),
+      );
+
+      for (final badCmd in <List<String>>[
+        ['-unknown', '1h'],
+        ['-revoke-cap', 'jti1', 'extra'],
+        ['-mint-link', '1h', '-mint-path'],
+        ['-mint-link', '1h', '-bogus-flag'],
+      ]) {
+        await expectLater(
+          supervisor.runAgentCommand(ephemeralAgent, badCmd),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => '${e.message}',
+              'message',
+              isNot(matches(hasChinese)),
+            ),
+          ),
+          reason: 'badCmd=$badCmd',
+        );
+      }
+
+      // 5. Missing/invalid binary fallback message
+      manager.agentPath.complete('/nonexistent/agent');
+      final validAgent = AgentProfile(
+        id: 'missing-bin',
+        name: 'Missing',
+        accessSecret: 'visitor',
+      );
+      expect(await supervisor.startAgent(validAgent), isFalse);
+      final binErr = supervisor.getOrCreateState(validAgent.id).lastError ?? '';
+      expect(binErr, contains('Core binary cannot run'));
+      expect(binErr, isNot(matches(hasChinese)));
+    },
+  );
+
+  test(
+    'startSignalServer reports occupied listening port in English when locale is en',
+    () async {
+      addTearDown(() => AppI18n().setLocale('zh'));
+      AppI18n().setLocale('en');
+
+      final dir = Directory.systemTemp.createTempSync('webrtc_port_busy_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final occupied = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(occupied.close);
+
+      final stubSignal = File(p.join(dir.path, 'fake_signal_ok.sh'));
+      await stubSignal.writeAsString('''#!/bin/sh
+for arg in "\$@"; do
+  if [ "\$arg" = "-version" ]; then
+    echo "webrtc-gateway-signal v5.1.0"
+    exit 0
+  fi
+  if [ "\$arg" = "-check" ]; then
+    exit 0
+  fi
+done
+exit 0
+''');
+      await Process.run('chmod', ['755', stubSignal.path]);
+
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomSignalPath(stubSignal.path);
+      final supervisor = ProcessSupervisor(manager, dataDirectory: dir.path);
+      addTearDown(supervisor.dispose);
+
+      final started = await supervisor.startSignalServer(
+        SignalServerConfig(
+          addr: '127.0.0.1:${occupied.port}',
+          signalSecret: 'occupied-port-test-secret',
+          metricsAddr: '',
+        ),
+      );
+      expect(started, isFalse);
+      final err = supervisor.getSignalState().lastError ?? '';
+      expect(err, contains('already in use'));
+      expect(err, contains('127.0.0.1:${occupied.port}'));
+      expect(RegExp(r'[\u4e00-\u9fff]').hasMatch(err), isFalse);
+    },
+    skip: Platform.isWindows,
   );
 
   final bin = p.absolute('bin');
@@ -773,6 +989,93 @@ wait \$!
       );
       expect(await supervisor.stopAgent(profile.id), isTrue);
       expect(state.status, ProcessStatus.stopped);
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    '_ChildProcess._terminate escalates to SIGKILL after 6s timeout when child ignores stdin EOF and SIGTERM',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('webrtc_sigkill_test_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final healthServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() => healthServer.close(force: true));
+      healthServer.listen((req) {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'status': 'ok',
+              'version': 'v5.1.0',
+              'node': 'stubborn-node',
+            }),
+          )
+          ..close();
+      });
+
+      final stubStubborn = File(p.join(dir.path, 'fake_agent_stubborn.sh'));
+      await stubStubborn.writeAsString('''#!/bin/sh
+ready=""
+prev=""
+for arg in "\$@"; do
+  if [ "\$prev" = "-ready-file" ]; then
+    ready="\$arg"
+  fi
+  if [ "\$arg" = "-version" ]; then
+    echo "webrtc-gateway-agent v5.1.0"
+    exit 0
+  fi
+  if [ "\$arg" = "-check" ]; then
+    exit 0
+  fi
+  prev="\$arg"
+done
+trap '' TERM
+if [ -n "\$ready" ]; then
+  printf '{"component":"agent","pid":%d,"version":"v5.1.0","node":"stubborn-node","pk_hash":"AbCdEfGhIjKlMnOpQrStUv","metrics_addr":"127.0.0.1:${healthServer.port}"}\n' "\$\$" > "\$ready"
+fi
+while :; do
+  sleep 1
+done
+''');
+      await Process.run('chmod', ['755', stubStubborn.path]);
+
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomAgentPath(stubStubborn.path);
+      final supervisor = ProcessSupervisor(manager, dataDirectory: dir.path);
+      addTearDown(supervisor.dispose);
+
+      final profile = AgentProfile(
+        id: 'stubborn_v51',
+        name: 'Stubborn v5.1',
+        nodeId: 'stubborn-node',
+        mode: TunnelMode.target,
+        target: 'http://127.0.0.1:8080',
+        signalUrl: 'ws://127.0.0.1:8888/ws',
+        accessSecret: 'visitor-pass',
+      );
+      final started = await supervisor.startAgent(profile);
+      final state = supervisor.getOrCreateState(profile.id);
+      expect(started, isTrue, reason: state.lastError);
+      final pid = state.pid;
+      expect(pid, isNotNull);
+
+      final sw = Stopwatch()..start();
+      expect(await supervisor.stopAgent(profile.id), isTrue);
+      sw.stop();
+
+      expect(state.status, ProcessStatus.stopped);
+      // Must wait through the 6-second SIGTERM grace period before SIGKILL escalation.
+      expect(sw.elapsed, greaterThanOrEqualTo(const Duration(seconds: 6)));
+      expect(sw.elapsed, lessThan(const Duration(seconds: 12)));
+      // Verify the OS process is actually gone (reaped, not still alive).
+      final probe = Process.runSync('kill', ['-0', '$pid']);
+      expect(probe.exitCode, isNot(0));
     },
     skip: Platform.isWindows,
   );

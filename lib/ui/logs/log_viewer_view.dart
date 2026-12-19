@@ -268,64 +268,16 @@ class _LogViewerViewState extends State<LogViewerView> {
               ),
             ),
             const SizedBox(height: 10),
-            AnimatedBuilder(
-              animation: state.logNotifier,
-              builder: (context, _) {
-                final totalCount = _collectRawLogs(state, selectedId).length;
-                final filteredCount =
-                    _collectFilteredLogs(state, selectedId).length;
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ChoiceChip(
-                      label: Text(i18n.pick('全部', 'All')),
-                      selected: _levelFilter == _LogLevelFilter.all,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setState(() => _levelFilter = _LogLevelFilter.all),
-                    ),
-                    ChoiceChip(
-                      label: Text(i18n.pick('仅错误', 'Errors')),
-                      selected: _levelFilter == _LogLevelFilter.error,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setState(() => _levelFilter = _LogLevelFilter.error),
-                    ),
-                    ChoiceChip(
-                      label: Text(i18n.pick('仅警告', 'Warnings')),
-                      selected: _levelFilter == _LogLevelFilter.warn,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setState(() => _levelFilter = _LogLevelFilter.warn),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      filteredCount == totalCount
-                          ? i18n.pick('共 $totalCount 条', '$totalCount lines')
-                          : i18n.pick(
-                              '显示 $filteredCount / $totalCount 条',
-                              'Showing $filteredCount / $totalCount',
-                            ),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-
             Expanded(
               child: AnimatedBuilder(
                 animation: state.logNotifier,
                 builder: (context, _) {
-                  final logs = _collectFilteredLogs(state, selectedId);
-                  final signature = _computeLogSignature(state, selectedId);
+                  final rawLogs = _collectRawLogs(state, selectedId);
+                  final totalCount = rawLogs.length;
                   final query = _searchCtrl.text.trim().toLowerCase();
+                  final logs = _filterLogs(rawLogs, query: query);
+                  final filteredCount = logs.length;
+                  final signature = _computeLogSignature(state, selectedId);
 
                   if (signature != _lastCompositeSignature ||
                       selectedId != _lastSelectedId ||
@@ -342,96 +294,162 @@ class _LogViewerViewState extends State<LogViewerView> {
                     }
                   }
 
-                  return Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0F172A),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.blueAccent.withValues(alpha: 0.2),
-                      ),
-                    ),
-                    child: logs.isEmpty
-                        ? Center(
-                            child: Text(
-                              i18n.t('logs_empty'),
-                              style: const TextStyle(
-                                color: Colors.grey,
-                                fontFamily: 'Consolas',
-                                fontFamilyFallback: [
-                                  'Courier New',
-                                  'monospace',
-                                ],
-                              ),
-                            ),
-                          )
-                        : RepaintBoundary(
-                            child: ListView.builder(
-                              controller: _scrollCtrl,
-                              itemCount: logs.length,
-                              itemBuilder: (context, index) {
-                                final line = logs[index];
-                                final level = LogLineParser.detectLevel(line);
-                                final textColor = switch (level) {
-                                  ParsedLogLevel.error =>
-                                    const Color(0xFFF87171),
-                                  ParsedLogLevel.warn =>
-                                    const Color(0xFFFBBF24),
-                                  ParsedLogLevel.debug =>
-                                    const Color(0xFF60A5FA),
-                                  ParsedLogLevel.info ||
-                                  ParsedLogLevel.unknown =>
-                                    (line.contains('P2P') ||
-                                            line.contains('connected') ||
-                                            line.contains('registered'))
-                                        ? const Color(0xFF38BDF8)
-                                        : const Color(0xFFE2E8F0),
-                                };
-
-                                return InkWell(
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    unawaited(
-                                      Clipboard.setData(
-                                        ClipboardData(text: line),
-                                      ),
-                                    );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          i18n.pick(
-                                            '已复制该行日志',
-                                            'Copied log line',
-                                          ),
-                                        ),
-                                        duration: const Duration(seconds: 1),
-                                      ),
-                                    );
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 2.0,
-                                    ),
-                                    child: Text(
-                                      line,
-                                      style: TextStyle(
-                                        fontFamily: 'Consolas',
-                                        fontFamilyFallback: const [
-                                          'Cascadia Mono',
-                                          'Courier New',
-                                          'monospace',
-                                        ],
-                                        fontSize: 12.5,
-                                        color: textColor,
-                                        height: 1.35,
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          ChoiceChip(
+                            label: Text(i18n.pick('全部', 'All')),
+                            selected: _levelFilter == _LogLevelFilter.all,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(
+                              () => _levelFilter = _LogLevelFilter.all,
                             ),
                           ),
+                          ChoiceChip(
+                            label: Text(i18n.pick('仅错误', 'Errors')),
+                            selected: _levelFilter == _LogLevelFilter.error,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(
+                              () => _levelFilter = _LogLevelFilter.error,
+                            ),
+                          ),
+                          ChoiceChip(
+                            label: Text(i18n.pick('仅警告', 'Warnings')),
+                            selected: _levelFilter == _LogLevelFilter.warn,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) => setState(
+                              () => _levelFilter = _LogLevelFilter.warn,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            filteredCount == totalCount
+                                ? i18n.pick(
+                                    '共 $totalCount 条',
+                                    '$totalCount lines',
+                                  )
+                                : i18n.pick(
+                                    '显示 $filteredCount / $totalCount 条',
+                                    'Showing $filteredCount / $totalCount',
+                                  ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0F172A),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.blueAccent.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: logs.isEmpty
+                              ? Center(
+                                  child: Text(
+                                    i18n.t('logs_empty'),
+                                    style: const TextStyle(
+                                      color: Colors.grey,
+                                      fontFamily: 'Consolas',
+                                      fontFamilyFallback: [
+                                        'Courier New',
+                                        'monospace',
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : RepaintBoundary(
+                                  child: ListView.builder(
+                                    controller: _scrollCtrl,
+                                    itemCount: logs.length,
+                                    itemBuilder: (context, index) {
+                                      final line = logs[index];
+                                      final level = LogLineParser.detectLevel(
+                                        line,
+                                      );
+                                      final textColor = switch (level) {
+                                        ParsedLogLevel.error => const Color(
+                                          0xFFF87171,
+                                        ),
+                                        ParsedLogLevel.warn => const Color(
+                                          0xFFFBBF24,
+                                        ),
+                                        ParsedLogLevel.debug => const Color(
+                                          0xFF60A5FA,
+                                        ),
+                                        ParsedLogLevel.info ||
+                                        ParsedLogLevel.unknown =>
+                                          (line.contains('P2P') ||
+                                                  line.contains('connected') ||
+                                                  line.contains('registered'))
+                                              ? const Color(0xFF38BDF8)
+                                              : const Color(0xFFE2E8F0),
+                                      };
+
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(6),
+                                        onTap: () {
+                                          unawaited(
+                                            Clipboard.setData(
+                                              ClipboardData(text: line),
+                                            ),
+                                          );
+                                          ScaffoldMessenger.of(
+                                            context,
+                                          ).showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                i18n.pick(
+                                                  '已复制该行日志',
+                                                  'Copied log line',
+                                                ),
+                                              ),
+                                              duration: const Duration(
+                                                seconds: 1,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 2.0,
+                                          ),
+                                          child: Text(
+                                            line,
+                                            style: TextStyle(
+                                              fontFamily: 'Consolas',
+                                              fontFamilyFallback: const [
+                                                'Cascadia Mono',
+                                                'Courier New',
+                                                'monospace',
+                                              ],
+                                              fontSize: 12.5,
+                                              color: textColor,
+                                              height: 1.35,
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -479,9 +497,13 @@ class _LogViewerViewState extends State<LogViewerView> {
     }
   }
 
-  List<String> _collectFilteredLogs(AppState state, String? selectedId) {
-    Iterable<String> logs = _collectRawLogs(state, selectedId);
+  List<String> _filterLogs(List<String> rawLogs, {String? query}) {
+    final normalizedQuery = query ?? _searchCtrl.text.trim().toLowerCase();
+    if (_levelFilter == _LogLevelFilter.all && normalizedQuery.isEmpty) {
+      return rawLogs;
+    }
 
+    Iterable<String> logs = rawLogs;
     switch (_levelFilter) {
       case _LogLevelFilter.all:
         break;
@@ -491,10 +513,12 @@ class _LogViewerViewState extends State<LogViewerView> {
         logs = logs.where(_isWarnLine);
     }
 
-    final query = _searchCtrl.text.trim().toLowerCase();
-    if (query.isNotEmpty) {
-      logs = logs.where((l) => l.toLowerCase().contains(query));
+    if (normalizedQuery.isNotEmpty) {
+      logs = logs.where((l) => l.toLowerCase().contains(normalizedQuery));
     }
     return logs.toList(growable: false);
   }
+
+  List<String> _collectFilteredLogs(AppState state, String? selectedId) =>
+      _filterLogs(_collectRawLogs(state, selectedId));
 }

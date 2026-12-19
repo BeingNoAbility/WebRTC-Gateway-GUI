@@ -748,7 +748,10 @@ class _SignalServerViewState extends State<SignalServerView> {
                               'HTTP/WS 监听地址 (-addr)',
                               'Listen Address (-addr)',
                             ),
-                            hintText: '127.0.0.1:8888 或 0.0.0.0:8888',
+                            hintText: i18n.pick(
+                              '127.0.0.1:8888 或 0.0.0.0:8888',
+                              '127.0.0.1:8888 or 0.0.0.0:8888',
+                            ),
                             border: const OutlineInputBorder(),
                             prefixIcon: const Icon(
                               Icons.settings_input_component_rounded,

@@ -641,8 +641,10 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                           ),
                           decoration: InputDecoration(
                             isDense: true,
-                            hintText:
-                                'wss://signal.example.com/ws/agent 或 turn:relay.example.com:3478?transport=udp',
+                            hintText: i18n.pick(
+                              'wss://signal.example.com/ws/agent 或 turn:relay.example.com:3478?transport=udp',
+                              'wss://signal.example.com/ws/agent or turn:relay.example.com:3478?transport=udp',
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),

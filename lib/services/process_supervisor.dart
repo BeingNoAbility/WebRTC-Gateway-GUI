@@ -43,7 +43,6 @@ class _CoreSession extends _CoreOperation {
   final AgentProfile? agent;
   final SignalServerConfig? signal;
   String? binaryPath;
-  bool supportsV51 = false;
   String? readyFilePath;
   Directory? tempReadyDir;
   bool ready = false;
@@ -128,40 +127,28 @@ class _ChildProcess {
   Future<void> terminate() => _termination ??= _terminate();
 
   Future<void> _terminate() async {
-    if (_exited) {
-      if (exitOnStdinEof) await _closeStdinSafely();
-      return;
-    }
     if (exitOnStdinEof) {
       await _closeStdinSafely();
-      if (!Platform.isWindows) {
-        process.kill(ProcessSignal.sigterm);
-      }
-      try {
-        await exit.timeout(const Duration(seconds: 6));
-        return;
-      } on TimeoutException {
-        if (Platform.isWindows) {
-          process.kill();
-        } else {
-          process.kill(ProcessSignal.sigkill);
-        }
-        // Keep ownership until the operating system confirms the child exited.
-        await exit;
-        return;
-      }
     }
-    if (Platform.isWindows) {
+    if (_exited) return;
+
+    if (!Platform.isWindows) {
+      process.kill(ProcessSignal.sigterm);
+    } else if (!exitOnStdinEof) {
       // Dart terminates Windows processes directly. It does not send SIGTERM.
       process.kill();
       await exit;
       return;
     }
-    process.kill(ProcessSignal.sigterm);
+
     try {
       await exit.timeout(const Duration(seconds: 6));
     } on TimeoutException {
-      process.kill(ProcessSignal.sigkill);
+      if (Platform.isWindows) {
+        process.kill();
+      } else {
+        process.kill(ProcessSignal.sigkill);
+      }
       // Keep ownership until the operating system confirms the child exited.
       await exit;
     }
@@ -385,14 +372,22 @@ class ProcessSupervisor {
   static String _loopbackMetricsAddr(String rawAddress) {
     final address = rawAddress.trim();
     if (address.isEmpty) return '';
-    final match = RegExp(
-      r'^(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0|\[::\])?:(\d+)$',
-    ).firstMatch(address);
-    final port = int.tryParse(match?.group(1) ?? '');
-    if (port == null || port > 65535) {
-      throw const FormatException('指标监听地址必须为本机地址，例如 127.0.0.1:9090');
+    final parsed = GatewayValidators.parseListenAddr(address);
+    final host = parsed?.host.toLowerCase();
+    const allowedHosts = {'', '127.0.0.1', 'localhost', '::1', '0.0.0.0', '::'};
+    final isBracketed = address.startsWith('[');
+    final isIpv6Host = host == '::1' || host == '::';
+    if (parsed == null ||
+        !allowedHosts.contains(host) ||
+        isIpv6Host != isBracketed) {
+      throw FormatException(
+        AppI18n().pick(
+          '指标监听地址必须为本机地址，例如 127.0.0.1:9090',
+          'Metrics listen address must be a loopback address, e.g. 127.0.0.1:9090',
+        ),
+      );
     }
-    return '127.0.0.1:$port';
+    return '127.0.0.1:${parsed.port}';
   }
 
   AgentProfile _agentSnapshot(AgentProfile profile) {
@@ -511,7 +506,6 @@ class ProcessSupervisor {
       );
       final path = binaryInfo.path;
       session.binaryPath = path;
-      session.supportsV51 = binaryInfo.supportsV51;
 
       // Omit -log-level during -check so upstream INFO-level `Startup hint`
       // and `Config check OK` (with identity=pk:...) are never silenced.
@@ -663,6 +657,7 @@ class ProcessSupervisor {
         ready = await Future.any([
           _awaitReadiness(
             session,
+            child,
             metricsAddress: usesMetrics ? metricsAddress.future : null,
             signalUri: signalUri,
             isCancelled: () => readinessCancelled,
@@ -714,7 +709,12 @@ class ProcessSupervisor {
     final key = profile.identityKey;
     final state = profile.stateFile;
     if (key.isEmpty || state.isEmpty) return;
-    const error = FormatException('节点身份密钥和能力链接状态必须使用不同的文件');
+    final error = FormatException(
+      AppI18n().pick(
+        '节点身份密钥和能力链接状态必须使用不同的文件',
+        'Agent identity key and capability state must use different files',
+      ),
+    );
     if (p.equals(key, state)) throw error;
     try {
       final resolved = await Future.wait([
@@ -863,6 +863,52 @@ class ProcessSupervisor {
     return null;
   }
 
+  Future<bool> _pollHealthUntilReady(
+    _CoreSession session,
+    _ChildProcess child,
+    Stopwatch deadline, {
+    required int? metricsPort,
+    required Uri? signalUri,
+    required bool Function() isCancelled,
+    String? readyPkHash,
+    Duration pollInterval = const Duration(milliseconds: 90),
+  }) async {
+    // Upstream v5.0+ exposes /healthz on the loopback signal metrics listener too,
+    // which avoids self-signed LAN TLS failures when `-tls-auto` binds a non-loopback IP.
+    final uri = metricsPort != null
+        ? Uri.http('127.0.0.1:$metricsPort', '/healthz')
+        : signalUri!;
+    while (!session.isStopping &&
+        !session.finished.isCompleted &&
+        !child.hasExited &&
+        !isCancelled() &&
+        deadline.elapsed < _startupTimeout) {
+      final health = await _isHealthy(uri, agent: session.agent);
+      if (health.healthy) {
+        if (session.isStopping ||
+            session.finished.isCompleted ||
+            isCancelled()) {
+          return false;
+        }
+        session.state.metricsPort = metricsPort;
+        final effectivePk = readyPkHash ?? health.pkHash;
+        if (session.agent != null &&
+            effectivePk != null &&
+            (readyPkHash != null || session.state.pinnedPortalUrl == null)) {
+          session.state.lastKnownPkHash = effectivePk;
+          session.state.pinnedPortalUrl =
+              GatewayShareService.pinnedUrlFromPkHash(
+                session.agent!,
+                effectivePk,
+              );
+        }
+        return true;
+      }
+      await Future<void>.delayed(pollInterval);
+    }
+    return false;
+  }
+
   Future<bool> _awaitV51Readiness(
     _CoreSession session,
     _ChildProcess child, {
@@ -885,42 +931,21 @@ class ProcessSupervisor {
 
     // Two-phase readiness: WriteReadyFile precedes `go httpSrv.Serve(ln)`,
     // so poll /healthz within the remaining deadline window.
-    final uri = readyData.metricsPort != null
-        ? Uri.http('127.0.0.1:${readyData.metricsPort}', '/healthz')
-        : signalUri!;
-    while (!session.isStopping &&
-        !session.finished.isCompleted &&
-        !child.hasExited &&
-        !isCancelled() &&
-        deadline.elapsed < _startupTimeout) {
-      final health = await _isHealthy(uri, agent: session.agent);
-      if (health.healthy) {
-        if (session.isStopping ||
-            session.finished.isCompleted ||
-            isCancelled()) {
-          return false;
-        }
-        session.state.metricsPort = readyData.metricsPort;
-        if (session.agent != null) {
-          final effectivePk = readyData.pkHash ?? health.pkHash;
-          if (effectivePk != null) {
-            session.state.lastKnownPkHash = effectivePk;
-            session.state.pinnedPortalUrl =
-                GatewayShareService.pinnedUrlFromPkHash(
-                  session.agent!,
-                  effectivePk,
-                );
-          }
-        }
-        return true;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 90));
-    }
-    return false;
+    return _pollHealthUntilReady(
+      session,
+      child,
+      deadline,
+      metricsPort: readyData.metricsPort,
+      signalUri: signalUri,
+      isCancelled: isCancelled,
+      readyPkHash: readyData.pkHash,
+      pollInterval: const Duration(milliseconds: 90),
+    );
   }
 
   Future<bool> _awaitReadiness(
-    _CoreSession session, {
+    _CoreSession session,
+    _ChildProcess child, {
     required Future<int>? metricsAddress,
     required Uri? signalUri,
     required bool Function() isCancelled,
@@ -930,52 +955,37 @@ class ProcessSupervisor {
         ? null
         : await Future.any([
             metricsAddress,
+            child.exit.then<int?>((_) => null),
+            session.stopped.future.then<int?>((_) => null),
             session.finished.future.then<int?>((_) => null),
           ]).timeout(_startupTimeout, onTimeout: () => null);
     if (metricsAddress != null && metricsPort == null) return false;
-    // Upstream v5.0+ exposes /healthz on the loopback signal metrics listener too,
-    // which avoids self-signed LAN TLS failures when `-tls-auto` binds a non-loopback IP.
-    final uri = metricsPort != null
-        ? Uri.http('127.0.0.1:$metricsPort', '/healthz')
-        : signalUri!;
-    while (!session.isStopping &&
-        !session.finished.isCompleted &&
-        !isCancelled() &&
-        deadline.elapsed < _startupTimeout) {
-      final health = await _isHealthy(uri, agent: session.agent);
-      if (health.healthy) {
-        if (session.isStopping ||
-            session.finished.isCompleted ||
-            isCancelled()) {
-          return false;
-        }
-        session.state.metricsPort = metricsPort;
-        if (session.agent != null &&
-            session.state.pinnedPortalUrl == null &&
-            health.pkHash != null) {
-          session.state.lastKnownPkHash = health.pkHash;
-          session.state.pinnedPortalUrl =
-              GatewayShareService.pinnedUrlFromPkHash(
-                session.agent!,
-                health.pkHash,
-              );
-        }
-        return true;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-    }
-    return false;
+    return _pollHealthUntilReady(
+      session,
+      child,
+      deadline,
+      metricsPort: metricsPort,
+      signalUri: signalUri,
+      isCancelled: isCancelled,
+      pollInterval: const Duration(milliseconds: 120),
+    );
   }
 
   static Uri _signalHealthUri(SignalServerConfig config) {
     final address = config.addr.trim();
-    final authority = RegExp(r'^(?:\[[^\]]+\]|[^:/?#@\s]*):(\d+)$')
-        .firstMatch(address);
-    final port = int.tryParse(authority?.group(1) ?? '');
-    if (port == null || port < 1 || port > 65535) {
-      throw const FormatException('信令服务必须使用有效且固定的监听端口');
+    final parsed = GatewayValidators.parseListenAddr(address);
+    final invalidPortError = FormatException(
+      AppI18n().pick(
+        '信令服务必须使用有效且固定的监听端口',
+        'Signal server must use a valid fixed listening port',
+      ),
+    );
+    if (parsed == null || parsed.port < 1) {
+      throw invalidPortError;
     }
-    final normalized = address.startsWith(':') ? '127.0.0.1$address' : address;
+    final normalized = parsed.host.isEmpty
+        ? '127.0.0.1:${parsed.port}'
+        : address;
     final scheme = config.usesTls ? 'https' : 'http';
     final uri = Uri.tryParse('$scheme://$normalized/healthz');
     if (uri == null ||
@@ -984,7 +994,7 @@ class ProcessSupervisor {
         uri.path != '/healthz' ||
         uri.hasQuery ||
         uri.hasFragment) {
-      throw const FormatException('信令服务必须使用有效且固定的监听端口');
+      throw invalidPortError;
     }
     return switch (uri.host) {
       '0.0.0.0' => uri.replace(host: '127.0.0.1'),
@@ -1003,7 +1013,12 @@ class ProcessSupervisor {
       return;
     }
     socket.destroy();
-    throw FormatException('信令监听端口已被占用: ${uri.authority}');
+    throw FormatException(
+      AppI18n().pick(
+        '信令监听端口已被占用: ${uri.authority}',
+        'Signal listening port is already in use: ${uri.authority}',
+      ),
+    );
   }
 
   Future<({bool healthy, String? pkHash})> _isHealthy(
@@ -1112,7 +1127,10 @@ class ProcessSupervisor {
     final info = await _binaryManager.inspectBinary(path, expectedRole: role);
     operation.ensureActive();
     if (!info.isValid) {
-      throw FormatException(info.error ?? '核心文件无法运行: $path');
+      throw FormatException(
+        info.error ??
+            AppI18n().pick('核心文件无法运行: $path', 'Core binary cannot run: $path'),
+      );
     }
     return info;
   }
@@ -1317,22 +1335,40 @@ class ProcessSupervisor {
     List<String> command,
   ) async {
     _validateCapabilityCommand(command);
+    final i18n = AppI18n();
     final id = profile.id;
-    if (id == _signalId) throw ArgumentError('无效的节点标识');
+    if (id == _signalId) {
+      throw ArgumentError(i18n.pick('无效的节点标识', 'Invalid agent profile ID'));
+    }
     final live = _sessions[id];
     if (_shutdown != null ||
         _commands.containsKey(id) ||
         live != null && (!live.ready || live.isStopping)) {
-      throw StateError('节点正在变更状态，请稍后重试');
+      throw StateError(
+        i18n.pick(
+          '节点正在变更状态，请稍后重试',
+          'Agent is changing state; please try again shortly',
+        ),
+      );
     }
 
     final snapshot = live?.agent ?? _agentSnapshot(profile);
     if (snapshot.ephemeralIdentity) {
-      throw StateError('临时身份模式 (-ephemeral-identity) 不支持签发或撤销持久化能力链接');
+      throw StateError(
+        i18n.pick(
+          '临时身份模式 (-ephemeral-identity) 不支持签发或撤销持久化能力链接',
+          'Ephemeral identity mode (-ephemeral-identity) does not support minting or revoking persistent capability links',
+        ),
+      );
     }
     if (snapshot.nodeId != profile.nodeId ||
         snapshot.resolvedPortalBaseUrl != profile.resolvedPortalBaseUrl) {
-      throw StateError('节点配置已变更，请重新打开分享窗口');
+      throw StateError(
+        i18n.pick(
+          '节点配置已变更，请重新打开分享窗口',
+          'Agent configuration changed; please reopen the share dialog',
+        ),
+      );
     }
     final operation = _CoreOperation();
     _commands[id] = operation;
@@ -1369,7 +1405,9 @@ class ProcessSupervisor {
       operation.ensureActive();
       return ProcessResult(child.process.pid, code, '$stdout', '$stderr');
     } on _StartCancelled {
-      throw StateError('链接命令已停止');
+      throw StateError(
+        i18n.pick('链接命令已停止', 'Capability link command was cancelled'),
+      );
     } finally {
       await operation.child?.terminate();
       await operation.child?.drainOutput();
@@ -1379,13 +1417,18 @@ class ProcessSupervisor {
   }
 
   static void _validateCapabilityCommand(List<String> args) {
+    final i18n = AppI18n();
     if (args.length < 2 ||
         !const ['-mint-link', '-revoke-cap'].contains(args.first) ||
         args[1].trim().isEmpty) {
-      throw ArgumentError('缺少有效的能力链接命令');
+      throw ArgumentError(
+        i18n.pick('缺少有效的能力链接命令', 'Missing valid capability link command'),
+      );
     }
     if (args.first == '-revoke-cap' && args.length != 2) {
-      throw ArgumentError('撤销命令只接收一个 JTI');
+      throw ArgumentError(
+        i18n.pick('撤销命令只接收一个 JTI', 'Revoke command accepts exactly one JTI'),
+      );
     }
     for (var i = 2; i < args.length; i++) {
       switch (args[i]) {
@@ -1395,9 +1438,13 @@ class ProcessSupervisor {
         case '-mint-path':
         case '-mint-max-conns':
           if (++i < args.length) break;
-          throw ArgumentError('分享选项缺少参数');
+          throw ArgumentError(
+            i18n.pick('分享选项缺少参数', 'Share option is missing a value'),
+          );
         default:
-          throw ArgumentError('无效的分享选项');
+          throw ArgumentError(
+            i18n.pick('无效的分享选项', 'Invalid share option'),
+          );
       }
     }
   }

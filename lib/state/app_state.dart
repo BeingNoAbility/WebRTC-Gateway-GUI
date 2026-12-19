@@ -435,14 +435,6 @@ class AppState extends ChangeNotifier {
     await configRepo.exportAllToFile(targetPath);
   }
 
-  Future<void> exportAgentsConfig(String targetPath) async {
-    await configRepo.exportAgentsToFile(targetPath);
-  }
-
-  Future<void> exportSignalConfig(String targetPath) async {
-    await configRepo.exportSignalToFile(targetPath);
-  }
-
   Future<void> exportUpstreamAgentYaml(
     String profileId,
     String targetPath,

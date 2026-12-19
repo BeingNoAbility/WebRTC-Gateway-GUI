@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:yaml/yaml.dart';
 
+import '../core/i18n.dart';
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
 import '../models/issued_share_record.dart';
@@ -121,7 +122,13 @@ class ConfigRepository {
 
   void _seedDefaults() {
     _profiles = [
-      AgentProfile(id: 'default_home', name: '本地应用反代 (Home NAS / Web)'),
+      AgentProfile(
+        id: 'default_home',
+        name: AppI18n().pick(
+          '本地应用反代 (Home NAS / Web)',
+          'Local Reverse Proxy (Home NAS / Web)',
+        ),
+      ),
     ];
   }
 
@@ -556,10 +563,26 @@ class ConfigRepository {
       final map = _asMap(raw);
       if (map.containsKey('signal_url') ||
           (map.containsKey('node_id') && map['signal'] is String)) {
-        type = 'upstream_agent';
-        _checkYamlKeys(map, _agentYamlKeys);
-        if (map.containsKey('ready_file')) ignoredReadyFile = true;
-        mergeProfile(map, upstream: true);
+        final isGuiAgentJson =
+            isJson &&
+            !map.containsKey('signal_url') &&
+            (map.containsKey('mode') ||
+                map.containsKey('id') ||
+                map.containsKey('name') ||
+                map.containsKey('auto_start') ||
+                map.containsKey('auto_restart') ||
+                map.containsKey('custom_binary_path') ||
+                map.containsKey('sign_link'));
+        if (isGuiAgentJson) {
+          type = 'agent';
+          _checkProfiles([AgentProfile.fromJson(map)]);
+          mergeProfile(map, upstream: false);
+        } else {
+          type = 'upstream_agent';
+          _checkYamlKeys(map, _agentYamlKeys);
+          if (map.containsKey('ready_file')) ignoredReadyFile = true;
+          mergeProfile(map, upstream: true);
+        }
       } else if (map.containsKey('addr')) {
         type = 'upstream_signal';
         if (!isJson) _checkYamlKeys(map, _signalYamlKeys);

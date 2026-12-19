@@ -14,20 +14,27 @@ import '../models/app_settings.dart';
 import '../models/runtime_state.dart';
 import '../state/app_state.dart';
 
+typedef _TraySnapshot = ({
+  ProcessStatus signalStatus,
+  bool hasStoppableAgents,
+  int runningCount,
+  int profilesCount,
+  String locale,
+});
+
 class DesktopService with TrayListener, WindowListener {
   final AppState appState;
 
   static VoidCallback? onRequestClosePrompt;
   static DesktopService? instance;
 
-  int _lastRunningCount = -1;
-  ProcessStatus? _lastSignalStatus;
-  bool _lastHasStoppableAgents = false;
-  int _lastProfilesCount = -1;
-  String _lastLocale = '';
+  _TraySnapshot? _lastAppliedSnapshot;
   bool _isUpdatingTray = false;
+  bool _trayUpdatePending = false;
   bool _trayIconInitialized = false;
+  bool _supportsTrayToolTip = true;
   bool _isExiting = false;
+  bool _isDisposed = false;
   String? _cachedTrayIconPath;
   Timer? _boundsSaveTimer;
   Future<void> Function()? onBeforeExit;
@@ -38,9 +45,11 @@ class DesktopService with TrayListener, WindowListener {
 
   Future<void> init({bool startMinimized = false}) async {
     if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) return;
+    if (_isDisposed) return;
 
     try {
       await windowManager.ensureInitialized();
+      if (_isDisposed) return;
       final savedW = appState.appSettings.windowWidth;
       final savedH = appState.appSettings.windowHeight;
       final savedX = appState.appSettings.windowX;
@@ -62,12 +71,15 @@ class DesktopService with TrayListener, WindowListener {
       );
 
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
+        if (_isDisposed) return;
         await windowManager.setPreventClose(true);
+        if (_isDisposed) return;
         if (hasSavedPos) {
           try {
             await windowManager.setPosition(Offset(savedX, savedY));
           } catch (_) {}
         }
+        if (_isDisposed) return;
         if (startMinimized) {
           appState.setWindowVisible(false);
           await windowManager.hide();
@@ -78,37 +90,37 @@ class DesktopService with TrayListener, WindowListener {
         }
       });
 
-      windowManager.addListener(this);
+      if (!_isDisposed) {
+        windowManager.addListener(this);
+      }
     } catch (_) {}
+
+    if (_isDisposed) return;
 
     try {
       trayManager.addListener(this);
-      await _updateTray();
       appState.addListener(_onAppStateChanged);
+      await _updateTray();
     } catch (_) {}
   }
 
-  void _onAppStateChanged() {
-    final signalStatus = appState.signalState.status;
-    final hasStoppableAgents = appState.hasStoppableAgents;
-    final runningNodes = appState.runningCount;
-    final profilesCount = appState.profiles.length;
-    final locale = AppI18n().currentLocale;
+  _TraySnapshot _readTraySnapshot() => (
+    signalStatus: appState.signalState.status,
+    hasStoppableAgents: appState.hasStoppableAgents,
+    runningCount: appState.runningCount,
+    profilesCount: appState.profiles.length,
+    locale: AppI18n().currentLocale,
+  );
 
-    if (signalStatus == _lastSignalStatus &&
-        hasStoppableAgents == _lastHasStoppableAgents &&
-        runningNodes == _lastRunningCount &&
-        profilesCount == _lastProfilesCount &&
-        locale == _lastLocale) {
+  void _onAppStateChanged() {
+    if (_isDisposed) return;
+    if (_isUpdatingTray) {
+      _trayUpdatePending = true;
       return;
     }
-
-    _lastSignalStatus = signalStatus;
-    _lastHasStoppableAgents = hasStoppableAgents;
-    _lastRunningCount = runningNodes;
-    _lastProfilesCount = profilesCount;
-    _lastLocale = locale;
-
+    if (_readTraySnapshot() == _lastAppliedSnapshot) {
+      return;
+    }
     unawaited(_updateTray());
   }
 
@@ -164,79 +176,127 @@ class DesktopService with TrayListener, WindowListener {
     }
   }
 
+  static ({String tooltip, Menu menu}) _buildTrayContent(
+    _TraySnapshot snapshot,
+  ) {
+    final isEnglish = snapshot.locale == 'en';
+    String pick(String zh, String en) => isEnglish ? en : zh;
+
+    final signalStatus = snapshot.signalStatus;
+    final isSignalRunning = signalStatus == ProcessStatus.running;
+    final canStopSignal =
+        isSignalRunning || signalStatus == ProcessStatus.starting;
+    final runningNodes = snapshot.runningCount;
+    final profilesCount = snapshot.profilesCount;
+    final hasStoppableAgents = snapshot.hasStoppableAgents;
+
+    final tooltip = isSignalRunning
+        ? pick(
+            'WebRTC Gateway ($runningNodes 节点运行中 | 信令服务在线)',
+            'WebRTC Gateway ($runningNodes agents running | Signal online)',
+          )
+        : pick(
+            'WebRTC Gateway ($runningNodes 节点运行中)',
+            'WebRTC Gateway ($runningNodes agents running)',
+          );
+
+    // NOTE: Do NOT attach MenuItem.onClick here because tray_manager invokes BOTH
+    // MenuItem.onClick and TrayListener.onTrayMenuItemClick on every click.
+    final menuItems = <MenuItem>[
+      MenuItem(key: 'show', label: pick('显示主窗口', 'Show Window')),
+      MenuItem(key: 'hide', label: pick('隐藏到托盘', 'Hide to Tray')),
+      MenuItem.separator(),
+      MenuItem(
+        key: 'start_all',
+        label: pick(
+          '启动全部穿透节点 ($profilesCount 个)',
+          'Start All Agents ($profilesCount)',
+        ),
+        disabled: profilesCount == 0 || runningNodes == profilesCount,
+      ),
+      MenuItem(
+        key: 'stop_all',
+        label: pick('停止全部穿透节点', 'Stop All Agents'),
+        disabled: !hasStoppableAgents,
+      ),
+      MenuItem.separator(),
+      MenuItem(
+        key: 'toggle_signal',
+        label: canStopSignal
+            ? pick('停止信令服务', 'Stop Signal Server')
+            : pick('启动信令服务', 'Start Signal Server'),
+        disabled: signalStatus == ProcessStatus.stopping,
+      ),
+    ];
+
+    if (isSignalRunning) {
+      menuItems.add(
+        MenuItem(
+          key: 'open_web',
+          label: pick('打开 Web 门户控制台', 'Open Web Portal'),
+        ),
+      );
+    }
+
+    menuItems.addAll([
+      MenuItem.separator(),
+      MenuItem(key: 'exit', label: pick('退出程序', 'Exit')),
+    ]);
+
+    return (tooltip: tooltip, menu: Menu(items: menuItems));
+  }
+
   Future<void> _updateTray() async {
-    if (_isUpdatingTray) return;
+    if (_isDisposed) return;
+    if (_isUpdatingTray) {
+      _trayUpdatePending = true;
+      return;
+    }
     _isUpdatingTray = true;
 
     try {
-      if (!_trayIconInitialized) {
-        final iconPath = await _resolveTrayIconPath();
-        await trayManager.setIcon(iconPath);
-        _trayIconInitialized = true;
-      }
+      do {
+        _trayUpdatePending = false;
+        if (_isDisposed) break;
+        try {
+          if (!_trayIconInitialized) {
+            final iconPath = await _resolveTrayIconPath();
+            if (_isDisposed) break;
+            await trayManager.setIcon(iconPath);
+            if (_isDisposed) break;
+            _trayIconInitialized = true;
+          }
 
-      final isEn = AppI18n().currentLocale == 'en';
-      final isSignalRunning = appState.isSignalRunning();
-      final signalStatus = appState.signalState.status;
-      final canStopSignal =
-          isSignalRunning || signalStatus == ProcessStatus.starting;
-      final runningNodes = appState.runningCount;
-      final tooltip = isEn
-          ? (isSignalRunning
-                ? 'WebRTC Gateway ($runningNodes agents running | Signal online)'
-                : 'WebRTC Gateway ($runningNodes agents running)')
-          : (isSignalRunning
-                ? 'WebRTC Gateway ($runningNodes 节点运行中 | 信令服务在线)'
-                : 'WebRTC Gateway ($runningNodes 节点运行中)');
-      await trayManager.setToolTip(tooltip);
+          if (_isDisposed) break;
+          // Clear pending right before snapshotting so changes arriving during
+          // icon initialization are folded into this pass without duplicate IPC.
+          _trayUpdatePending = false;
+          final snapshot = _readTraySnapshot();
+          if (snapshot == _lastAppliedSnapshot) continue;
 
-      // NOTE: Do NOT attach MenuItem.onClick here because tray_manager invokes BOTH
-      // MenuItem.onClick and TrayListener.onTrayMenuItemClick on every click.
-      final menuItems = <MenuItem>[
-        MenuItem(key: 'show', label: isEn ? 'Show Window' : '显示主窗口'),
-        MenuItem(key: 'hide', label: isEn ? 'Hide to Tray' : '隐藏到托盘'),
-        MenuItem.separator(),
-        MenuItem(
-          key: 'start_all',
-          label: isEn
-              ? 'Start All Agents (${appState.profiles.length})'
-              : '启动全部穿透节点 (${appState.profiles.length} 个)',
-          disabled:
-              appState.profiles.isEmpty ||
-              runningNodes == appState.profiles.length,
-        ),
-        MenuItem(
-          key: 'stop_all',
-          label: isEn ? 'Stop All Agents' : '停止全部穿透节点',
-          disabled: !appState.hasStoppableAgents,
-        ),
-        MenuItem.separator(),
-        MenuItem(
-          key: 'toggle_signal',
-          label: canStopSignal
-              ? (isEn ? 'Stop Signal Server' : '停止信令服务')
-              : (isEn ? 'Start Signal Server' : '启动信令服务'),
-          disabled: signalStatus == ProcessStatus.stopping,
-        ),
-      ];
+          // Build both tooltip and menu synchronously from the captured snapshot
+          // so concurrent locale/state changes across setToolTip cannot split them.
+          final content = _buildTrayContent(snapshot);
+          if (_supportsTrayToolTip) {
+            try {
+              await trayManager.setToolTip(content.tooltip);
+            } on MissingPluginException {
+              // tray_manager does not implement setToolTip on Linux (AppIndicator);
+              // skip tooltips going forward so setContextMenu is not aborted.
+              _supportsTrayToolTip = false;
+            }
+            if (_isDisposed) break;
+          }
 
-      if (isSignalRunning) {
-        menuItems.add(
-          MenuItem(
-            key: 'open_web',
-            label: isEn ? 'Open Web Portal' : '打开 Web 门户控制台',
-          ),
-        );
-      }
-
-      menuItems.addAll([
-        MenuItem.separator(),
-        MenuItem(key: 'exit', label: isEn ? 'Exit' : '退出程序'),
-      ]);
-
-      final menu = Menu(items: menuItems);
-      await trayManager.setContextMenu(menu);
-    } catch (_) {
+          await trayManager.setContextMenu(content.menu);
+          if (_isDisposed) break;
+          _lastAppliedSnapshot = snapshot;
+        } catch (_) {
+          // Invalidate applied snapshot so partial IPC failures (e.g. tooltip updated
+          // before menu threw) are always repaired on the next replay or notification.
+          _lastAppliedSnapshot = null;
+        }
+      } while (_trayUpdatePending && !_isDisposed);
     } finally {
       _isUpdatingTray = false;
     }
@@ -272,6 +332,7 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   void _scheduleSaveWindowBounds() {
+    if (_isDisposed) return;
     _boundsSaveTimer?.cancel();
     _boundsSaveTimer = Timer(const Duration(milliseconds: 500), () {
       unawaited(_captureWindowBounds());
@@ -279,13 +340,16 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   Future<void> _captureWindowBounds() async {
+    if (_isDisposed) return;
     try {
       if (await windowManager.isMinimized() ||
           await windowManager.isMaximized() ||
           !await windowManager.isVisible()) {
         return;
       }
+      if (_isDisposed) return;
       final bounds = await windowManager.getBounds();
+      if (_isDisposed) return;
       if (bounds.width >= 840 && bounds.height >= 560) {
         appState.saveWindowBounds(
           width: bounds.width,
@@ -321,26 +385,33 @@ class DesktopService with TrayListener, WindowListener {
 
   @override
   Future<void> onTrayIconMouseDown() async {
-    final isVisible = await windowManager.isVisible();
-    if (isVisible) {
-      await hideToTray();
-    } else {
-      await showFromTray();
-    }
+    if (_isDisposed) return;
+    try {
+      final isVisible = await windowManager.isVisible();
+      if (_isDisposed) return;
+      if (isVisible) {
+        await hideToTray();
+      } else {
+        await showFromTray();
+      }
+    } catch (_) {}
   }
 
   @override
   void onWindowMinimize() {
+    if (_isDisposed) return;
     appState.setWindowVisible(false);
   }
 
   @override
   void onWindowRestore() {
+    if (_isDisposed) return;
     appState.setWindowVisible(true);
   }
 
   @override
   void onWindowFocus() {
+    if (_isDisposed) return;
     appState.setWindowVisible(true);
   }
 
@@ -356,11 +427,15 @@ class DesktopService with TrayListener, WindowListener {
 
   @override
   Future<void> onTrayIconRightMouseDown() async {
-    await trayManager.popUpContextMenu();
+    if (_isDisposed) return;
+    try {
+      await trayManager.popUpContextMenu();
+    } catch (_) {}
   }
 
   @override
   Future<void> onTrayMenuItemClick(MenuItem menuItem) async {
+    if (_isDisposed) return;
     switch (menuItem.key) {
       case 'show':
         await showFromTray();
@@ -386,6 +461,7 @@ class DesktopService with TrayListener, WindowListener {
 
   @override
   Future<void> onWindowClose() async {
+    if (_isDisposed) return;
     final action = appState.closeAction;
     if (action == CloseAction.minimizeToTray) {
       await hideToTray();
@@ -401,9 +477,16 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   Future<void> dispose() async {
+    _isDisposed = true;
+    _trayUpdatePending = false;
+    _lastAppliedSnapshot = null;
+    onBeforeExit = null;
     _boundsSaveTimer?.cancel();
     appState.removeListener(_onAppStateChanged);
     trayManager.removeListener(this);
     windowManager.removeListener(this);
+    if (identical(instance, this)) {
+      instance = null;
+    }
   }
 }

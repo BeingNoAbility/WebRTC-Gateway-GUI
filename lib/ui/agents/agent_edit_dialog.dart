@@ -108,7 +108,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     super.initState();
     final p = widget.initialProfile;
     _id = p?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
-    _nameCtrl = TextEditingController(text: p?.name ?? '新穿透节点');
+    _nameCtrl = TextEditingController(
+      text: p?.name ?? AppI18n().pick('新穿透节点', 'New Tunnel Agent'),
+    );
     _nodeIdCtrl = TextEditingController(
       text: p?.nodeId ?? 'node-${DateTime.now().microsecondsSinceEpoch}',
     );
@@ -583,12 +585,18 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             i18n.pick('常用预设: ', 'Presets: '),
                             style: TextStyle(fontSize: 12, color: muted),
                           ),
-                          for (final preset in const [
+                          for (final preset in [
                             ('Ollama (11434)', 'http://127.0.0.1:11434'),
                             ('ComfyUI (8188)', 'http://127.0.0.1:8188'),
                             ('Jellyfin (8096)', 'http://127.0.0.1:8096'),
-                            ('群晖 NAS (5000)', 'http://127.0.0.1:5000'),
-                            ('前端 Dev (3000)', 'http://127.0.0.1:3000'),
+                            (
+                              i18n.pick('群晖 NAS (5000)', 'Synology NAS (5000)'),
+                              'http://127.0.0.1:5000',
+                            ),
+                            (
+                              i18n.pick('前端 Dev (3000)', 'Frontend Dev (3000)'),
+                              'http://127.0.0.1:3000',
+                            ),
                           ])
                             ActionChip(
                               label: Text(

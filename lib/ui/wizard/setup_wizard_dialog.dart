@@ -883,12 +883,18 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final preset in const [
+                for (final preset in [
                   ('Ollama (11434)', 'http://127.0.0.1:11434'),
                   ('ComfyUI (8188)', 'http://127.0.0.1:8188'),
                   ('Jellyfin (8096)', 'http://127.0.0.1:8096'),
-                  ('群晖 NAS (5000)', 'http://127.0.0.1:5000'),
-                  ('前端 Dev (3000)', 'http://127.0.0.1:3000'),
+                  (
+                    i18n.pick('群晖 NAS (5000)', 'Synology NAS (5000)'),
+                    'http://127.0.0.1:5000',
+                  ),
+                  (
+                    i18n.pick('前端 Dev (3000)', 'Frontend Dev (3000)'),
+                    'http://127.0.0.1:3000',
+                  ),
                 ])
                   ActionChip(
                     label: Text(preset.$1, style: const TextStyle(fontSize: 12)),
