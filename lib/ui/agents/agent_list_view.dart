@@ -116,13 +116,13 @@ class AgentListView extends StatelessWidget {
       final summary = await state.importConfigFile(result.first.path!);
       if (context.mounted) {
         final count = summary['agents'] as int? ?? 0;
+        final readySuffix = summary['ignored_ready_file'] == true
+            ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
+            : '';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              i18n.pick(
-                '已成功导入 $count 个穿透节点配置',
-                'Imported $count agent profile(s)',
-              ),
+              '${i18n.pick('已成功导入 $count 个穿透节点配置', 'Imported $count agent profile(s)')}$readySuffix',
             ),
           ),
         );

@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/i18n.dart';
+import '../core/log_line_parser.dart';
+import '../core/validators.dart';
 import '../models/agent_profile.dart';
 import '../models/runtime_state.dart';
 import '../models/signal_profile.dart';
@@ -40,6 +43,9 @@ class _CoreSession extends _CoreOperation {
   final AgentProfile? agent;
   final SignalServerConfig? signal;
   String? binaryPath;
+  bool supportsV51 = false;
+  String? readyFilePath;
+  Directory? tempReadyDir;
   bool ready = false;
 
   _CoreSession(this.state, {this.agent, this.signal});
@@ -49,6 +55,7 @@ class _CoreSession extends _CoreOperation {
 
 class _ChildProcess {
   final Process process;
+  final bool exitOnStdinEof;
   final List<({Future<void> done, StreamSubscription<String> subscription})>
   _output;
   late final Future<int> exit = process.exitCode.then((code) {
@@ -56,17 +63,25 @@ class _ChildProcess {
     return code;
   });
   bool _exited = false;
+  bool _stdinClosed = false;
   Future<void>? _termination;
   Future<void>? _drain;
 
+  bool get hasExited => _exited;
+
   _ChildProcess(
     this.process, {
+    this.exitOnStdinEof = false,
     void Function(String)? onStdout,
     void Function(String)? onStderr,
   }) : _output = [
          _read(process.stdout, onStdout),
          _read(process.stderr, onStderr),
-       ];
+       ] {
+    if (exitOnStdinEof) {
+      unawaited(process.stdin.done.catchError((Object _) {}));
+    }
+  }
 
   static ({Future<void> done, StreamSubscription<String> subscription}) _read(
     Stream<List<int>> stream,
@@ -85,9 +100,20 @@ class _ChildProcess {
     return (done: done.future, subscription: subscription);
   }
 
+  Future<void> _closeStdinSafely() async {
+    if (_stdinClosed) return;
+    _stdinClosed = true;
+    try {
+      await process.stdin.close().timeout(const Duration(seconds: 1));
+    } catch (_) {}
+  }
+
   Future<void> drainOutput() => _drain ??= _drainOutput();
 
   Future<void> _drainOutput() async {
+    if (exitOnStdinEof) {
+      await _closeStdinSafely();
+    }
     const grace = Duration(seconds: 1);
     try {
       await Future.wait([for (final part in _output) part.done]).timeout(grace);
@@ -102,7 +128,29 @@ class _ChildProcess {
   Future<void> terminate() => _termination ??= _terminate();
 
   Future<void> _terminate() async {
-    if (_exited) return;
+    if (_exited) {
+      if (exitOnStdinEof) await _closeStdinSafely();
+      return;
+    }
+    if (exitOnStdinEof) {
+      await _closeStdinSafely();
+      if (!Platform.isWindows) {
+        process.kill(ProcessSignal.sigterm);
+      }
+      try {
+        await exit.timeout(const Duration(seconds: 6));
+        return;
+      } on TimeoutException {
+        if (Platform.isWindows) {
+          process.kill();
+        } else {
+          process.kill(ProcessSignal.sigkill);
+        }
+        // Keep ownership until the operating system confirms the child exited.
+        await exit;
+        return;
+      }
+    }
     if (Platform.isWindows) {
       // Dart terminates Windows processes directly. It does not send SIGTERM.
       process.kill();
@@ -133,18 +181,7 @@ class ProcessSupervisor {
     Duration(seconds: 60),
   ];
 
-  static final _agentMetricsLine = RegExp(
-    r'\[Agent\] Metrics/Health listening on 127\.0\.0\.1:(\d+)',
-  );
-  static final _signalMetricsLine = RegExp(
-    r'\[Signal\] Metrics listening on 127\.0\.0\.1:(\d+)',
-  );
-  static final _pinnedPortalLine = RegExp(
-    r'\[Agent\] Pinned Portal URL: (https?://[^\s"]+)',
-  );
-  static final _checkPkHashLine = RegExp(
-    r'Identity=pk:([A-Za-z0-9_-]{22})\b',
-  );
+  static final _pkHashPattern = RegExp(r'^[A-Za-z0-9_-]{22}$');
   static const int maxGlobalLogs = 2000;
 
   final BinaryManager _binaryManager;
@@ -238,6 +275,10 @@ class ProcessSupervisor {
   static List<String> buildAgentArgs(
     AgentProfile profile, {
     required int metricsPort,
+    bool includeV51LogFlags = false,
+    bool includeLogLevel = true,
+    String? readyFile,
+    bool exitOnStdinEof = false,
   }) => [
     '-id',
     profile.nodeId,
@@ -275,9 +316,27 @@ class ProcessSupervisor {
     ..._option('-stun-servers', profile.stunServers.join(',')),
     ..._option('-turn-url', profile.turnUrl),
     if (profile.turnUrl.isNotEmpty) ..._option('-turn-user', profile.turnUser),
+    if (includeV51LogFlags) ...[
+      if (includeLogLevel && profile.logLevel != 'info') ...[
+        '-log-level',
+        profile.logLevel,
+      ],
+      if (profile.logFormat != 'text') ...['-log-format', profile.logFormat],
+    ],
+    if (readyFile != null && readyFile.isNotEmpty) ...[
+      '-ready-file',
+      readyFile,
+    ],
+    if (exitOnStdinEof) '-exit-on-stdin-eof',
   ];
 
-  static List<String> buildSignalArgs(SignalServerConfig config) => [
+  static List<String> buildSignalArgs(
+    SignalServerConfig config, {
+    bool includeV51LogFlags = false,
+    bool includeLogLevel = true,
+    String? readyFile,
+    bool exitOnStdinEof = false,
+  }) => [
     '-addr',
     config.addr,
     '-max-ip-conns',
@@ -306,6 +365,18 @@ class ProcessSupervisor {
     if (config.allowAnonymousAgents) '-allow-anonymous-agents',
     if (config.allowForceRekey != null)
       '-allow-force-rekey=${config.allowForceRekey}',
+    if (includeV51LogFlags) ...[
+      if (includeLogLevel && config.logLevel != 'info') ...[
+        '-log-level',
+        config.logLevel,
+      ],
+      if (config.logFormat != 'text') ...['-log-format', config.logFormat],
+    ],
+    if (readyFile != null && readyFile.isNotEmpty) ...[
+      '-ready-file',
+      readyFile,
+    ],
+    if (exitOnStdinEof) '-exit-on-stdin-eof',
   ];
 
   static List<String> _option(String name, String value) =>
@@ -404,6 +475,19 @@ class ProcessSupervisor {
       final agent = session.agent;
       final signal = session.signal;
       final signalUri = signal == null ? null : _signalHealthUri(signal);
+      if (signal != null) {
+        _loopbackMetricsAddr(signal.metricsAddr);
+      }
+      final logLevelErr = GatewayValidators.validateLogLevel(
+        agent?.logLevel ?? signal!.logLevel,
+        i18n: i18n,
+      );
+      if (logLevelErr != null) throw FormatException(logLevelErr);
+      final logFormatErr = GatewayValidators.validateLogFormat(
+        agent?.logFormat ?? signal!.logFormat,
+        i18n: i18n,
+      );
+      if (logFormatErr != null) throw FormatException(logFormatErr);
       if (agent != null && agent.accessSecret.isEmpty && !agent.allowPublic) {
         throw FormatException(
           i18n.pick(
@@ -414,30 +498,44 @@ class ProcessSupervisor {
       }
       if (agent != null) await _verifyIdentityStorage(agent);
 
-      final args = agent != null
-          ? buildAgentArgs(agent, metricsPort: 0)
-          : buildSignalArgs(signal!);
       final secrets = _profileSecrets(agent, signal);
       final environment = BinaryManager.coreEnvironment(
         profileSecrets: secrets,
       );
       final redact = _redactor(secrets.values);
 
-      final path = await _resolveCheckedBinary(
+      final binaryInfo = await _resolveCheckedBinary(
         session,
         session.role,
         profileOverride: agent?.customBinaryPath,
       );
+      final path = binaryInfo.path;
       session.binaryPath = path;
+      session.supportsV51 = binaryInfo.supportsV51;
+
+      // Omit -log-level during -check so upstream INFO-level `Startup hint`
+      // and `Config check OK` (with identity=pk:...) are never silenced.
+      final checkArgs = agent != null
+          ? buildAgentArgs(
+              agent,
+              metricsPort: 0,
+              includeV51LogFlags: binaryInfo.supportsV51,
+              includeLogLevel: false,
+            )
+          : buildSignalArgs(
+              signal!,
+              includeV51LogFlags: binaryInfo.supportsV51,
+              includeLogLevel: false,
+            );
       final checkOutput = ListQueue<String>(15);
       final check = await _spawn(
         session,
         path,
-        ['-check', ...args],
+        ['-check', ...checkArgs],
         environment,
         onStderr: (line) {
           if (agent != null) {
-            final pk = _checkPkHashLine.firstMatch(line)?.group(1);
+            final pk = LogLineParser.extractPkHashFromCheckLine(line);
             if (pk != null) state.lastKnownPkHash = pk;
           }
           if (checkOutput.length == 15) checkOutput.removeFirst();
@@ -451,13 +549,16 @@ class ProcessSupervisor {
         for (final line in checkOutput) {
           _log(state, line, sourceTag: agent?.nodeId ?? 'SIGNAL');
         }
+        final summary = LogLineParser.extractFailureSummary(
+          checkOutput,
+          i18n: i18n,
+        );
         throw FormatException(
-          checkOutput.isEmpty
-              ? i18n.pick(
-                  '核心配置检查失败（退出码 $checked）',
-                  'Core config pre-flight check failed (exit code $checked)',
-                )
-              : checkOutput.last,
+          summary ??
+              i18n.pick(
+                '核心配置检查失败（退出码 $checked）',
+                'Core config pre-flight check failed (exit code $checked)',
+              ),
         );
       }
 
@@ -466,55 +567,112 @@ class ProcessSupervisor {
         session.ensureActive();
       }
 
-      final metricsAddress = Completer<int>();
-      final metricsPattern = agent != null
-          ? _agentMetricsLine
-          : _signalMetricsLine;
       final usesMetrics =
           agent != null || signal!.metricsAddr.trim().isNotEmpty;
       final sourceTag = agent?.nodeId ?? 'SIGNAL';
-      void onLine(String line) {
-        final port = int.tryParse(
-          metricsPattern.firstMatch(line)?.group(1) ?? '',
+
+      late final _ChildProcess child;
+      late final bool ready;
+
+      if (binaryInfo.supportsV51) {
+        final readyPath = await _allocateReadyFile(session);
+        session.readyFilePath = readyPath;
+        session.ensureActive();
+        final daemonArgs = agent != null
+            ? buildAgentArgs(
+                agent,
+                metricsPort: 0,
+                includeV51LogFlags: true,
+                includeLogLevel: true,
+                readyFile: readyPath,
+                exitOnStdinEof: true,
+              )
+            : buildSignalArgs(
+                signal!,
+                includeV51LogFlags: true,
+                includeLogLevel: true,
+                readyFile: readyPath,
+                exitOnStdinEof: true,
+              );
+        void onLine(String line) {
+          _log(state, redact(line), sourceTag: sourceTag);
+        }
+
+        child = await _spawn(
+          session,
+          path,
+          daemonArgs,
+          environment,
+          exitOnStdinEof: true,
+          onStdout: onLine,
+          onStderr: onLine,
         );
-        if (usesMetrics &&
-            !metricsAddress.isCompleted &&
-            port != null &&
-            port > 0) {
-          metricsAddress.complete(port);
-        }
-        if (agent != null && state.pinnedPortalUrl == null) {
-          final pin = _pinnedPortalLine.firstMatch(line)?.group(1);
-          if (pin != null) {
-            state.pinnedPortalUrl = pin;
-            final pk = GatewayShareService.extractPkHash(pin);
-            if (pk != null) state.lastKnownPkHash = pk;
-            _stateChanges.add(id);
+        state.pid = child.process.pid;
+        _stateChanges.add(id);
+
+        var readinessCancelled = false;
+        ready = await Future.any([
+          _awaitV51Readiness(
+            session,
+            child,
+            readyFilePath: readyPath,
+            usesMetrics: usesMetrics,
+            signalUri: signalUri,
+            isCancelled: () => readinessCancelled,
+          ).timeout(_startupTimeout, onTimeout: () => false),
+          child.exit.then((_) => false),
+          session.stopped.future.then((_) => false),
+        ]);
+        readinessCancelled = true;
+      } else {
+        final legacyArgs = agent != null
+            ? buildAgentArgs(agent, metricsPort: 0)
+            : buildSignalArgs(signal!);
+        final metricsAddress = Completer<int>();
+        void onLine(String line) {
+          final port = agent != null
+              ? LogLineParser.extractLegacyAgentMetricsPort(line)
+              : LogLineParser.extractLegacySignalMetricsPort(line);
+          if (usesMetrics && !metricsAddress.isCompleted && port != null) {
+            metricsAddress.complete(port);
           }
+          if (agent != null && state.pinnedPortalUrl == null) {
+            final pin = LogLineParser.extractLegacyPinnedPortalUrl(line);
+            if (pin != null) {
+              state.pinnedPortalUrl = pin;
+              final pk = GatewayShareService.extractPkHash(pin);
+              if (pk != null) state.lastKnownPkHash = pk;
+              _stateChanges.add(id);
+            }
+          }
+          _log(state, redact(line), sourceTag: sourceTag);
         }
-        _log(state, redact(line), sourceTag: sourceTag);
+
+        child = await _spawn(
+          session,
+          path,
+          legacyArgs,
+          environment,
+          onStdout: onLine,
+          onStderr: onLine,
+        );
+        state.pid = child.process.pid;
+        _stateChanges.add(id);
+
+        var readinessCancelled = false;
+        ready = await Future.any([
+          _awaitReadiness(
+            session,
+            metricsAddress: usesMetrics ? metricsAddress.future : null,
+            signalUri: signalUri,
+            isCancelled: () => readinessCancelled,
+          ).timeout(_startupTimeout, onTimeout: () => false),
+          child.exit.then((_) => false),
+          session.stopped.future.then((_) => false),
+        ]);
+        readinessCancelled = true;
       }
 
-      final child = await _spawn(
-        session,
-        path,
-        args,
-        environment,
-        onStdout: onLine,
-        onStderr: onLine,
-      );
-      state.pid = child.process.pid;
-      _stateChanges.add(id);
-
-      final ready = await Future.any([
-        _awaitReadiness(
-          session,
-          metricsAddress: usesMetrics ? metricsAddress.future : null,
-          signalUri: signalUri,
-        ).timeout(_startupTimeout, onTimeout: () => false),
-        child.exit.then((_) => false),
-        session.stopped.future.then((_) => false),
-      ]);
       session.ensureActive();
       if (!ready) {
         throw FormatException(
@@ -574,10 +732,198 @@ class ProcessSupervisor {
     }
   }
 
+  static String _randomHexNonce(int bytes) {
+    final rng = Random.secure();
+    final buf = StringBuffer();
+    for (var i = 0; i < bytes; i++) {
+      buf.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return buf.toString();
+  }
+
+  Future<String> _allocateReadyFile(_CoreSession session) async {
+    final nonce = _randomHexNonce(16);
+    final safeId = session.state.profileId.replaceAll(
+      RegExp(r'[^A-Za-z0-9_-]'),
+      '_',
+    );
+    final baseDir = dataDirectory;
+    if (baseDir != null && baseDir.trim().isNotEmpty) {
+      final runDir = Directory(p.join(baseDir, 'run'));
+      await runDir.create(recursive: true);
+      if (!Platform.isWindows) {
+        try {
+          await Process.run('chmod', ['700', runDir.path]);
+        } catch (_) {}
+      }
+      return p.join(
+        runDir.path,
+        '${safeId}_g${session.state.generation}_$nonce.ready.json',
+      );
+    }
+    final tempDir = await Directory.systemTemp.createTemp('webrtc_gw_run_');
+    session.tempReadyDir = tempDir;
+    if (!Platform.isWindows) {
+      try {
+        await Process.run('chmod', ['700', tempDir.path]);
+      } catch (_) {}
+    }
+    return p.join(tempDir.path, 'ready_$nonce.json');
+  }
+
+  Future<({int? metricsPort, String? pkHash})?> _awaitReadyFile(
+    _CoreSession session,
+    _ChildProcess child,
+    String path,
+    Stopwatch deadline, {
+    required bool usesMetrics,
+    required Uri? signalUri,
+    required bool Function() isCancelled,
+  }) async {
+    final expectedComponent = session.agent != null ? 'agent' : 'signal';
+    while (!session.isStopping &&
+        !session.finished.isCompleted &&
+        !child.hasExited &&
+        !isCancelled() &&
+        deadline.elapsed < _startupTimeout) {
+      final file = File(path);
+      if (!file.existsSync()) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+      final int length;
+      try {
+        length = file.lengthSync();
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+      if (length == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+      if (length > 8192) return null;
+
+      final String raw;
+      try {
+        raw = file.readAsStringSync();
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        if (raw.endsWith('\n')) return null;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        continue;
+      }
+      if (decoded is! Map<String, dynamic>) return null;
+
+      // Strict Fail-Closed identity verification of the readiness payload.
+      if (decoded['component'] != expectedComponent) return null;
+      if (decoded['pid'] != child.process.pid) return null;
+      final version = decoded['version'];
+      if (version is! String || !BinaryManager.isCompatibleCoreVersion(version)) {
+        return null;
+      }
+
+      if (session.agent != null) {
+        final expectedNode = session.agent!.nodeId.trim().toLowerCase();
+        if (decoded['node'] != expectedNode) return null;
+        final pkHash = decoded['pk_hash'];
+        if (pkHash is! String || !_pkHashPattern.hasMatch(pkHash)) return null;
+        final metricsAddr = decoded['metrics_addr'];
+        if (metricsAddr is! String) return null;
+        final parsedMetrics = GatewayValidators.parseListenAddr(metricsAddr);
+        if (parsedMetrics == null || parsedMetrics.port <= 0) return null;
+        return (metricsPort: parsedMetrics.port, pkHash: pkHash);
+      } else {
+        final boundAddr = decoded['addr'];
+        if (boundAddr is! String) return null;
+        final parsedBound = GatewayValidators.parseListenAddr(boundAddr);
+        if (parsedBound == null || parsedBound.port != signalUri!.port) {
+          return null;
+        }
+        final metricsAddr = decoded['metrics_addr'];
+        if (metricsAddr is! String) return null;
+        if (usesMetrics) {
+          if (metricsAddr.isEmpty) return null;
+          final parsedMetrics = GatewayValidators.parseListenAddr(metricsAddr);
+          if (parsedMetrics == null || parsedMetrics.port <= 0) return null;
+          return (metricsPort: parsedMetrics.port, pkHash: null);
+        } else {
+          if (metricsAddr.isNotEmpty) return null;
+          return (metricsPort: null, pkHash: null);
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<bool> _awaitV51Readiness(
+    _CoreSession session,
+    _ChildProcess child, {
+    required String readyFilePath,
+    required bool usesMetrics,
+    required Uri? signalUri,
+    required bool Function() isCancelled,
+  }) async {
+    final deadline = Stopwatch()..start();
+    final readyData = await _awaitReadyFile(
+      session,
+      child,
+      readyFilePath,
+      deadline,
+      usesMetrics: usesMetrics,
+      signalUri: signalUri,
+      isCancelled: isCancelled,
+    );
+    if (readyData == null) return false;
+
+    // Two-phase readiness: WriteReadyFile precedes `go httpSrv.Serve(ln)`,
+    // so poll /healthz within the remaining deadline window.
+    final uri = readyData.metricsPort != null
+        ? Uri.http('127.0.0.1:${readyData.metricsPort}', '/healthz')
+        : signalUri!;
+    while (!session.isStopping &&
+        !session.finished.isCompleted &&
+        !child.hasExited &&
+        !isCancelled() &&
+        deadline.elapsed < _startupTimeout) {
+      final health = await _isHealthy(uri, agent: session.agent);
+      if (health.healthy) {
+        if (session.isStopping ||
+            session.finished.isCompleted ||
+            isCancelled()) {
+          return false;
+        }
+        session.state.metricsPort = readyData.metricsPort;
+        if (session.agent != null) {
+          final effectivePk = readyData.pkHash ?? health.pkHash;
+          if (effectivePk != null) {
+            session.state.lastKnownPkHash = effectivePk;
+            session.state.pinnedPortalUrl =
+                GatewayShareService.pinnedUrlFromPkHash(
+                  session.agent!,
+                  effectivePk,
+                );
+          }
+        }
+        return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 90));
+    }
+    return false;
+  }
+
   Future<bool> _awaitReadiness(
     _CoreSession session, {
     required Future<int>? metricsAddress,
     required Uri? signalUri,
+    required bool Function() isCancelled,
   }) async {
     final deadline = Stopwatch()..start();
     final metricsPort = metricsAddress == null
@@ -594,10 +940,26 @@ class ProcessSupervisor {
         : signalUri!;
     while (!session.isStopping &&
         !session.finished.isCompleted &&
+        !isCancelled() &&
         deadline.elapsed < _startupTimeout) {
-      if (await _isHealthy(uri, agent: session.agent)) {
-        if (session.isStopping || session.finished.isCompleted) return false;
+      final health = await _isHealthy(uri, agent: session.agent);
+      if (health.healthy) {
+        if (session.isStopping ||
+            session.finished.isCompleted ||
+            isCancelled()) {
+          return false;
+        }
         session.state.metricsPort = metricsPort;
+        if (session.agent != null &&
+            session.state.pinnedPortalUrl == null &&
+            health.pkHash != null) {
+          session.state.lastKnownPkHash = health.pkHash;
+          session.state.pinnedPortalUrl =
+              GatewayShareService.pinnedUrlFromPkHash(
+                session.agent!,
+                health.pkHash,
+              );
+        }
         return true;
       }
       await Future<void>.delayed(const Duration(milliseconds: 120));
@@ -644,7 +1006,10 @@ class ProcessSupervisor {
     throw FormatException('信令监听端口已被占用: ${uri.authority}');
   }
 
-  Future<bool> _isHealthy(Uri uri, {AgentProfile? agent}) async {
+  Future<({bool healthy, String? pkHash})> _isHealthy(
+    Uri uri, {
+    AgentProfile? agent,
+  }) async {
     try {
       final request = await _healthClient.getUrl(uri).timeout(_busyTimeout);
       request.followRedirects = false;
@@ -660,19 +1025,28 @@ class ProcessSupervisor {
           })
           .timeout(_busyTimeout);
       final data = jsonDecode(body.toString());
-      if (data is! Map<String, dynamic> ||
-          !BinaryManager.isCompatibleCoreVersion(data['version'] as String?)) {
-        return false;
+      if (data is! Map<String, dynamic>) {
+        return (healthy: false, pkHash: null);
+      }
+      final version = data['version'];
+      if (version is! String || !BinaryManager.isCompatibleCoreVersion(version)) {
+        return (healthy: false, pkHash: null);
       }
       if (agent != null && data['node'] != agent.nodeId.trim().toLowerCase()) {
-        return false;
+        return (healthy: false, pkHash: null);
       }
-      return response.statusCode == HttpStatus.ok && data['status'] == 'ok' ||
+      final healthy =
+          response.statusCode == HttpStatus.ok && data['status'] == 'ok' ||
           agent != null &&
               response.statusCode == HttpStatus.serviceUnavailable &&
               data['status'] == 'connecting';
+      if (!healthy) return (healthy: false, pkHash: null);
+      final rawPk = data['pk_hash'];
+      final pkHash =
+          rawPk is String && _pkHashPattern.hasMatch(rawPk) ? rawPk : null;
+      return (healthy: true, pkHash: pkHash);
     } catch (_) {
-      return false;
+      return (healthy: false, pkHash: null);
     }
   }
 
@@ -723,7 +1097,7 @@ class ProcessSupervisor {
     _logs.add(MapEntry(state.profileId, line));
   }
 
-  Future<String> _resolveCheckedBinary(
+  Future<BinaryInfo> _resolveCheckedBinary(
     _CoreOperation operation,
     CoreRole role, {
     String? profileOverride,
@@ -740,7 +1114,7 @@ class ProcessSupervisor {
     if (!info.isValid) {
       throw FormatException(info.error ?? '核心文件无法运行: $path');
     }
-    return path;
+    return info;
   }
 
   Future<_ChildProcess> _spawn(
@@ -748,6 +1122,7 @@ class ProcessSupervisor {
     String path,
     List<String> args,
     Map<String, String> environment, {
+    bool exitOnStdinEof = false,
     void Function(String)? onStdout,
     void Function(String)? onStderr,
   }) async {
@@ -761,6 +1136,7 @@ class ProcessSupervisor {
     );
     final child = _ChildProcess(
       process,
+      exitOnStdinEof: exitOnStdinEof,
       onStdout: onStdout,
       onStderr: onStderr,
     );
@@ -851,6 +1227,22 @@ class ProcessSupervisor {
   }
 
   void _finishSession(_CoreSession session, String error) {
+    final readyPath = session.readyFilePath;
+    session.readyFilePath = null;
+    if (readyPath != null && readyPath.isNotEmpty) {
+      try {
+        final file = File(readyPath);
+        if (file.existsSync()) file.deleteSync();
+      } catch (_) {}
+    }
+    final tempDir = session.tempReadyDir;
+    session.tempReadyDir = null;
+    if (tempDir != null) {
+      try {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+
     final state = session.state;
     final id = state.profileId;
     _sessions.remove(id);
@@ -903,18 +1295,18 @@ class ProcessSupervisor {
   ]) async {
     try {
       if (customUrl != null && customUrl.isNotEmpty) {
-        return await _isHealthy(Uri.parse(customUrl));
+        return (await _isHealthy(Uri.parse(customUrl))).healthy;
       }
       final liveMetricsPort = getSignalState().metricsPort;
       if (liveMetricsPort != null && liveMetricsPort > 0) {
-        if (await _isHealthy(
+        if ((await _isHealthy(
           Uri.http('127.0.0.1:$liveMetricsPort', '/healthz'),
-        )) {
+        )).healthy) {
           return true;
         }
       }
       final uri = _signalHealthUri(activeSignalConfig ?? config);
-      return await _isHealthy(uri);
+      return (await _isHealthy(uri)).healthy;
     } on FormatException {
       return false;
     }
@@ -946,7 +1338,7 @@ class ProcessSupervisor {
     _commands[id] = operation;
     try {
       await _verifyIdentityStorage(snapshot);
-      final path = await _resolveCheckedBinary(
+      final binaryInfo = await _resolveCheckedBinary(
         operation,
         CoreRole.agent,
         profileOverride: snapshot.customBinaryPath,
@@ -960,7 +1352,7 @@ class ProcessSupervisor {
 
       final child = await _spawn(
         operation,
-        path,
+        binaryInfo.path,
         [
           '-id',
           snapshot.nodeId,

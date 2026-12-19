@@ -14,7 +14,7 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.50.1'
-  CORE_VERSION: v5.0.2
+  CORE_VERSION: v5.1.0
   CORE_REPOSITORY: BeingNoAbility/WebRTC-Gateway
 
 jobs:
@@ -51,7 +51,9 @@ jobs:
       BINARY_EXT: ${{ matrix.binary_ext }}
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -189,7 +191,7 @@ jobs:
 
       - name: Upload desktop bundle
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ env.PACKAGE }}
           path: ${{ env.PACKAGE }}
@@ -204,7 +206,7 @@ jobs:
       contents: write
     steps:
       - name: Download desktop bundles
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           path: release_assets
           merge-multiple: true
@@ -221,7 +223,7 @@ jobs:
             "${package}_macos_arm64.zip" > SHA256SUMS.txt
 
       - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           body: |
             Bundled WebRTC-Gateway core: [${{ env.CORE_VERSION }}](https://github.com/${{ env.CORE_REPOSITORY }}/releases/tag/${{ env.CORE_VERSION }}).

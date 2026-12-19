@@ -22,6 +22,8 @@ class SignalAdvancedSection extends StatelessWidget {
   final TextEditingController maxIpMsgsCtrl;
   final TextEditingController trustedProxiesCtrl;
   final TextEditingController clientIpHeaderCtrl;
+  final String logLevel;
+  final String logFormat;
 
   final ValueChanged<bool> onTlsAutoChanged;
   final VoidCallback onPickCert;
@@ -33,6 +35,8 @@ class SignalAdvancedSection extends StatelessWidget {
   final ValueChanged<bool> onDevChanged;
   final ValueChanged<bool> onAllowSameSiteSandboxChanged;
   final ValueChanged<bool> onAllowAllOriginsChanged;
+  final ValueChanged<String> onLogLevelChanged;
+  final ValueChanged<String> onLogFormatChanged;
   final VoidCallback onTextFieldChanged;
 
   const SignalAdvancedSection({
@@ -54,6 +58,8 @@ class SignalAdvancedSection extends StatelessWidget {
     required this.maxIpMsgsCtrl,
     required this.trustedProxiesCtrl,
     required this.clientIpHeaderCtrl,
+    required this.logLevel,
+    required this.logFormat,
     required this.onTlsAutoChanged,
     required this.onPickCert,
     required this.onPickKey,
@@ -64,6 +70,8 @@ class SignalAdvancedSection extends StatelessWidget {
     required this.onDevChanged,
     required this.onAllowSameSiteSandboxChanged,
     required this.onAllowAllOriginsChanged,
+    required this.onLogLevelChanged,
+    required this.onLogFormatChanged,
     required this.onTextFieldChanged,
   });
 
@@ -143,6 +151,12 @@ class SignalAdvancedSection extends StatelessWidget {
                         hintText: r'/etc/webrtc-gateway/certs/fullchain.pem',
                         border: const OutlineInputBorder(),
                       ),
+                      validator: (v) => GatewayValidators.validateFilePathNotDir(
+                        v,
+                        fieldLabelZh: 'TLS 证书路径',
+                        fieldLabelEn: 'TLS cert path',
+                        i18n: i18n,
+                      ),
                       onChanged: (_) => onTextFieldChanged(),
                     ),
                   ),
@@ -167,6 +181,12 @@ class SignalAdvancedSection extends StatelessWidget {
                         ),
                         hintText: r'/etc/webrtc-gateway/certs/privkey.pem',
                         border: const OutlineInputBorder(),
+                      ),
+                      validator: (v) => GatewayValidators.validateFilePathNotDir(
+                        v,
+                        fieldLabelZh: 'TLS 私钥路径',
+                        fieldLabelEn: 'TLS key path',
+                        i18n: i18n,
                       ),
                       onChanged: (_) => onTextFieldChanged(),
                     ),
@@ -210,6 +230,22 @@ class SignalAdvancedSection extends StatelessWidget {
                       ),
                       border: const OutlineInputBorder(),
                     ),
+                    validator: (v) {
+                      final pathErr = GatewayValidators.validateFilePathNotDir(
+                        v,
+                        fieldLabelZh: '节点密钥文件路径',
+                        fieldLabelEn: 'Node secrets file',
+                        i18n: i18n,
+                      );
+                      if (pathErr != null) return pathErr;
+                      if (allowAnonymousAgents && (v ?? '').trim().isNotEmpty) {
+                        return i18n.pick(
+                          '不能与匿名节点注册 (-allow-anonymous-agents) 同时使用',
+                          'Cannot be combined with -allow-anonymous-agents',
+                        );
+                      }
+                      return null;
+                    },
                     onChanged: (_) => onTextFieldChanged(),
                   ),
                 ),
@@ -237,6 +273,12 @@ class SignalAdvancedSection extends StatelessWidget {
                         'Empty defaults to bound-keys.json in GUI data dir',
                       ),
                       border: const OutlineInputBorder(),
+                    ),
+                    validator: (v) => GatewayValidators.validateFilePathNotDir(
+                      v,
+                      fieldLabelZh: '节点公钥绑定文件路径',
+                      fieldLabelEn: 'Bound keys file',
+                      i18n: i18n,
                     ),
                     onChanged: (_) => onTextFieldChanged(),
                   ),
@@ -366,11 +408,23 @@ class SignalAdvancedSection extends StatelessWidget {
                         'Must be paired with Portal origin',
                       );
                     }
-                    return GatewayValidators.validateSignalOrigin(
+                    final originErr = GatewayValidators.validateSignalOrigin(
                       v,
                       allowWildcard: true,
                       i18n: i18n,
                     );
+                    if (originErr != null) return originErr;
+                    if (allowSameSiteSandbox &&
+                        !RegExp(
+                          r'^https?://\*\.',
+                          caseSensitive: false,
+                        ).hasMatch((v ?? '').trim())) {
+                      return i18n.pick(
+                        '-allow-same-site-sandbox 需搭配通配符沙箱来源（如 https://*.sbx.example.com）',
+                        '-allow-same-site-sandbox requires a wildcard sandbox origin',
+                      );
+                    }
+                    return null;
                   },
                   onChanged: (_) => onTextFieldChanged(),
                 ),
@@ -496,6 +550,74 @@ class SignalAdvancedSection extends StatelessWidget {
                   onChanged: (_) => onTextFieldChanged(),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                i18n.pick('日志输出（v5.1+ 核心生效）', 'Logging (v5.1+ core)'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                i18n.pick('日志级别 (-log-level)', 'Log Level (-log-level)'),
+              ),
+              subtitle: Text(
+                i18n.pick(
+                  '仅对 v5.1+ 核心生效，v5.0.x 核心自动忽略',
+                  'Applies to v5.1+ cores; ignored on v5.0.x',
+                ),
+              ),
+              trailing: DropdownButton<String>(
+                value: GatewayValidators.normalizeLogLevel(logLevel),
+                underline: const SizedBox(),
+                items: const [
+                  DropdownMenuItem(value: 'debug', child: Text('debug')),
+                  DropdownMenuItem(value: 'info', child: Text('info')),
+                  DropdownMenuItem(value: 'warn', child: Text('warn')),
+                  DropdownMenuItem(value: 'error', child: Text('error')),
+                ],
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null) onLogLevelChanged(v);
+                      },
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                i18n.pick('日志格式 (-log-format)', 'Log Format (-log-format)'),
+              ),
+              subtitle: Text(
+                i18n.pick(
+                  'text 便于阅读，json 便于机器检索（仅 v5.1+ 核心生效）',
+                  'text for readability or json for structured parsing (v5.1+)',
+                ),
+              ),
+              trailing: DropdownButton<String>(
+                value: GatewayValidators.normalizeLogFormat(logFormat),
+                underline: const SizedBox(),
+                items: const [
+                  DropdownMenuItem(value: 'text', child: Text('text')),
+                  DropdownMenuItem(value: 'json', child: Text('json')),
+                ],
+                onChanged: busy
+                    ? null
+                    : (v) {
+                        if (v != null) onLogFormatChanged(v);
+                      },
+              ),
             ),
           ],
         ),

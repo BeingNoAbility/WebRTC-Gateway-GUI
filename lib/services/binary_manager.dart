@@ -26,6 +26,8 @@ class BinaryInfo {
   });
 
   bool get isValid => exists && error == null && version != null;
+
+  bool get supportsV51 => BinaryManager.supportsV51Contracts(version);
 }
 
 class _CachedBinaryEntry {
@@ -38,16 +40,22 @@ class _CachedBinaryEntry {
 
 class BinaryManager {
   /// Bundled / recommended upstream core release tag.
-  static const supportedReleaseTag = 'v5.0.2';
+  static const supportedReleaseTag = 'v5.1.0';
 
-  /// Compatible upstream SemVer display range (v5.0.x frozen CLI/env/metrics contract).
-  static const compatibleVersionLabel = 'v5.0.x';
+  /// Compatible upstream SemVer display range (v5.0.x – v5.1.x).
+  static const compatibleVersionLabel = 'v5.0.x – v5.1.x';
 
-  static final RegExp _compatibleVersionPattern = RegExp(r'^v5\.0\.\d+$');
+  static final RegExp _compatibleVersionPattern = RegExp(r'^v5\.[01]\.\d+$');
+  static final RegExp _v51ContractPattern = RegExp(r'^v5\.1\.\d+$');
 
-  /// Returns true when [version] matches the frozen WebRTC-Gateway v5.0.x contract.
+  /// Returns true when [version] matches the supported WebRTC-Gateway v5.0.x / v5.1.x contract.
   static bool isCompatibleCoreVersion(String? version) =>
       version != null && _compatibleVersionPattern.hasMatch(version.trim());
+
+  /// Returns true when [version] supports WebRTC-Gateway v5.1+ daemon contracts
+  /// (-ready-file, -exit-on-stdin-eof, -log-level, -log-format, /healthz pk_hash).
+  static bool supportsV51Contracts(String? version) =>
+      version != null && _v51ContractPattern.hasMatch(version.trim());
 
   static const _keyCustomAgent = 'custom_agent_binary_path';
   static const _keyCustomSignal = 'custom_signal_binary_path';
@@ -107,6 +115,9 @@ class BinaryManager {
     'TRUSTED_PROXIES',
     'CLIENT_IP_HEADER',
     'HEALTH_URL',
+    'READY_FILE',
+    'LOG_LEVEL',
+    'LOG_FORMAT',
   };
 
   static Map<String, String> coreEnvironment({

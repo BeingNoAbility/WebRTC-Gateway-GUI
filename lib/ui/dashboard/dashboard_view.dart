@@ -209,28 +209,43 @@ class DashboardView extends StatelessWidget {
               final sample = signalRunning
                   ? state.metricsService.latestSignalMetrics
                   : null;
-              return _MetricCards(
-                cards: [
-                  _MetricCard(
-                    label: i18n.pick('已注册 Agent', 'Registered agents'),
-                    value: sample?.registeredNodes.toString() ?? missing,
-                    icon: Icons.hub_rounded,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _MetricCards(
+                    cards: [
+                      _MetricCard(
+                        label: i18n.pick('已注册 Agent', 'Registered agents'),
+                        value: sample?.registeredNodes.toString() ?? missing,
+                        icon: Icons.hub_rounded,
+                      ),
+                      _MetricCard(
+                        label: i18n.pick('已连接访客', 'Connected visitors'),
+                        value: sample?.activeClients.toString() ?? missing,
+                        icon: Icons.people_outline_rounded,
+                      ),
+                      _MetricCard(
+                        label: i18n.pick('累计信令消息', 'Signaling messages'),
+                        value:
+                            sample?.signalingMessagesTotal.toString() ??
+                            missing,
+                        icon: Icons.swap_horiz_rounded,
+                      ),
+                      _MetricCard(
+                        label: i18n.pick('累计限流拒绝', 'Rate-limited requests'),
+                        value:
+                            sample?.ratelimitRejectedTotal.toString() ??
+                            missing,
+                        icon: Icons.speed_rounded,
+                      ),
+                    ],
                   ),
-                  _MetricCard(
-                    label: i18n.pick('已连接访客', 'Connected visitors'),
-                    value: sample?.activeClients.toString() ?? missing,
-                    icon: Icons.people_outline_rounded,
-                  ),
-                  _MetricCard(
-                    label: i18n.pick('累计信令消息', 'Signaling messages'),
-                    value: sample?.signalingMessagesTotal.toString() ?? missing,
-                    icon: Icons.swap_horiz_rounded,
-                  ),
-                  _MetricCard(
-                    label: i18n.pick('累计限流拒绝', 'Rate-limited requests'),
-                    value: sample?.ratelimitRejectedTotal.toString() ?? missing,
-                    icon: Icons.speed_rounded,
-                  ),
+                  if (sample != null && sample.totalAgentRejections > 0) ...[
+                    const SizedBox(height: 10),
+                    _AgentRejectionsBar(
+                      rejections: sample.agentRejectionsByCode,
+                    ),
+                  ],
                 ],
               );
             },
@@ -493,6 +508,78 @@ class _MetricCards extends StatelessWidget {
       return Column(children: rows);
     },
   );
+}
+
+class _AgentRejectionsBar extends StatelessWidget {
+  final Map<String, int> rejections;
+
+  const _AgentRejectionsBar({required this.rejections});
+
+  static String _labelForCode(String code, AppI18n i18n) => switch (code) {
+    'auth_failed' => i18n.pick('密钥鉴权失败', 'Auth failed'),
+    'key_mismatch' => i18n.pick('公钥绑定冲突', 'Key mismatch'),
+    'rate_limited' => i18n.pick('触发限流', 'Rate limited'),
+    'invalid_node' => i18n.pick('节点名非法', 'Invalid node'),
+    'capacity' => i18n.pick('容量上限', 'Capacity'),
+    'protocol_error' => i18n.pick('协议错误', 'Protocol error'),
+    _ => code,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = AppI18n();
+    final cs = Theme.of(context).colorScheme;
+    final nonZero = rejections.entries.where((e) => e.value > 0).toList();
+    if (nonZero.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: cs.error.withValues(alpha: 0.25)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.gpp_bad_outlined, size: 16, color: cs.error),
+              const SizedBox(width: 6),
+              Text(
+                i18n.pick('Agent 注册拒绝明细:', 'Agent registration rejections:'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: cs.error,
+                ),
+              ),
+            ],
+          ),
+          for (final entry in nonZero)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: cs.error.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '${_labelForCode(entry.key, i18n)}: ${entry.value}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: cs.error,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MetricCard extends StatelessWidget {

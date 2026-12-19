@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/gateway_share_service.dart';
+import 'package:webrtc_gateway_gui/services/metrics_service.dart';
 import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
 
 class _GatedBinaryManager extends BinaryManager {
@@ -59,6 +61,9 @@ void main() {
           'CONFIG_FILE': 'parent config',
           'ALLOW_PUBLIC': 'true',
           'ALLOW_ANONYMOUS_AGENTS': 'true',
+          'READY_FILE': '/tmp/parent.ready.json',
+          'log_level': 'debug',
+          'Log_Format': 'json',
         },
         profileSecrets: {'ACCESS_SECRET': 'profile password'},
       );
@@ -227,6 +232,22 @@ void main() {
       expect(firstState.metricsPort, isNot(secondState.metricsPort));
       expect(firstState.metricsPort, isNot(signalState.metricsPort));
 
+      // On v5.1+ cores, verify ready files exist in dataDirectory/run with 0600 permissions.
+      final runDir = Directory(p.join(directory.path, 'run'));
+      expect(runDir.existsSync(), isTrue);
+      final readyFilesWhileRunning = runDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.ready.json'))
+          .toList();
+      expect(readyFilesWhileRunning.length, greaterThanOrEqualTo(3));
+      if (!Platform.isWindows) {
+        for (final rf in readyFilesWhileRunning) {
+          final st = rf.statSync();
+          expect(st.mode & 0x1ff, 0x180, reason: 'Ready file must be 0600: ${rf.path}');
+        }
+      }
+
       // Existing processes keep using the selected core even if settings are edited.
       await manager.setCustomAgentPath(p.join(directory.path, 'missing-core'));
       final sharing = GatewayShareService(supervisor.runAgentCommand);
@@ -255,6 +276,32 @@ void main() {
       );
       expect(revokedIds, contains(minted.id));
 
+      // Verify live v5.1 Prometheus /metrics scraping against real signal & agent binaries.
+      final metricsService = MetricsService();
+      addTearDown(metricsService.dispose);
+      final liveSignalSnap = await metricsService.pollSignalMetrics(
+        signalConfig,
+        metricsUri: Uri.http(
+          '127.0.0.1:${signalState.metricsPort!}',
+          '/metrics',
+        ),
+      );
+      expect(liveSignalSnap, isNotNull);
+      expect(liveSignalSnap!.buildVersion, 'v5.1.0');
+      expect(liveSignalSnap.agentRejectionsByCode.length, 6);
+
+      final liveAgentSnap = await metricsService.pollMetrics(
+        first.id,
+        firstState.metricsPort!,
+        expectedNodeId: first.nodeId,
+      );
+      expect(liveAgentSnap, isNotNull);
+      expect(liveAgentSnap!.hasTrafficCounters, isTrue);
+      expect(liveAgentSnap.buildVersion, 'v5.1.0');
+      expect(liveAgentSnap.signalingReconnectsTotal, isNotNull);
+      expect(liveAgentSnap.iceFailedTotal, isNotNull);
+      expect(liveAgentSnap.upstreamErrorsTotal, isNotNull);
+
       // Verify chronological global log queue recorded both SIGNAL and agent lines.
       expect(
         supervisor.globalLogs.any((e) => e.sourceTag == 'SIGNAL'),
@@ -279,7 +326,454 @@ void main() {
         secondState.status,
         signalState.status,
       ], everyElement(ProcessStatus.stopped));
+
+      // Verify synchronous cleanup left zero .ready.json files behind.
+      final leftoverReady = runDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.ready.json'))
+          .toList();
+      expect(leftoverReady, isEmpty);
     },
     skip: !File(agent).existsSync() || !File(signal).existsSync(),
+  );
+
+  test(
+    'v5.1 signal starts cleanly with empty metricsAddr and agent starts cleanly under error+json logging',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'gateway_gui_v51_edge_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomAgentPath(agent);
+      await manager.setCustomSignalPath(signal);
+      final supervisor = ProcessSupervisor(
+        manager,
+        dataDirectory: directory.path,
+      );
+      addTearDown(supervisor.dispose);
+
+      final portProbe = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = portProbe.port;
+      await portProbe.close();
+
+      const signalSecret = 'v51-edge-regression-secret';
+      final signalConfig = SignalServerConfig(
+        addr: '127.0.0.1:$port',
+        signalSecret: signalSecret,
+        metricsAddr: '', // No dedicated metrics listener
+        logLevel: 'error',
+        logFormat: 'json',
+      );
+      final sigStarted = await supervisor.startSignalServer(signalConfig);
+      final sigState = supervisor.getSignalState();
+      expect(sigStarted, isTrue, reason: sigState.lastError);
+      expect(sigState.metricsPort, isNull);
+      expect(await supervisor.probeSignalHealth(signalConfig), isTrue);
+
+      final quietAgent = AgentProfile(
+        id: 'quiet-agent',
+        name: 'Quiet JSON Agent',
+        nodeId: 'quiet-agent',
+        mode: TunnelMode.dir,
+        dirPath: directory.path,
+        signalUrl: 'ws://127.0.0.1:$port/ws',
+        signalSecret: signalSecret,
+        accessSecret: 'private-visitor',
+        stunServers: const ['none'],
+        logLevel: 'error',
+        logFormat: 'json',
+      );
+      final agentState = supervisor.getOrCreateState(quietAgent.id);
+      final agentStarted = await supervisor.startAgent(quietAgent);
+      expect(agentStarted, isTrue, reason: agentState.lastError);
+      expect(agentState.metricsPort, greaterThan(0));
+      expect(agentState.lastKnownPkHash, isNotNull);
+      expect(agentState.pinnedPortalUrl, contains('#quiet-agent?pk='));
+      // Under logLevel=error, INFO logs are suppressed, proving readiness did not depend on log parsing.
+      expect(
+        agentState.recentLogs.any((l) => l.contains('Metrics/Health listening')),
+        isFalse,
+      );
+
+      await supervisor.shutdown();
+      expect(sigState.status, ProcessStatus.stopped);
+      expect(agentState.status, ProcessStatus.stopped);
+
+      final runDir = Directory(p.join(directory.path, 'run'));
+      final leftover = runDir.existsSync()
+          ? runDir
+                .listSync()
+                .whereType<File>()
+                .where((f) => f.path.endsWith('.ready.json'))
+                .toList()
+          : const <File>[];
+      expect(leftover, isEmpty);
+    },
+    skip: !File(agent).existsSync() || !File(signal).existsSync(),
+  );
+
+  test(
+    'v5.1 core binaries exit cleanly (code 0) on stdin EOF and remove ready file',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'gateway_gui_stdin_eof_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+
+      final portProbe = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = portProbe.port;
+      await portProbe.close();
+
+      final readyPath = p.join(directory.path, 'signal.ready.json');
+      final proc = await Process.start(
+        signal,
+        [
+          '-addr',
+          '127.0.0.1:$port',
+          '-dev',
+          '-ready-file',
+          readyPath,
+          '-exit-on-stdin-eof',
+        ],
+        environment: BinaryManager.coreEnvironment(
+          profileSecrets: const {'SIGNAL_SECRET': 'stdin-eof-graceful-secret'},
+        ),
+        includeParentEnvironment: false,
+        runInShell: false,
+      );
+      unawaited(proc.stdout.drain<void>());
+      unawaited(proc.stderr.drain<void>());
+
+      final deadline = Stopwatch()..start();
+      while (!File(readyPath).existsSync() &&
+          deadline.elapsed < const Duration(seconds: 6)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(File(readyPath).existsSync(), isTrue);
+
+      await proc.stdin.close();
+      final exitCode = await proc.exitCode.timeout(const Duration(seconds: 6));
+      expect(exitCode, 0);
+      expect(File(readyPath).existsSync(), isFalse);
+
+      // Verify agent binary also exits 0 on stdin EOF and removes its ready file.
+      final agentReadyPath = p.join(directory.path, 'agent.ready.json');
+      final agentProc = await Process.start(
+        agent,
+        [
+          '-id',
+          'eof-agent',
+          '-signal',
+          'ws://127.0.0.1:$port/ws',
+          '-dir',
+          directory.path,
+          '-metrics-addr',
+          '127.0.0.1:0',
+          '-stun-servers',
+          'none',
+          '-ephemeral-identity',
+          '-ready-file',
+          agentReadyPath,
+          '-exit-on-stdin-eof',
+        ],
+        environment: BinaryManager.coreEnvironment(
+          profileSecrets: const {'ACCESS_SECRET': 'eof-visitor-secret'},
+        ),
+        includeParentEnvironment: false,
+        runInShell: false,
+      );
+      unawaited(agentProc.stdout.drain<void>());
+      unawaited(agentProc.stderr.drain<void>());
+
+      final agentDeadline = Stopwatch()..start();
+      while (!File(agentReadyPath).existsSync() &&
+          agentDeadline.elapsed < const Duration(seconds: 6)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(File(agentReadyPath).existsSync(), isTrue);
+
+      await agentProc.stdin.close();
+      final agentExit = await agentProc.exitCode.timeout(
+        const Duration(seconds: 6),
+      );
+      expect(agentExit, 0);
+      expect(File(agentReadyPath).existsSync(), isFalse);
+    },
+    skip: !File(agent).existsSync() || !File(signal).existsSync(),
+  );
+
+  test(
+    'v5.1 -check preserves Startup hint under logLevel=error and tempReadyDir works when dataDirectory is null',
+    () async {
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomAgentPath(agent);
+      await manager.setCustomSignalPath(signal);
+      final supervisor = ProcessSupervisor(manager); // dataDirectory == null
+      addTearDown(supervisor.dispose);
+
+      // Short signal_secret under logLevel=error must still surface clean error + Startup hint.
+      final badAgent = AgentProfile(
+        id: 'bad-secret-agent',
+        name: 'Bad Secret',
+        nodeId: 'bad-secret',
+        mode: TunnelMode.target,
+        target: 'http://127.0.0.1:8080',
+        signalUrl: 'ws://127.0.0.1:8888/ws',
+        signalSecret: 'short',
+        accessSecret: 'visitor-pass',
+        logLevel: 'error',
+        logFormat: 'json',
+      );
+      final badStarted = await supervisor.startAgent(badAgent);
+      expect(badStarted, isFalse);
+      final badError = supervisor.getOrCreateState(badAgent.id).lastError ?? '';
+      expect(badError, contains('SIGNAL_SECRET'));
+      expect(badError, anyOf(contains('提示:'), contains('Hint:')));
+
+      // Starting signal with dataDirectory == null allocates and cleans up tempReadyDir.
+      final portProbe = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = portProbe.port;
+      await portProbe.close();
+      final sigStarted = await supervisor.startSignalServer(
+        SignalServerConfig(
+          addr: '127.0.0.1:$port',
+          signalSecret: 'temp-ready-dir-secret-1234',
+          metricsAddr: '127.0.0.1:0',
+        ),
+      );
+      expect(sigStarted, isTrue, reason: supervisor.getSignalState().lastError);
+      expect(await supervisor.stopSignalServer(), isTrue);
+      expect(supervisor.getSignalState().status, ProcessStatus.stopped);
+    },
+    skip: !File(agent).existsSync() || !File(signal).existsSync(),
+  );
+
+  test(
+    'v5.1 _awaitReadyFile fails fast on malformed/mismatched ready payloads and cleans up synchronously',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('webrtc_ready_failfast_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final payloadFile = File(p.join(dir.path, 'payload.txt'));
+      final stubScript = File(p.join(dir.path, 'fake_core.sh'));
+      await stubScript.writeAsString('''#!/bin/sh
+role="\${FAKE_ROLE:-agent}"
+for arg in "\$@"; do
+  if [ "\$arg" = "-version" ]; then
+    echo "webrtc-gateway-\$role v5.1.0"
+    exit 0
+  fi
+  if [ "\$arg" = "-check" ]; then
+    exit 0
+  fi
+done
+ready=""
+prev=""
+for arg in "\$@"; do
+  if [ "\$prev" = "-ready-file" ]; then
+    ready="\$arg"
+  fi
+  prev="\$arg"
+done
+if [ -n "\$ready" ]; then
+  sed "s/__PID__/\$\$/g" "${payloadFile.path}" > "\$ready"
+fi
+trap 'exit 0' TERM INT
+while read -r _; do :; done
+exit 0
+''');
+      await Process.run('chmod', ['755', stubScript.path]);
+
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomAgentPath(stubScript.path);
+      await manager.setCustomSignalPath(stubScript.path);
+      final supervisor = ProcessSupervisor(manager, dataDirectory: dir.path);
+      addTearDown(supervisor.dispose);
+
+      final agentCases = <String, String>{
+        'oversized': '${'x' * 9000}\n',
+        'wrong_pid':
+            '{"component":"agent","version":"v5.1.0","pid":9999999,"node":"ff-node","pk_hash":"AbCdEfGhIjKlMnOpQrStUv","metrics_addr":"127.0.0.1:9100"}\n',
+        'wrong_component':
+            '{"component":"signal","version":"v5.1.0","pid":__PID__,"node":"ff-node","pk_hash":"AbCdEfGhIjKlMnOpQrStUv","metrics_addr":"127.0.0.1:9100"}\n',
+        'wrong_node':
+            '{"component":"agent","version":"v5.1.0","pid":__PID__,"node":"other-node","pk_hash":"AbCdEfGhIjKlMnOpQrStUv","metrics_addr":"127.0.0.1:9100"}\n',
+        'non_string_version':
+            '{"component":"agent","version":123,"pid":__PID__,"node":"ff-node","pk_hash":"AbCdEfGhIjKlMnOpQrStUv","metrics_addr":"127.0.0.1:9100"}\n',
+        'corrupt_json': '{not-valid-json\n',
+      };
+
+      final runDir = Directory(p.join(dir.path, 'run'));
+      for (final entry in agentCases.entries) {
+        await payloadFile.writeAsString(entry.value);
+        final profile = AgentProfile(
+          id: 'ff_${entry.key}',
+          name: 'FF ${entry.key}',
+          nodeId: 'ff-node',
+          mode: TunnelMode.target,
+          target: 'http://127.0.0.1:8080',
+          signalUrl: 'ws://127.0.0.1:8888/ws',
+          accessSecret: 'visitor-pass',
+        );
+        final sw = Stopwatch()..start();
+        final started = await supervisor.startAgent(profile);
+        sw.stop();
+        expect(started, isFalse, reason: 'case ${entry.key} must fail');
+        expect(
+          sw.elapsed,
+          lessThan(const Duration(seconds: 4)),
+          reason: 'case ${entry.key} must fail fast without hitting 8s timeout',
+        );
+        final err = supervisor.getOrCreateState(profile.id).lastError ?? '';
+        expect(
+          err,
+          anyOf(contains('健康检查'), contains('healthy')),
+          reason: 'case ${entry.key} must fail closed cleanly, got: $err',
+        );
+        if (runDir.existsSync()) {
+          expect(
+            runDir.listSync().where((e) => e.path.endsWith('.ready.json')),
+            isEmpty,
+            reason: 'case ${entry.key} must synchronously delete ready file',
+          );
+        }
+      }
+
+      // Signal with usesMetrics == true MUST also fail fast when ready file reports mismatched addr port.
+      final signalStub = File(p.join(dir.path, 'fake_signal.sh'));
+      await signalStub.writeAsString(
+        (await stubScript.readAsString()).replaceFirst(
+          'role="\${FAKE_ROLE:-agent}"',
+          'role="signal"',
+        ),
+      );
+      await Process.run('chmod', ['755', signalStub.path]);
+      await manager.setCustomSignalPath(signalStub.path);
+
+      final portProbe = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final sigPort = portProbe.port;
+      await portProbe.close();
+      final wrongPort = sigPort == 65535 ? sigPort - 1 : sigPort + 1;
+
+      await payloadFile.writeAsString(
+        '{"component":"signal","version":"v5.1.0","pid":__PID__,"addr":"127.0.0.1:$wrongPort","tls":false,"metrics_addr":"127.0.0.1:9090"}\n',
+      );
+      final sigSw = Stopwatch()..start();
+      final sigStarted = await supervisor.startSignalServer(
+        SignalServerConfig(
+          addr: '127.0.0.1:$sigPort',
+          signalSecret: 'signal-failfast-secret-1234',
+          metricsAddr: '127.0.0.1:9090',
+        ),
+      );
+      sigSw.stop();
+      expect(sigStarted, isFalse);
+      expect(sigSw.elapsed, lessThan(const Duration(seconds: 4)));
+      if (runDir.existsSync()) {
+        expect(
+          runDir.listSync().where((e) => e.path.endsWith('.ready.json')),
+          isEmpty,
+        );
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'v5.0.x core binary fallback omits v5.1 flags, uses legacy log readiness, and stops cleanly',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('webrtc_v50_fallback_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+
+      final healthServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() => healthServer.close(force: true));
+      healthServer.listen((req) {
+        req.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'status': 'ok',
+              'version': 'v5.0.2',
+              'node': 'legacy-node',
+            }),
+          )
+          ..close();
+      });
+
+      final stubV50 = File(p.join(dir.path, 'fake_agent_v50.sh'));
+      await stubV50.writeAsString('''#!/bin/sh
+for arg in "\$@"; do
+  case "\$arg" in
+    -version)
+      echo "webrtc-gateway-agent v5.0.2"
+      exit 0
+      ;;
+    -ready-file|-exit-on-stdin-eof|-log-level|-log-format)
+      echo "flag provided but not defined: \$arg" >&2
+      exit 2
+      ;;
+  esac
+done
+for arg in "\$@"; do
+  if [ "\$arg" = "-check" ]; then
+    echo "Identity=pk:AbCdEfGhIjKlMnOpQrStUv" >&2
+    exit 0
+  fi
+done
+echo "[Agent] Metrics/Health listening on 127.0.0.1:${healthServer.port}" >&2
+echo "[Agent] Pinned Portal URL: http://127.0.0.1:8888/#legacy-node?pk=AbCdEfGhIjKlMnOpQrStUv" >&2
+trap 'exit 0' TERM INT
+sleep 30 &
+wait \$!
+''');
+      await Process.run('chmod', ['755', stubV50.path]);
+
+      final manager = BinaryManager(await _preferences());
+      await manager.setCustomAgentPath(stubV50.path);
+      final supervisor = ProcessSupervisor(manager, dataDirectory: dir.path);
+      addTearDown(supervisor.dispose);
+
+      final profile = AgentProfile(
+        id: 'legacy_v50',
+        name: 'Legacy v5.0.2',
+        nodeId: 'legacy-node',
+        mode: TunnelMode.target,
+        target: 'http://127.0.0.1:8080',
+        signalUrl: 'ws://127.0.0.1:8888/ws',
+        accessSecret: 'visitor-pass',
+        logLevel: 'debug',
+        logFormat: 'json',
+      );
+      final started = await supervisor.startAgent(profile);
+      final state = supervisor.getOrCreateState(profile.id);
+      expect(started, isTrue, reason: state.lastError);
+      expect(state.metricsPort, healthServer.port);
+      expect(state.lastKnownPkHash, 'AbCdEfGhIjKlMnOpQrStUv');
+      expect(
+        state.pinnedPortalUrl,
+        'http://127.0.0.1:8888/#legacy-node?pk=AbCdEfGhIjKlMnOpQrStUv',
+      );
+      expect(await supervisor.stopAgent(profile.id), isTrue);
+      expect(state.status, ProcessStatus.stopped);
+    },
+    skip: Platform.isWindows,
   );
 }

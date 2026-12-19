@@ -90,6 +90,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   late TextEditingController _proxyCtrl;
   late TextEditingController _sniCtrl;
   late TextEditingController _upstreamHostCtrl;
+  late String _logLevel;
+  late String _logFormat;
   late TextEditingController _customBinaryCtrl;
 
   bool _showSignalSecret = false;
@@ -150,6 +152,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _proxyCtrl = TextEditingController(text: p?.proxy ?? '');
     _sniCtrl = TextEditingController(text: p?.sni ?? '');
     _upstreamHostCtrl = TextEditingController(text: p?.upstreamHost ?? '');
+    _logLevel = GatewayValidators.normalizeLogLevel(p?.logLevel);
+    _logFormat = GatewayValidators.normalizeLogFormat(p?.logFormat);
     _customBinaryCtrl = TextEditingController(text: p?.customBinaryPath ?? '');
   }
 
@@ -273,6 +277,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     final cs = Theme.of(context).colorScheme;
     final muted = cs.onSurfaceVariant;
     final isPublicNoPassword = _accessSecretCtrl.text.trim().isEmpty;
+    final targetScheme =
+        Uri.tryParse(_targetCtrl.text.trim())?.scheme.toLowerCase() ?? '';
+    final isHttpsTarget = targetScheme == 'https';
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -492,6 +499,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           child: TextFormField(
                             controller: _targetCtrl,
                             enabled: !ro,
+                            onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
                               labelText: i18n.pick(
                                 '本地目标 URL (-target)',
@@ -647,12 +655,22 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             hintText: 'app.internal.example',
                             border: const OutlineInputBorder(),
                           ),
-                          validator: (v) => GatewayValidators.validateHostPort(
-                            v,
-                            fieldLabelZh: 'TLS SNI',
-                            fieldLabelEn: 'TLS SNI',
-                            i18n: i18n,
-                          ),
+                          validator: (v) {
+                            final err = GatewayValidators.validateHostPort(
+                              v,
+                              fieldLabelZh: 'TLS SNI',
+                              fieldLabelEn: 'TLS SNI',
+                              i18n: i18n,
+                            );
+                            if (err != null) return err;
+                            if ((v ?? '').trim().isNotEmpty && !isHttpsTarget) {
+                              return i18n.pick(
+                                '-sni 仅适用于 https:// 目标地址',
+                                '-sni is only valid for https:// targets',
+                              );
+                            }
+                            return null;
+                          },
                         ),
                       ],
                     ),
@@ -667,10 +685,18 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         ),
                       ),
                       subtitle: Text(
-                        i18n.pick(
-                          '反代局域网自签 HTTPS 服务（如 TrueNAS/PVE/路由器）时开启',
-                          'For self-signed LAN HTTPS backends',
-                        ),
+                        !isHttpsTarget && _insecureTarget
+                            ? i18n.pick(
+                                '错误：-insecure-target 仅适用于 https:// 目标，请取消勾选或改用 https://',
+                                'Invalid: -insecure-target is only valid for https:// targets',
+                              )
+                            : i18n.pick(
+                                '反代局域网自签 HTTPS 服务（如 TrueNAS/PVE/路由器）时开启',
+                                'For self-signed LAN HTTPS backends',
+                              ),
+                        style: !isHttpsTarget && _insecureTarget
+                            ? TextStyle(color: cs.error)
+                            : null,
                       ),
                       value: _insecureTarget,
                       onChanged: ro
@@ -729,9 +755,17 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                   Icons.file_present_outlined,
                                 ),
                               ),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? i18n.pick('请选择文件', 'Please select a file')
-                                  : null,
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) {
+                                  return i18n.pick('请选择文件', 'Please select a file');
+                                }
+                                return GatewayValidators.validateFilePathNotDir(
+                                  v,
+                                  fieldLabelZh: '单文件路径',
+                                  fieldLabelEn: 'File path',
+                                  i18n: i18n,
+                                );
+                              },
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -944,6 +978,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               v,
                               fieldLabelZh: '集群准入密钥',
                               fieldLabelEn: 'Cluster secret',
+                              minUtf8Bytes: (v ?? '').isNotEmpty
+                                  ? GatewayValidators.minSignalSecretBytes
+                                  : 0,
                               i18n: i18n,
                             ),
                         decoration: InputDecoration(
@@ -1164,6 +1201,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     turnUserCtrl: _turnUserCtrl,
                     turnPassCtrl: _turnPassCtrl,
                     showTurnPass: _showTurnPass,
+                    logLevel: _logLevel,
+                    logFormat: _logFormat,
                     customBinaryCtrl: _customBinaryCtrl,
                     onAllowInsecureSignalChanged: (v) =>
                         setState(() => _allowInsecureSignal = v),
@@ -1177,6 +1216,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     onIceMdnsChanged: (v) => setState(() => _iceMdns = v),
                     onToggleShowTurnPass: () =>
                         setState(() => _showTurnPass = !_showTurnPass),
+                    onLogLevelChanged: (v) => setState(() => _logLevel = v),
+                    onLogFormatChanged: (v) => setState(() => _logFormat = v),
                     onPickCustomBinary: () => unawaited(_pickCustomBinary()),
                   ),
                 ],
@@ -1194,6 +1235,112 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
           FilledButton.icon(
             onPressed: () {
               if (!(_formKey.currentState?.validate() ?? false)) return;
+
+              if (_mode == TunnelMode.target &&
+                  !isHttpsTarget &&
+                  (_insecureTarget || _sniCtrl.text.trim().isNotEmpty)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      i18n.pick(
+                        '-sni 和 -insecure-target 仅适用于 https:// 目标地址',
+                        '-sni and -insecure-target are only valid for https:// targets.',
+                      ),
+                    ),
+                  ),
+                );
+                return;
+              }
+
+              final maxStreamsCount = int.tryParse(_maxStreamsCtrl.text.trim());
+              if (maxStreamsCount == null ||
+                  maxStreamsCount < 1 ||
+                  maxStreamsCount > 16384) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      i18n.pick(
+                        '最大并发流 (-max-streams) 须为 1～16384',
+                        'Max streams (-max-streams) must be between 1 and 16384.',
+                      ),
+                    ),
+                  ),
+                );
+                return;
+              }
+
+              final stunErr = GatewayValidators.validateStunServers(
+                _stunServersCtrl.text,
+                i18n: i18n,
+              );
+              if (stunErr != null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(stunErr)),
+                );
+                return;
+              }
+
+              final turnErr = GatewayValidators.validateTurnUrl(
+                _turnUrlCtrl.text,
+                i18n: i18n,
+              );
+              if (turnErr != null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(turnErr)),
+                );
+                return;
+              }
+              if (_turnUrlCtrl.text.trim().isNotEmpty) {
+                if (_turnUserCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        i18n.pick(
+                          '配置 TURN 时须填写 TURN 用户名',
+                          'TURN username is required when TURN URL is set.',
+                        ),
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                final turnPassErr = GatewayValidators.validateSecretHygiene(
+                  _turnPassCtrl.text,
+                  fieldLabelZh: 'TURN 凭证',
+                  fieldLabelEn: 'TURN password',
+                  required: true,
+                  i18n: i18n,
+                );
+                if (turnPassErr != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(turnPassErr)),
+                  );
+                  return;
+                }
+              }
+
+              for (final check in [
+                if (!_ephemeralIdentity)
+                  GatewayValidators.validateFilePathNotDir(
+                    _identityKeyCtrl.text,
+                    fieldLabelZh: '身份私钥路径',
+                    fieldLabelEn: 'Identity key path',
+                    i18n: i18n,
+                  ),
+                GatewayValidators.validateFilePathNotDir(
+                  _stateFileCtrl.text,
+                  fieldLabelZh: '能力状态文件路径',
+                  fieldLabelEn: 'State file path',
+                  i18n: i18n,
+                ),
+              ]) {
+                if (check != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(check)),
+                  );
+                  return;
+                }
+              }
 
               if (_accessSecretCtrl.text.trim().isEmpty && !_allowPublic) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1258,6 +1405,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     : _customBinaryCtrl.text.trim(),
                 proxy: _proxyCtrl.text.trim(),
                 sni: _sniCtrl.text.trim(),
+                logLevel: _logLevel,
+                logFormat: _logFormat,
                 autoStart: _autoStart,
                 autoRestart: _autoRestart,
               );

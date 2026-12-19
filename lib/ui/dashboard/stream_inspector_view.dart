@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/format_utils.dart';
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 import '../../state/app_state.dart';
@@ -233,10 +234,56 @@ class _AgentTelemetry extends StatelessWidget {
               ),
               Text(
                 i18n.pick(
-                  'Mux 入站缓冲 ${sample.muxInboundBytes} B',
-                  'Mux inbound buffer ${sample.muxInboundBytes} B',
+                  'Mux 入站缓冲 ${formatBytes(sample.muxInboundBytes)}',
+                  'Mux inbound buffer ${formatBytes(sample.muxInboundBytes)}',
                 ),
               ),
+              if (sample.hasTrafficCounters)
+                Text(
+                  i18n.pick(
+                    '累计流量 ↑ ${formatBytes(sample.txBytesTotal!)} · ↓ ${formatBytes(sample.rxBytesTotal!)}',
+                    'Traffic ↑ ${formatBytes(sample.txBytesTotal!)} · ↓ ${formatBytes(sample.rxBytesTotal!)}',
+                  ),
+                ),
+              if (sample.signalingReconnectsTotal != null)
+                Text(
+                  i18n.pick(
+                    '信令重连 ${sample.signalingReconnectsTotal}',
+                    'Signaling reconnects ${sample.signalingReconnectsTotal}',
+                  ),
+                  style: sample.signalingReconnectsTotal! > 0
+                      ? TextStyle(
+                          color: Colors.amber.shade800,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : null,
+                ),
+              if (sample.iceFailedTotal != null)
+                Text(
+                  i18n.pick(
+                    'ICE 失败 ${sample.iceFailedTotal}',
+                    'ICE failed ${sample.iceFailedTotal}',
+                  ),
+                  style: sample.iceFailedTotal! > 0
+                      ? TextStyle(
+                          color: colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : null,
+                ),
+              if (sample.upstreamErrorsTotal != null)
+                Text(
+                  i18n.pick(
+                    '上游错误 ${sample.upstreamErrorsTotal}',
+                    'Upstream errors ${sample.upstreamErrorsTotal}',
+                  ),
+                  style: sample.upstreamErrorsTotal! > 0
+                      ? TextStyle(
+                          color: colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : null,
+                ),
             ],
           ),
       ],

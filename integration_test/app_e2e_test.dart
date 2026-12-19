@@ -177,11 +177,12 @@ void main() {
       expect(find.text(AppI18n().t('settings_theme_label')), findsOneWidget);
       expect(find.text(AppI18n().t('agent_list_title')), findsNothing);
 
-      // 2. Real BinaryManager detection of bundled v5.0.x binaries + Portable badge
+      // 2. Real BinaryManager detection of bundled v5.0.x / v5.1.x binaries + Portable badge
       final detected = await _pumpUntil(
         tester,
         () =>
             find.textContaining(BinaryManager.supportedReleaseTag).evaluate().length >= 2 ||
+            find.textContaining('v5.1.').evaluate().length >= 2 ||
             find.textContaining('v5.0.').evaluate().length >= 2,
       );
       expect(detected, isTrue);
@@ -495,6 +496,14 @@ void main() {
         maxSteps: 28,
       );
       expect(polledMetrics, isTrue);
+      final latestAgentSnap = env.appState.metricsService.getLatest(
+        uiProxyProfile.id,
+      );
+      expect(latestAgentSnap, isNotNull);
+      if (BinaryManager.supportsV51Contracts(latestAgentSnap!.buildVersion)) {
+        expect(latestAgentSnap.txBytesTotal, isNotNull);
+        expect(latestAgentSnap.rxBytesTotal, isNotNull);
+      }
       await tester.pumpAndSettle();
       expect(find.text('已注册信令'), findsOneWidget);
       await _saveScreenshot(
@@ -525,14 +534,17 @@ void main() {
       // 6. Logs tab: verify live logs, tap-to-copy line, and clear
       await tester.tap(find.text(AppI18n().t('nav_logs')).first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Agent'), findsWidgets);
+      expect(find.textContaining('[ui-proxy-e2e]'), findsWidgets);
       await _saveScreenshot(env.boundaryKey, 'e2e_07_logs_live.png');
 
       ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first))
           .clearSnackBars();
       await tester.pumpAndSettle();
 
-      final copyLineTarget = find.textContaining('[Agent]').hitTestable().first;
+      final copyLineTarget = find
+          .textContaining('[ui-proxy-e2e]')
+          .hitTestable()
+          .first;
       await tester.tap(copyLineTarget);
       await tester.pumpAndSettle();
       expect(find.textContaining('已复制该行日志'), findsOneWidget);

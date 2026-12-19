@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class UpdateService {
-  static const currentGuiVersion = 'v1.6.0';
+  static const currentGuiVersion = 'v1.7.0';
   static const _guiRepo = 'BeingNoAbility/WebRTC-Gateway-GUI';
   static const _coreRepo = 'BeingNoAbility/WebRTC-Gateway';
 

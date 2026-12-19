@@ -13,14 +13,29 @@ class SignalMetricsSnapshot {
   final int activeClients;
   final int signalingMessagesTotal;
   final int ratelimitRejectedTotal;
+  final Map<String, int> agentRejectionsByCode;
+  final String? buildVersion;
 
-  const SignalMetricsSnapshot({
+  SignalMetricsSnapshot({
     required this.timestamp,
     required this.registeredNodes,
     required this.activeClients,
     required this.signalingMessagesTotal,
     required this.ratelimitRejectedTotal,
-  });
+    Map<String, int> agentRejectionsByCode = const {},
+    this.buildVersion,
+  }) : agentRejectionsByCode = Map.unmodifiable(agentRejectionsByCode);
+
+  int get totalAgentRejections =>
+      agentRejectionsByCode.values.fold(0, (a, b) => a + b);
+}
+
+class _PromSample {
+  final String name;
+  final Map<String, String> labels;
+  final int value;
+
+  const _PromSample(this.name, this.labels, this.value);
 }
 
 class MetricsService {
@@ -65,7 +80,8 @@ class MetricsService {
       DateTime.now().difference(timestamp) <= _maxSampleAge;
 
   static MetricsSnapshot? parseAgentMetrics(String body) {
-    final values = _readCountersAndGauges(body);
+    final parsed = _parsePrometheusText(body);
+    final values = parsed.unlabeled;
     final activeSessions = values['webrtc_agent_active_sessions'];
     final activeStreams = values['webrtc_agent_active_streams'];
     final authSuccess = values['webrtc_agent_auth_success_total'];
@@ -80,6 +96,17 @@ class MetricsService {
         muxInbound == null) {
       return null;
     }
+
+    String? buildVersion;
+    for (final sample in parsed.labeled) {
+      if (sample.name == 'webrtc_agent_build_info') {
+        final v = sample.labels['version'];
+        if (v != null && v.isNotEmpty) {
+          buildVersion = v;
+        }
+      }
+    }
+
     return MetricsSnapshot(
       timestamp: DateTime.now(),
       activeSessions: activeSessions,
@@ -88,11 +115,19 @@ class MetricsService {
       authFailureTotal: authFailure,
       streamsServedTotal: streamsServed,
       muxInboundBytes: muxInbound,
+      txBytesTotal: values['webrtc_agent_tx_bytes_total'],
+      rxBytesTotal: values['webrtc_agent_rx_bytes_total'],
+      signalingConnected: values['webrtc_agent_signaling_connected'],
+      signalingReconnectsTotal: values['webrtc_agent_signaling_reconnects_total'],
+      iceFailedTotal: values['webrtc_agent_ice_failed_total'],
+      upstreamErrorsTotal: values['webrtc_agent_upstream_errors_total'],
+      buildVersion: buildVersion,
     );
   }
 
   static SignalMetricsSnapshot? parseSignalMetrics(String body) {
-    final values = _readCountersAndGauges(body);
+    final parsed = _parsePrometheusText(body);
+    final values = parsed.unlabeled;
     final nodes = values['webrtc_gateway_registered_nodes'];
     final clients = values['webrtc_gateway_active_clients'];
     final messages = values['webrtc_gateway_signaling_messages_total'];
@@ -103,12 +138,31 @@ class MetricsService {
         rejections == null) {
       return null;
     }
+
+    final agentRejections = <String, int>{};
+    String? buildVersion;
+    for (final sample in parsed.labeled) {
+      if (sample.name == 'webrtc_gateway_agent_rejections_total') {
+        final code = sample.labels['code'];
+        if (code != null && code.isNotEmpty) {
+          agentRejections[code] = sample.value;
+        }
+      } else if (sample.name == 'webrtc_gateway_build_info') {
+        final v = sample.labels['version'];
+        if (v != null && v.isNotEmpty) {
+          buildVersion = v;
+        }
+      }
+    }
+
     return SignalMetricsSnapshot(
       timestamp: DateTime.now(),
       registeredNodes: nodes,
       activeClients: clients,
       signalingMessagesTotal: messages,
       ratelimitRejectedTotal: rejections,
+      agentRejectionsByCode: agentRejections,
+      buildVersion: buildVersion,
     );
   }
 
@@ -205,16 +259,131 @@ class MetricsService {
         .timeout(_requestTimeout);
   }
 
-  static Map<String, int> _readCountersAndGauges(String body) {
-    final values = <String, int>{};
-    final linePattern = RegExp(r'^([a-zA-Z_][a-zA-Z_0-9]*)[ \t]+([0-9]+)$');
-    for (final line in body.split('\n')) {
-      final match = linePattern.firstMatch(line.trim());
-      if (match == null) continue;
-      final value = int.tryParse(match[2]!);
-      if (value != null) values[match[1]!] = value;
+  static ({Map<String, int> unlabeled, List<_PromSample> labeled})
+  _parsePrometheusText(String body) {
+    final unlabeled = <String, int>{};
+    final labeled = <_PromSample>[];
+
+    for (final rawLine in body.split('\n')) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      final sample = _parsePrometheusLine(line);
+      if (sample == null) continue;
+      if (sample.labels.isEmpty) {
+        unlabeled[sample.name] = sample.value;
+      } else {
+        labeled.add(sample);
+      }
     }
-    return values;
+    return (unlabeled: unlabeled, labeled: labeled);
+  }
+
+  static _PromSample? _parsePrometheusLine(String line) {
+    final len = line.length;
+    var i = 0;
+
+    bool isNameStart(int c) =>
+        (c >= 0x41 && c <= 0x5A) ||
+        (c >= 0x61 && c <= 0x7A) ||
+        c == 0x5F ||
+        c == 0x3A;
+    bool isNameChar(int c) => isNameStart(c) || (c >= 0x30 && c <= 0x39);
+    bool isWs(int c) => c == 0x20 || c == 0x09;
+
+    if (i >= len || !isNameStart(line.codeUnitAt(i))) return null;
+    while (i < len && isNameChar(line.codeUnitAt(i))) {
+      i++;
+    }
+    final name = line.substring(0, i);
+
+    final labels = <String, String>{};
+    if (i < len && line.codeUnitAt(i) == 0x7B /* { */) {
+      i++; // skip '{'
+      while (i < len) {
+        while (i < len && (isWs(line.codeUnitAt(i)) || line.codeUnitAt(i) == 0x2C)) {
+          i++;
+        }
+        if (i < len && line.codeUnitAt(i) == 0x7D /* } */) {
+          i++; // skip '}'
+          break;
+        }
+        final keyStart = i;
+        while (i < len && isNameChar(line.codeUnitAt(i))) {
+          i++;
+        }
+        if (i == keyStart || i >= len) return null;
+        final key = line.substring(keyStart, i);
+        while (i < len && isWs(line.codeUnitAt(i))) {
+          i++;
+        }
+        if (i >= len || line.codeUnitAt(i) != 0x3D /* = */) return null;
+        i++; // skip '='
+        while (i < len && isWs(line.codeUnitAt(i))) {
+          i++;
+        }
+        if (i >= len || line.codeUnitAt(i) != 0x22 /* " */) return null;
+        i++; // skip opening '"'
+
+        // Single-pass Prometheus label value unescaper (\\, \", \n).
+        final valBuf = StringBuffer();
+        var closed = false;
+        while (i < len) {
+          final ch = line.codeUnitAt(i);
+          if (ch == 0x5C /* \ */) {
+            if (i + 1 >= len) return null;
+            final next = line.codeUnitAt(i + 1);
+            switch (next) {
+              case 0x5C: // \\
+                valBuf.write(r'\');
+              case 0x22: // \"
+                valBuf.write('"');
+              case 0x6E: // \n
+                valBuf.write('\n');
+              default:
+                valBuf
+                  ..write(r'\')
+                  ..writeCharCode(next);
+            }
+            i += 2;
+            continue;
+          }
+          if (ch == 0x22 /* " */) {
+            i++; // skip closing '"'
+            closed = true;
+            break;
+          }
+          valBuf.writeCharCode(ch);
+          i++;
+        }
+        if (!closed) return null;
+        labels[key] = valBuf.toString();
+      }
+    }
+
+    if (i >= len || !isWs(line.codeUnitAt(i))) return null;
+    while (i < len && isWs(line.codeUnitAt(i))) {
+      i++;
+    }
+    if (i >= len) return null;
+
+    final valStart = i;
+    while (i < len && !isWs(line.codeUnitAt(i))) {
+      i++;
+    }
+    final rawVal = line.substring(valStart, i);
+    final parsedValue = _parseMetricInt(rawVal);
+    if (parsedValue == null) return null;
+    return _PromSample(name, labels, parsedValue);
+  }
+
+  static int? _parseMetricInt(String raw) {
+    final direct = int.tryParse(raw);
+    if (direct != null && direct >= 0) return direct;
+    final asDouble = double.tryParse(raw);
+    if (asDouble != null && asDouble.isFinite && asDouble >= 0) {
+      return asDouble.round();
+    }
+    return null;
   }
 
   void clearProfile(String profileId) {

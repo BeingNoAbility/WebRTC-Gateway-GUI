@@ -36,6 +36,8 @@ class AgentProfile {
   final String proxy;
   final String sni;
   final String upstreamHost;
+  final String logLevel;
+  final String logFormat;
   final String? customBinaryPath;
   final bool autoStart;
   final bool autoRestart;
@@ -77,6 +79,8 @@ class AgentProfile {
     this.proxy = '',
     this.sni = '',
     this.upstreamHost = '',
+    this.logLevel = 'info',
+    this.logFormat = 'text',
     this.customBinaryPath,
     this.autoStart = false,
     this.autoRestart = false,
@@ -114,6 +118,8 @@ class AgentProfile {
     String? proxy,
     String? sni,
     String? upstreamHost,
+    String? logLevel,
+    String? logFormat,
     String? customBinaryPath,
     bool clearCustomBinaryPath = false,
     bool? autoStart,
@@ -150,6 +156,8 @@ class AgentProfile {
     proxy: proxy ?? this.proxy,
     sni: sni ?? this.sni,
     upstreamHost: upstreamHost ?? this.upstreamHost,
+    logLevel: logLevel ?? this.logLevel,
+    logFormat: logFormat ?? this.logFormat,
     customBinaryPath: clearCustomBinaryPath
         ? null
         : customBinaryPath ?? this.customBinaryPath,
@@ -192,49 +200,155 @@ class AgentProfile {
     if (includeSecrets || !_proxyHasCredentials) 'proxy': proxy,
     'sni': sni,
     'upstream_host': upstreamHost,
+    'log_level': logLevel,
+    'log_format': logFormat,
     'auto_start': autoStart,
     'auto_restart': autoRestart,
   };
 
   factory AgentProfile.fromUpstreamMap(Map<String, dynamic> map) {
-    final node = map['node_id'] as String? ?? '';
-    final signal = map['signal_url'] ?? map['signal'];
-    final target = map['target_url'] ?? map['target'];
-    final dir = map['dir_path'] ?? map['dir'];
-    final file = map['file_path'] ?? map['file'];
-    final backends = [
-      target,
-      dir,
-      file,
-    ].where((value) => (value as String?)?.isNotEmpty ?? false).length;
-    if (node.isEmpty || signal is! String || signal.isEmpty || backends != 1) {
+    String optionalStr(String key, [String? altKey]) {
+      final raw = map.containsKey(key)
+          ? map[key]
+          : (altKey != null ? map[altKey] : null);
+      if (raw == null) return '';
+      if (raw is! String) {
+        throw FormatException('$key must be a string.');
+      }
+      return raw;
+    }
+
+    bool optionalBool(String key, {bool defaultValue = false}) {
+      final raw = map[key];
+      if (raw == null) return defaultValue;
+      if (raw is! bool) {
+        throw FormatException('$key must be a boolean.');
+      }
+      return raw;
+    }
+
+    final node = optionalStr('node_id');
+    final signal = optionalStr('signal_url', 'signal');
+    final target = optionalStr('target_url', 'target');
+    final dir = optionalStr('dir_path', 'dir');
+    final file = optionalStr('file_path', 'file');
+    final backends = [target, dir, file].where((v) => v.isNotEmpty).length;
+    if (node.isEmpty || signal.isEmpty || backends != 1) {
       throw const FormatException(
         'agent.yaml requires node_id, signal_url and exactly one backend.',
       );
     }
-    final ephemeral = map['ephemeral_identity'] as bool? ?? false;
-    final identityKey = (map['identity_key'] as String? ?? '').trim();
+    final ephemeral = optionalBool('ephemeral_identity');
+    final identityKey = optionalStr('identity_key').trim();
     if (ephemeral && identityKey.isNotEmpty) {
       throw const FormatException(
         'ephemeral_identity and identity_key are mutually exclusive.',
       );
     }
+    if (map.containsKey('max_streams') && map['max_streams'] != null) {
+      final ms = map['max_streams'];
+      if (ms is! int || ms < 1 || ms > 16384) {
+        throw const FormatException(
+          'max_streams must be an integer between 1 and 16384.',
+        );
+      }
+    }
+    String? validatedLogLevel;
+    if (map.containsKey('log_level') && map['log_level'] != null) {
+      final rawLevel = map['log_level'];
+      if (rawLevel is! String ||
+          GatewayValidators.validateLogLevel(rawLevel) != null) {
+        throw const FormatException(
+          'Invalid log_level (expected debug, info, warn, or error).',
+        );
+      }
+      validatedLogLevel = GatewayValidators.normalizeLogLevel(rawLevel);
+    }
+    String? validatedLogFormat;
+    if (map.containsKey('log_format') && map['log_format'] != null) {
+      final rawFormat = map['log_format'];
+      if (rawFormat is! String ||
+          GatewayValidators.validateLogFormat(rawFormat) != null) {
+        throw const FormatException(
+          'Invalid log_format (expected text or json).',
+        );
+      }
+      validatedLogFormat = GatewayValidators.normalizeLogFormat(rawFormat);
+    }
+    if (map.containsKey('signal_secret') && map['signal_secret'] != null) {
+      final rawSecret = map['signal_secret'];
+      if (rawSecret is! String) {
+        throw const FormatException('signal_secret must be a string.');
+      }
+      if (rawSecret.isNotEmpty) {
+        final secErr = GatewayValidators.validateSecretHygiene(
+          rawSecret,
+          fieldLabelZh: 'signal_secret',
+          fieldLabelEn: 'signal_secret',
+          minUtf8Bytes: GatewayValidators.minSignalSecretBytes,
+        );
+        if (secErr != null) throw FormatException(secErr);
+      }
+    }
+    final sniVal = optionalStr('sni').trim();
+    final insecureVal = optionalBool('insecure_target');
+    final proxyVal = optionalStr('proxy_url', 'proxy').trim();
+    final upstreamHostVal = optionalStr('upstream_host').trim();
+    if (target.trim().isNotEmpty) {
+      final targetUri = Uri.tryParse(target.trim());
+      if (targetUri != null && targetUri.scheme.toLowerCase() != 'https') {
+        if (sniVal.isNotEmpty || insecureVal) {
+          throw const FormatException(
+            'sni and insecure_target are only valid for https:// target_url.',
+          );
+        }
+      }
+    } else if (sniVal.isNotEmpty ||
+        insecureVal ||
+        proxyVal.isNotEmpty ||
+        upstreamHostVal.isNotEmpty) {
+      throw const FormatException(
+        'upstream_host, proxy_url, sni, and insecure_target are only valid with target_url.',
+      );
+    }
     final stun = map['stun_servers'];
+    List<String>? normalizedStun;
+    if (stun != null) {
+      final String stunCsv;
+      if (stun is String) {
+        stunCsv = stun;
+      } else if (stun is List && stun.every((e) => e is String)) {
+        stunCsv = stun.cast<String>().join(',');
+      } else {
+        throw const FormatException(
+          'stun_servers must be a comma-separated string or list of strings.',
+        );
+      }
+      final stunErr = GatewayValidators.validateStunServers(stunCsv);
+      if (stunErr != null) throw FormatException(stunErr);
+      normalizedStun = stunCsv
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    }
     return AgentProfile.fromJson({
       ...map,
       'id': 'agent_${DateTime.now().microsecondsSinceEpoch}',
       'name': 'Agent ($node)',
       'signal': signal,
-      'mode': (dir as String?)?.isNotEmpty == true
+      'mode': dir.isNotEmpty
           ? 'dir'
-          : (file as String?)?.isNotEmpty == true
+          : file.isNotEmpty
           ? 'file'
           : 'target',
       'target': target,
       'dir_path': dir,
       'file_path': file,
-      'proxy': map['proxy_url'] ?? map['proxy'],
-      'stun_servers': stun is String ? stun.split(',') : stun,
+      'proxy': proxyVal,
+      'stun_servers': normalizedStun,
+      'log_level': ?validatedLogLevel,
+      'log_format': ?validatedLogFormat,
       'custom_binary_path': null,
       'auto_start': false,
       'auto_restart': false,
@@ -286,6 +400,12 @@ class AgentProfile {
       proxy: json['proxy'] as String? ?? '',
       sni: json['sni'] as String? ?? '',
       upstreamHost: json['upstream_host'] as String? ?? '',
+      logLevel: GatewayValidators.normalizeLogLevel(
+        json['log_level'] is String ? json['log_level'] as String : null,
+      ),
+      logFormat: GatewayValidators.normalizeLogFormat(
+        json['log_format'] is String ? json['log_format'] as String : null,
+      ),
       customBinaryPath: json['custom_binary_path'] as String?,
       autoStart: json['auto_start'] as bool? ?? false,
       autoRestart: json['auto_restart'] as bool? ?? false,
@@ -336,6 +456,8 @@ class AgentProfile {
       if (includeSecrets && turnPass.isNotEmpty) 'turn_pass': turnPass,
       if (metricsPort != null) 'metrics_addr': '127.0.0.1:$metricsPort',
       if (portalUrl.isNotEmpty) 'portal_url': portalUrl,
+      if (logLevel != 'info') 'log_level': logLevel,
+      if (logFormat != 'text') 'log_format': logFormat,
     };
     return fields.entries
         .map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n')

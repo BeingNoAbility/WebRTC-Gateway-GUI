@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/log_line_parser.dart';
 import '../core/validators.dart';
 import '../models/agent_profile.dart';
 
@@ -52,7 +53,10 @@ class GatewayShareService {
       ],
     ]);
     if (result.exitCode != 0) {
-      final detail = (result.stderr as String).trim();
+      final rawStderr = result.stderr as String;
+      final detail =
+          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ??
+          rawStderr.trim();
       throw StateError(
         detail.isNotEmpty ? detail : 'The core rejected the sharing options.',
       );
@@ -69,7 +73,10 @@ class GatewayShareService {
     final validated = parseShare(profile, share.url);
     final result = await _runCommand(profile, ['-revoke-cap', validated.id]);
     if (result.exitCode != 0) {
-      final detail = (result.stderr as String).trim();
+      final rawStderr = result.stderr as String;
+      final detail =
+          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ??
+          rawStderr.trim();
       throw StateError(
         detail.isNotEmpty ? detail : 'The core could not revoke the share.',
       );

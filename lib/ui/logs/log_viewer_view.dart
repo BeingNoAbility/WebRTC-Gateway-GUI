@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
+import '../../core/log_line_parser.dart';
 import '../../state/app_state.dart';
 
 enum _LogLevelFilter { all, error, warn }
@@ -54,18 +55,11 @@ class _LogViewerViewState extends State<LogViewerView> {
     );
   }
 
-  static bool _isErrorLine(String line) {
-    final lower = line.toLowerCase();
-    return lower.contains('error') ||
-        lower.contains('panic') ||
-        lower.contains('fatal') ||
-        lower.contains('failed');
-  }
+  static bool _isErrorLine(String line) =>
+      LogLineParser.detectLevel(line) == ParsedLogLevel.error;
 
-  static bool _isWarnLine(String line) {
-    final lower = line.toLowerCase();
-    return lower.contains('warn');
-  }
+  static bool _isWarnLine(String line) =>
+      LogLineParser.detectLevel(line) == ParsedLogLevel.warn;
 
   Future<void> _exportLogs(AppState state, String? selectedId) async {
     final i18n = AppI18n();
@@ -378,16 +372,22 @@ class _LogViewerViewState extends State<LogViewerView> {
                               itemCount: logs.length,
                               itemBuilder: (context, index) {
                                 final line = logs[index];
-                                var textColor = const Color(0xFFE2E8F0);
-                                if (_isErrorLine(line)) {
-                                  textColor = const Color(0xFFF87171);
-                                } else if (_isWarnLine(line)) {
-                                  textColor = const Color(0xFFFBBF24);
-                                } else if (line.contains('P2P') ||
-                                    line.contains('connected') ||
-                                    line.contains('registered')) {
-                                  textColor = const Color(0xFF38BDF8);
-                                }
+                                final level = LogLineParser.detectLevel(line);
+                                final textColor = switch (level) {
+                                  ParsedLogLevel.error =>
+                                    const Color(0xFFF87171),
+                                  ParsedLogLevel.warn =>
+                                    const Color(0xFFFBBF24),
+                                  ParsedLogLevel.debug =>
+                                    const Color(0xFF60A5FA),
+                                  ParsedLogLevel.info ||
+                                  ParsedLogLevel.unknown =>
+                                    (line.contains('P2P') ||
+                                            line.contains('connected') ||
+                                            line.contains('registered'))
+                                        ? const Color(0xFF38BDF8)
+                                        : const Color(0xFFE2E8F0),
+                                };
 
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(6),

@@ -20,6 +20,23 @@ webrtc_agent_streams_served_total 114
 webrtc_agent_mux_inbound_bytes 2048
 ''';
 
+const agentMetricsV51 = '''
+# TYPE webrtc_agent_active_sessions gauge
+webrtc_agent_active_sessions 3
+webrtc_agent_active_streams 14
+webrtc_agent_auth_success_total 40
+webrtc_agent_auth_failure_total 2
+webrtc_agent_streams_served_total 114
+webrtc_agent_mux_inbound_bytes 2048
+webrtc_agent_tx_bytes_total 524288
+webrtc_agent_rx_bytes_total 1048576
+webrtc_agent_signaling_connected 1
+webrtc_agent_signaling_reconnects_total 2
+webrtc_agent_ice_failed_total 1
+webrtc_agent_upstream_errors_total 3
+webrtc_agent_build_info{version="v5.1.0"} 1
+''';
+
 void main() {
   group('Version 5 observability', () {
     test(
@@ -32,10 +49,51 @@ void main() {
         expect(snapshot.authFailureTotal, 2);
         expect(snapshot.streamsServedTotal, 114);
         expect(snapshot.muxInboundBytes, 2048);
+        expect(snapshot.hasTrafficCounters, isFalse);
+        expect(snapshot.txBytesTotal, isNull);
+        expect(snapshot.buildVersion, isNull);
         expect(
           MetricsService.parseAgentMetrics('webrtc_agent_active_sessions 0'),
           isNull,
         );
+      },
+    );
+
+    test(
+      'parses v5.1 extended Agent & Signal Prometheus metrics including labeled samples and escapes',
+      () {
+        final agentSnap = MetricsService.parseAgentMetrics(agentMetricsV51)!;
+        expect(agentSnap.hasTrafficCounters, isTrue);
+        expect(agentSnap.txBytesTotal, 524288);
+        expect(agentSnap.rxBytesTotal, 1048576);
+        expect(agentSnap.signalingConnected, 1);
+        expect(agentSnap.signalingReconnectsTotal, 2);
+        expect(agentSnap.iceFailedTotal, 1);
+        expect(agentSnap.upstreamErrorsTotal, 3);
+        expect(agentSnap.buildVersion, 'v5.1.0');
+
+        const signalBody = r'''
+webrtc_gateway_registered_nodes 2
+webrtc_gateway_active_clients 5
+webrtc_gateway_signaling_messages_total 42
+webrtc_gateway_ratelimit_rejected_total 3
+webrtc_gateway_agent_rejections_total{code="auth_failed"} 4
+webrtc_gateway_agent_rejections_total{code="key_mismatch"} 1
+webrtc_gateway_agent_rejections_total{code="rate_limited"} 0
+webrtc_gateway_agent_rejections_total{code="invalid_node"} 0
+webrtc_gateway_agent_rejections_total{code="capacity"} 0
+webrtc_gateway_agent_rejections_total{code="protocol_error"} 2
+webrtc_gateway_build_info{version="v5.1.0\\n\"test\""} 1
+''';
+        final sigSnap = MetricsService.parseSignalMetrics(signalBody)!;
+        expect(sigSnap.registeredNodes, 2);
+        expect(sigSnap.activeClients, 5);
+        expect(sigSnap.totalAgentRejections, 7);
+        expect(sigSnap.agentRejectionsByCode['auth_failed'], 4);
+        expect(sigSnap.agentRejectionsByCode['key_mismatch'], 1);
+        expect(sigSnap.agentRejectionsByCode['protocol_error'], 2);
+        // Single-pass unescaping must turn \\n into literal \n, NOT a newline.
+        expect(sigSnap.buildVersion, r'v5.1.0\n"test"');
       },
     );
 
@@ -248,6 +306,27 @@ webrtc_gateway_ratelimit_rejected_total 4
           isNull,
         );
       }
+    });
+
+    test('surfaces clean slog failure summary when mint or revoke fails', () async {
+      final service = GatewayShareService((_, _) async {
+        return ProcessResult(
+          1,
+          1,
+          '',
+          'time=2026-12-19T12:00:00Z level=ERROR msg="Identity key error: permission denied" component=agent\n',
+        );
+      });
+      await expectLater(
+        service.mint(profile, lifetime: const Duration(hours: 1)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'Identity key error: permission denied',
+          ),
+        ),
+      );
     });
   });
 }

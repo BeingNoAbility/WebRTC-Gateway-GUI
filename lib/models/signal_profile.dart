@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/validators.dart';
+
 class SignalServerConfig {
   String addr;
   String staticDir;
@@ -21,6 +23,8 @@ class SignalServerConfig {
   int maxIpConns;
   int maxIpMsgs;
   String metricsAddr;
+  String logLevel;
+  String logFormat;
   bool autoStart;
 
   SignalServerConfig({
@@ -44,6 +48,8 @@ class SignalServerConfig {
     this.maxIpConns = 64,
     this.maxIpMsgs = 120,
     this.metricsAddr = '127.0.0.1:9090',
+    this.logLevel = 'info',
+    this.logFormat = 'text',
     this.autoStart = false,
   });
 
@@ -68,16 +74,90 @@ class SignalServerConfig {
     'max_ip_conns': maxIpConns,
     'max_ip_msgs': maxIpMsgs,
     'metrics_addr': metricsAddr,
+    'log_level': logLevel,
+    'log_format': logFormat,
     'auto_start': autoStart,
   };
 
-  factory SignalServerConfig.fromUpstreamMap(Map<String, dynamic> map) =>
-      SignalServerConfig.fromJson({
-        ...map,
-        'static_dir': map['static_dir'] ?? map['static'],
-        'metrics_addr': map['metrics_addr'] ?? '',
-        'auto_start': false,
-      });
+  factory SignalServerConfig.fromUpstreamMap(Map<String, dynamic> map) {
+    if (map.containsKey('max_ip_conns') && map['max_ip_conns'] != null) {
+      final v = map['max_ip_conns'];
+      if (v is! int || v < 1 || v > 10000) {
+        throw const FormatException(
+          'max_ip_conns must be an integer between 1 and 10000.',
+        );
+      }
+    }
+    if (map.containsKey('max_ip_msgs') && map['max_ip_msgs'] != null) {
+      final v = map['max_ip_msgs'];
+      if (v is! int || v < 1 || v > 100000) {
+        throw const FormatException(
+          'max_ip_msgs must be an integer between 1 and 100000.',
+        );
+      }
+    }
+    String? validatedLogLevel;
+    if (map.containsKey('log_level') && map['log_level'] != null) {
+      final rawLevel = map['log_level'];
+      if (rawLevel is! String ||
+          GatewayValidators.validateLogLevel(rawLevel) != null) {
+        throw const FormatException(
+          'Invalid log_level (expected debug, info, warn, or error).',
+        );
+      }
+      validatedLogLevel = GatewayValidators.normalizeLogLevel(rawLevel);
+    }
+    String? validatedLogFormat;
+    if (map.containsKey('log_format') && map['log_format'] != null) {
+      final rawFormat = map['log_format'];
+      if (rawFormat is! String ||
+          GatewayValidators.validateLogFormat(rawFormat) != null) {
+        throw const FormatException(
+          'Invalid log_format (expected text or json).',
+        );
+      }
+      validatedLogFormat = GatewayValidators.normalizeLogFormat(rawFormat);
+    }
+    if (map.containsKey('signal_secret') && map['signal_secret'] != null) {
+      final rawSecret = map['signal_secret'];
+      if (rawSecret is! String) {
+        throw const FormatException('signal_secret must be a string.');
+      }
+      if (rawSecret.isNotEmpty) {
+        final secErr = GatewayValidators.validateSecretHygiene(
+          rawSecret,
+          fieldLabelZh: 'signal_secret',
+          fieldLabelEn: 'signal_secret',
+          minUtf8Bytes: GatewayValidators.minSignalSecretBytes,
+        );
+        if (secErr != null) throw FormatException(secErr);
+      }
+    }
+    final rawAnon = map['allow_anonymous_agents'];
+    if (rawAnon != null && rawAnon is! bool) {
+      throw const FormatException('allow_anonymous_agents must be a boolean.');
+    }
+    final allowAnon = rawAnon == true;
+    final rawNodeSecrets = map['node_secrets_file'];
+    if (rawNodeSecrets != null && rawNodeSecrets is! String) {
+      throw const FormatException('node_secrets_file must be a string.');
+    }
+    final hasSecret = (map['signal_secret'] as String?)?.isNotEmpty ?? false;
+    final hasSecretsFile = (rawNodeSecrets as String?)?.trim().isNotEmpty ?? false;
+    if (allowAnon && (hasSecret || hasSecretsFile)) {
+      throw const FormatException(
+        'allow_anonymous_agents cannot be combined with signal_secret or node_secrets_file.',
+      );
+    }
+    return SignalServerConfig.fromJson({
+      ...map,
+      'static_dir': map['static_dir'] ?? map['static'],
+      'metrics_addr': map['metrics_addr'] ?? '',
+      'log_level': ?validatedLogLevel,
+      'log_format': ?validatedLogFormat,
+      'auto_start': false,
+    });
+  }
 
   factory SignalServerConfig.fromJson(Map<String, dynamic> json) =>
       SignalServerConfig(
@@ -101,6 +181,12 @@ class SignalServerConfig {
         maxIpConns: (json['max_ip_conns'] as int? ?? 64).clamp(1, 10000),
         maxIpMsgs: (json['max_ip_msgs'] as int? ?? 120).clamp(1, 100000),
         metricsAddr: json['metrics_addr'] as String? ?? '127.0.0.1:9090',
+        logLevel: GatewayValidators.normalizeLogLevel(
+          json['log_level'] is String ? json['log_level'] as String : null,
+        ),
+        logFormat: GatewayValidators.normalizeLogFormat(
+          json['log_format'] is String ? json['log_format'] as String : null,
+        ),
         autoStart: json['auto_start'] as bool? ?? false,
       );
 
@@ -127,6 +213,8 @@ class SignalServerConfig {
       'max_ip_conns': maxIpConns,
       'max_ip_msgs': maxIpMsgs,
       if (metricsAddr.isNotEmpty) 'metrics_addr': metricsAddr,
+      if (logLevel != 'info') 'log_level': logLevel,
+      if (logFormat != 'text') 'log_format': logFormat,
     };
     return fields.entries
         .map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n')

@@ -23,6 +23,8 @@ class AgentAdvancedSection extends StatelessWidget {
   final TextEditingController turnUserCtrl;
   final TextEditingController turnPassCtrl;
   final bool showTurnPass;
+  final String logLevel;
+  final String logFormat;
   final TextEditingController customBinaryCtrl;
 
   final ValueChanged<bool> onAllowInsecureSignalChanged;
@@ -33,6 +35,8 @@ class AgentAdvancedSection extends StatelessWidget {
   final ValueChanged<bool> onCrossOriginIsolatedChanged;
   final ValueChanged<bool> onIceMdnsChanged;
   final VoidCallback onToggleShowTurnPass;
+  final ValueChanged<String> onLogLevelChanged;
+  final ValueChanged<String> onLogFormatChanged;
   final VoidCallback onPickCustomBinary;
 
   const AgentAdvancedSection({
@@ -54,6 +58,8 @@ class AgentAdvancedSection extends StatelessWidget {
     required this.turnUserCtrl,
     required this.turnPassCtrl,
     required this.showTurnPass,
+    required this.logLevel,
+    required this.logFormat,
     required this.customBinaryCtrl,
     required this.onAllowInsecureSignalChanged,
     required this.onForceRekeyChanged,
@@ -63,6 +69,8 @@ class AgentAdvancedSection extends StatelessWidget {
     required this.onCrossOriginIsolatedChanged,
     required this.onIceMdnsChanged,
     required this.onToggleShowTurnPass,
+    required this.onLogLevelChanged,
+    required this.onLogFormatChanged,
     required this.onPickCustomBinary,
   });
 
@@ -177,6 +185,12 @@ class AgentAdvancedSection extends StatelessWidget {
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.key_outlined),
                     ),
+                    validator: (v) => GatewayValidators.validateFilePathNotDir(
+                      v,
+                      fieldLabelZh: '身份私钥路径',
+                      fieldLabelEn: 'Identity key path',
+                      i18n: i18n,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -205,6 +219,12 @@ class AgentAdvancedSection extends StatelessWidget {
                       ),
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.fact_check_outlined),
+                    ),
+                    validator: (v) => GatewayValidators.validateFilePathNotDir(
+                      v,
+                      fieldLabelZh: '能力状态文件路径',
+                      fieldLabelEn: 'State file path',
+                      i18n: i18n,
                     ),
                   ),
                 ),
@@ -346,6 +366,8 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
                 border: const OutlineInputBorder(),
               ),
+              validator: (v) =>
+                  GatewayValidators.validateStunServers(v, i18n: i18n),
             ),
             const SizedBox(height: 12),
             AdaptiveFieldRow(
@@ -408,6 +430,70 @@ class AgentAdvancedSection extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+            const Divider(),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                i18n.pick('日志输出（v5.1+ 核心生效）', 'Logging (v5.1+ core)'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(i18n.pick('日志级别 (-log-level)', 'Log Level (-log-level)')),
+              subtitle: Text(
+                i18n.pick(
+                  '仅对 v5.1+ 核心生效，v5.0.x 核心自动忽略',
+                  'Applies to v5.1+ cores; ignored on v5.0.x',
+                ),
+              ),
+              trailing: DropdownButton<String>(
+                value: GatewayValidators.normalizeLogLevel(logLevel),
+                underline: const SizedBox(),
+                items: const [
+                  DropdownMenuItem(value: 'debug', child: Text('debug')),
+                  DropdownMenuItem(value: 'info', child: Text('info')),
+                  DropdownMenuItem(value: 'warn', child: Text('warn')),
+                  DropdownMenuItem(value: 'error', child: Text('error')),
+                ],
+                onChanged: readOnly
+                    ? null
+                    : (v) {
+                        if (v != null) onLogLevelChanged(v);
+                      },
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(i18n.pick('日志格式 (-log-format)', 'Log Format (-log-format)')),
+              subtitle: Text(
+                i18n.pick(
+                  'text 便于阅读，json 便于机器检索（仅 v5.1+ 核心生效）',
+                  'text for readability or json for structured parsing (v5.1+)',
+                ),
+              ),
+              trailing: DropdownButton<String>(
+                value: GatewayValidators.normalizeLogFormat(logFormat),
+                underline: const SizedBox(),
+                items: const [
+                  DropdownMenuItem(value: 'text', child: Text('text')),
+                  DropdownMenuItem(value: 'json', child: Text('json')),
+                ],
+                onChanged: readOnly
+                    ? null
+                    : (v) {
+                        if (v != null) onLogFormatChanged(v);
+                      },
+              ),
             ),
             const SizedBox(height: 16),
             const Divider(),

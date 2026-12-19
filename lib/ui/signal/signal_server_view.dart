@@ -49,6 +49,8 @@ class _SignalServerViewState extends State<SignalServerView> {
   late TextEditingController _clientIpHeaderCtrl;
   late TextEditingController _maxIpConnsCtrl;
   late TextEditingController _maxIpMsgsCtrl;
+  late String _logLevel;
+  late String _logFormat;
 
   bool _showSignalSecret = false;
   bool _isProbingHealth = false;
@@ -80,6 +82,8 @@ class _SignalServerViewState extends State<SignalServerView> {
     _clientIpHeaderCtrl.text = cfg.clientIpHeader;
     _maxIpConnsCtrl.text = cfg.maxIpConns.toString();
     _maxIpMsgsCtrl.text = cfg.maxIpMsgs.toString();
+    _logLevel = GatewayValidators.normalizeLogLevel(cfg.logLevel);
+    _logFormat = GatewayValidators.normalizeLogFormat(cfg.logFormat);
     _hasUnsavedChanges = false;
   }
 
@@ -110,6 +114,8 @@ class _SignalServerViewState extends State<SignalServerView> {
     _clientIpHeaderCtrl = TextEditingController(text: cfg.clientIpHeader);
     _maxIpConnsCtrl = TextEditingController(text: cfg.maxIpConns.toString());
     _maxIpMsgsCtrl = TextEditingController(text: cfg.maxIpMsgs.toString());
+    _logLevel = GatewayValidators.normalizeLogLevel(cfg.logLevel);
+    _logFormat = GatewayValidators.normalizeLogFormat(cfg.logFormat);
   }
 
   @override
@@ -166,6 +172,8 @@ class _SignalServerViewState extends State<SignalServerView> {
         (int.tryParse(_maxIpConnsCtrl.text.trim()) ?? 64).clamp(1, 10000);
     state.signalConfig.maxIpMsgs =
         (int.tryParse(_maxIpMsgsCtrl.text.trim()) ?? 120).clamp(1, 100000);
+    state.signalConfig.logLevel = _logLevel;
+    state.signalConfig.logFormat = _logFormat;
     state.syncSignalConfig();
   }
 
@@ -279,14 +287,15 @@ class _SignalServerViewState extends State<SignalServerView> {
       _syncedConfigRevision = state.signalConfigRevision;
       setState(() => _applyConfigToControllers(state.signalConfig));
       final signalUpdated = summary['signal'] as bool? ?? false;
+      final ignoredReadyFile = summary['ignored_ready_file'] == true;
+      final readySuffix = ignoredReadyFile
+          ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
+          : '';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             signalUpdated
-                ? i18n.pick(
-                    '已成功导入并加载 server.yaml 信令配置',
-                    'Signal config imported',
-                  )
+                ? '${i18n.pick('已成功导入并加载 server.yaml 信令配置', 'Signal config imported')}$readySuffix'
                 : i18n.pick('未在文件中检测到信令配置', 'No signal config found in file'),
           ),
         ),
@@ -339,6 +348,17 @@ class _SignalServerViewState extends State<SignalServerView> {
         !_allowAnonymousAgents &&
         _signalSecretCtrl.text.trim().isEmpty &&
         _nodeSecretsFileCtrl.text.trim().isEmpty;
+    final anonymousSecretConflict =
+        _allowAnonymousAgents &&
+        (_signalSecretCtrl.text.isNotEmpty ||
+            _nodeSecretsFileCtrl.text.trim().isNotEmpty);
+    final sameSiteSandboxConflict =
+        !_dev &&
+        _allowSameSiteSandbox &&
+        !RegExp(
+          r'^https?://\*\.',
+          caseSensitive: false,
+        ).hasMatch(_sandboxOriginCtrl.text.trim());
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
@@ -408,6 +428,67 @@ class _SignalServerViewState extends State<SignalServerView> {
                             if (canStop) {
                               unawaited(state.stopSignalServer());
                             } else if (_formKey.currentState?.validate() ?? true) {
+                              if (anonymousSecretConflict) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      i18n.pick(
+                                        '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
+                                        '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              if (sameSiteSandboxConflict) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      i18n.pick(
+                                        '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
+                                        '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+                              for (final err in [
+                                if (!_tlsAuto)
+                                  GatewayValidators.validateFilePathNotDir(
+                                    _tlsCertCtrl.text,
+                                    fieldLabelZh: 'TLS 证书路径',
+                                    fieldLabelEn: 'TLS cert path',
+                                    i18n: i18n,
+                                  ),
+                                if (!_tlsAuto)
+                                  GatewayValidators.validateFilePathNotDir(
+                                    _tlsKeyCtrl.text,
+                                    fieldLabelZh: 'TLS 私钥路径',
+                                    fieldLabelEn: 'TLS key path',
+                                    i18n: i18n,
+                                  ),
+                                GatewayValidators.validateFilePathNotDir(
+                                  _nodeSecretsFileCtrl.text,
+                                  fieldLabelZh: '节点密钥文件路径',
+                                  fieldLabelEn: 'Node secrets file',
+                                  i18n: i18n,
+                                ),
+                                GatewayValidators.validateFilePathNotDir(
+                                  _boundKeysFileCtrl.text,
+                                  fieldLabelZh: '节点公钥绑定文件路径',
+                                  fieldLabelEn: 'Bound keys file',
+                                  i18n: i18n,
+                                ),
+                              ]) {
+                                if (err != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(err)),
+                                  );
+                                  return;
+                                }
+                              }
                               _syncConfigNow(state);
                               unawaited(state.startSignalServer());
                             }
@@ -561,10 +642,23 @@ class _SignalServerViewState extends State<SignalServerView> {
             ),
           ),
 
-          if (missingCredentials || _allowAnonymousAgents) ...[
+          if (anonymousSecretConflict ||
+              sameSiteSandboxConflict ||
+              missingCredentials ||
+              _allowAnonymousAgents) ...[
             const SizedBox(height: 12),
             Text(
-              missingCredentials
+              anonymousSecretConflict
+                  ? i18n.pick(
+                      '配置冲突：启用匿名节点注册 (-allow-anonymous-agents) 时不能同时设置集群密钥或节点密钥文件。',
+                      'Conflict: -allow-anonymous-agents cannot be combined with a cluster secret or node secrets file.',
+                    )
+                  : sameSiteSandboxConflict
+                  ? i18n.pick(
+                      '配置冲突：-allow-same-site-sandbox 需搭配通配符 -sandbox-origin（如 https://*.sbx.example.com）。',
+                      'Conflict: -allow-same-site-sandbox requires a wildcard -sandbox-origin.',
+                    )
+                  : missingCredentials
                   ? i18n.pick(
                       '启动前请设置至少 16 字节的集群密钥，或指定节点密钥文件。',
                       'Set a cluster secret of at least 16 bytes or a node secrets file before starting.',
@@ -573,7 +667,11 @@ class _SignalServerViewState extends State<SignalServerView> {
                       '匿名准入允许无需集群密钥的节点注册。仅适用于隔离测试。',
                       'Anonymous admission lets agents register without a cluster secret. Use only in isolated testing.',
                     ),
-              style: TextStyle(color: Colors.amber.shade800),
+              style: TextStyle(
+                color: (anonymousSecretConflict || sameSiteSandboxConflict)
+                    ? Theme.of(context).colorScheme.error
+                    : Colors.amber.shade800,
+              ),
             ),
           ],
           const SizedBox(height: 20),
@@ -721,15 +819,23 @@ class _SignalServerViewState extends State<SignalServerView> {
                       controller: _signalSecretCtrl,
                       enabled: !busy,
                       obscureText: !_showSignalSecret,
-                      validator: (v) => GatewayValidators.validateSecretHygiene(
-                        v,
-                        fieldLabelZh: '集群密钥',
-                        fieldLabelEn: 'Cluster secret',
-                        minUtf8Bytes: (v ?? '').isNotEmpty
-                            ? GatewayValidators.minSignalSecretBytes
-                            : 0,
-                        i18n: i18n,
-                      ),
+                      validator: (v) {
+                        if (_allowAnonymousAgents && (v ?? '').isNotEmpty) {
+                          return i18n.pick(
+                            '启用匿名节点注册时不能同时配置集群密钥',
+                            'Cannot be combined with -allow-anonymous-agents',
+                          );
+                        }
+                        return GatewayValidators.validateSecretHygiene(
+                          v,
+                          fieldLabelZh: '集群密钥',
+                          fieldLabelEn: 'Cluster secret',
+                          minUtf8Bytes: (v ?? '').isNotEmpty
+                              ? GatewayValidators.minSignalSecretBytes
+                              : 0,
+                          i18n: i18n,
+                        );
+                      },
                       onChanged: (_) {
                         setState(() {});
                         _scheduleSyncConfig(state);
@@ -830,6 +936,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                       maxIpMsgsCtrl: _maxIpMsgsCtrl,
                       trustedProxiesCtrl: _trustedProxiesCtrl,
                       clientIpHeaderCtrl: _clientIpHeaderCtrl,
+                      logLevel: _logLevel,
+                      logFormat: _logFormat,
                       onTlsAutoChanged: (v) {
                         setState(() => _tlsAuto = v);
                         _syncConfigNow(state);
@@ -858,6 +966,14 @@ class _SignalServerViewState extends State<SignalServerView> {
                       },
                       onAllowAllOriginsChanged: (v) {
                         setState(() => _allowAllOrigins = v);
+                        _syncConfigNow(state);
+                      },
+                      onLogLevelChanged: (v) {
+                        setState(() => _logLevel = v);
+                        _syncConfigNow(state);
+                      },
+                      onLogFormatChanged: (v) {
+                        setState(() => _logFormat = v);
                         _syncConfigNow(state);
                       },
                       onTextFieldChanged: () {

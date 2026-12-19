@@ -1,5 +1,6 @@
 /// Upstream-aligned Caddy & Nginx reverse-proxy template builders matching
-/// `WebRTC-Gateway` commit `eb4ef46` (`docs/.vitepress/theme/config-generator/generator.mjs`).
+/// `WebRTC-Gateway` `v5.1.0` (`docs/.vitepress/theme/config-generator/generator.mjs`
+/// and `deploy/nginx/webrtc-gateway.conf`).
 class ReverseProxyTemplates {
   static ({String host, String port}) _extractHostPort(
     String origin, {
@@ -107,7 +108,7 @@ class ReverseProxyTemplates {
     );
     final upstream = _normalizeUpstream(listenAddr);
     final listenPort = portal.port.isNotEmpty ? portal.port : '443';
-    final sandboxListenPort = sandbox.port.isNotEmpty ? sandbox.port : listenPort;
+    final sandboxListenPort = sandbox.port.isNotEmpty ? sandbox.port : '443';
 
     final wsLocation = [
       '    location /ws/ {',
@@ -117,8 +118,10 @@ class ReverseProxyTemplates {
       '        proxy_set_header Connection \$connection_upgrade;',
       '        proxy_set_header Host \$http_host;',
       '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;',
+      '        proxy_set_header X-Forwarded-Proto \$scheme;',
       '        proxy_read_timeout 3600s;',
       '        proxy_send_timeout 3600s;',
+      '        proxy_buffering off;',
       '    }',
     ];
     final rootLocation = [
@@ -127,11 +130,20 @@ class ReverseProxyTemplates {
       '        proxy_http_version 1.1;',
       '        proxy_set_header Host \$http_host;',
       '        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;',
+      '        proxy_set_header X-Forwarded-Proto \$scheme;',
       '    }',
     ];
 
-    if (separateCerts) {
+    if (separateCerts || listenPort != sandboxListenPort) {
       final sandboxCertHost = sandbox.host.replaceFirst(RegExp(r'^\*\.'), '');
+      final portalCert = '/etc/letsencrypt/live/${portal.host}/fullchain.pem';
+      final portalKey = '/etc/letsencrypt/live/${portal.host}/privkey.pem';
+      final sandboxCert = separateCerts
+          ? '/etc/letsencrypt/live/$sandboxCertHost/fullchain.pem'
+          : portalCert;
+      final sandboxKey = separateCerts
+          ? '/etc/letsencrypt/live/$sandboxCertHost/privkey.pem'
+          : portalKey;
       return [
         'map \$http_upgrade \$connection_upgrade {',
         '    default upgrade;',
@@ -143,8 +155,8 @@ class ReverseProxyTemplates {
         '    listen $listenPort ssl http2;',
         '    server_name ${portal.host};',
         '',
-        '    ssl_certificate     /etc/letsencrypt/live/${portal.host}/fullchain.pem;',
-        '    ssl_certificate_key /etc/letsencrypt/live/${portal.host}/privkey.pem;',
+        '    ssl_certificate     $portalCert;',
+        '    ssl_certificate_key $portalKey;',
         '',
         ...wsLocation,
         '',
@@ -156,8 +168,8 @@ class ReverseProxyTemplates {
         '    listen $sandboxListenPort ssl http2;',
         '    server_name ${sandbox.host};',
         '',
-        '    ssl_certificate     /etc/letsencrypt/live/$sandboxCertHost/fullchain.pem;',
-        '    ssl_certificate_key /etc/letsencrypt/live/$sandboxCertHost/privkey.pem;',
+        '    ssl_certificate     $sandboxCert;',
+        '    ssl_certificate_key $sandboxKey;',
         '',
         ...rootLocation,
         '}',

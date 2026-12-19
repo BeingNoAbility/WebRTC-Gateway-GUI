@@ -300,6 +300,18 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           return false;
         }
       }
+      if (_agentMode == TunnelMode.file) {
+        final fileErr = GatewayValidators.validateFilePathNotDir(
+          target,
+          fieldLabelZh: '单文件路径',
+          fieldLabelEn: 'File path',
+          i18n: i18n,
+        );
+        if (fileErr != null) {
+          setState(() => _errorText = fileErr);
+          return false;
+        }
+      }
       return true;
     }
     if (step == 1) {
@@ -329,6 +341,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         _agentSignalSecretCtrl.text,
         fieldLabelZh: '集群接入密钥',
         fieldLabelEn: 'Signal secret',
+        minUtf8Bytes: _agentSignalSecretCtrl.text.isNotEmpty
+            ? GatewayValidators.minSignalSecretBytes
+            : 0,
         i18n: i18n,
       );
       if (secErr != null) {
@@ -702,7 +717,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       ),
       bullets: [
         i18n.pick('完整配置 Portal + Sandbox 隔离与强接入密钥', 'Configures Portal + Sandbox isolation & strong secret'),
-        i18n.pick('附带与上游 v5.0.2 对齐的 Caddy / Nginx 反代模板', 'Includes upstream v5.0.2 aligned Caddy / Nginx templates'),
+        i18n.pick('附带与上游 v5.1.0 对齐的 Caddy / Nginx 反代模板', 'Includes upstream v5.1.0 aligned Caddy / Nginx templates'),
       ],
       onTap: () => setState(() {
         _track = _WizardTrack.signal;
@@ -1314,8 +1329,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       children: [
         Text(
           i18n.pick(
-            '3. HTTPS / WSS 反向代理参考（与上游 v5.0.2 对齐）',
-            '3. HTTPS / WSS Reverse Proxy Reference (Upstream v5.0.2 Parity)',
+            '3. HTTPS / WSS 反向代理参考（与上游 v5.1.0 对齐）',
+            '3. HTTPS / WSS Reverse Proxy Reference (Upstream v5.1.0 Parity)',
           ),
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),

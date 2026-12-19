@@ -423,6 +423,9 @@ class ConfigRepository {
     'sni',
     'upstream_host',
     'metrics_addr',
+    'ready_file',
+    'log_level',
+    'log_format',
   };
   static const _signalYamlKeys = {
     'addr',
@@ -446,6 +449,9 @@ class ConfigRepository {
     'max_ip_conns',
     'max_ip_msgs',
     'metrics_addr',
+    'ready_file',
+    'log_level',
+    'log_format',
   };
 
   static void _checkYamlKeys(Map<String, dynamic> map, Set<String> supported) {
@@ -478,6 +484,7 @@ class ConfigRepository {
     AppSettings? settings;
     var agentCount = 0;
     var type = 'bundle';
+    var ignoredReadyFile = false;
 
     void mergeProfile(Map<String, dynamic> map, {required bool upstream}) {
       final incoming = upstream
@@ -532,7 +539,7 @@ class ConfigRepository {
       if (map['auto_start'] is bool) {
         result.autoStart = map['auto_start'] as bool;
       }
-      if (!map.containsKey('signal_secret')) {
+      if (!result.allowAnonymousAgents && !map.containsKey('signal_secret')) {
         result.signalSecret = _signalConfig.signalSecret;
       }
       return result;
@@ -551,10 +558,12 @@ class ConfigRepository {
           (map.containsKey('node_id') && map['signal'] is String)) {
         type = 'upstream_agent';
         _checkYamlKeys(map, _agentYamlKeys);
+        if (map.containsKey('ready_file')) ignoredReadyFile = true;
         mergeProfile(map, upstream: true);
       } else if (map.containsKey('addr')) {
         type = 'upstream_signal';
         if (!isJson) _checkYamlKeys(map, _signalYamlKeys);
+        if (map.containsKey('ready_file')) ignoredReadyFile = true;
         signal = parseSignal(map);
       } else {
         _checkVersion(map);
@@ -588,6 +597,7 @@ class ConfigRepository {
       'signal': signal != null,
       'settings': settings != null,
       'type': type,
+      if (ignoredReadyFile) 'ignored_ready_file': true,
     };
   }
 }

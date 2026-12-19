@@ -311,8 +311,11 @@ class _SettingsViewState extends State<SettingsView> {
       if (signalUpdated) parts.add(i18n.pick('信令服务配置', 'signal config'));
       if (settingsUpdated) parts.add(i18n.pick('全局偏好设置', 'app settings'));
 
+      final readySuffix = summary['ignored_ready_file'] == true
+          ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
+          : '';
       final msg = parts.isNotEmpty
-          ? '${i18n.pick("已成功导入:", "Imported:")} ${parts.join(", ")}'
+          ? '${i18n.pick("已成功导入:", "Imported:")} ${parts.join(", ")}$readySuffix'
           : i18n.pick('未在配置文件中识别到可导入项', 'No importable items found');
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (e) {

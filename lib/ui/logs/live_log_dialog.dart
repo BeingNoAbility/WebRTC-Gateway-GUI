@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
+import '../../core/log_line_parser.dart';
 import '../../state/app_state.dart';
 
 class LiveLogDialog extends StatefulWidget {
@@ -310,23 +311,22 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                               itemCount: displayLogs.length,
                               itemBuilder: (context, index) {
                                 final line = displayLogs[index];
-                                var textColor = const Color(0xFFCCCCCC);
-                                if (line.contains('[ERR]') ||
-                                    line.contains('ERROR') ||
-                                    line.contains('Error') ||
-                                    line.contains('error')) {
-                                  textColor = const Color(0xFFF87171);
-                                } else if (line.contains('[WRN]') ||
-                                    line.contains('WARN') ||
-                                    line.contains('warning')) {
-                                  textColor = const Color(0xFFFBBF24);
-                                } else if (line.contains('[INF]') ||
-                                    line.contains('listening') ||
-                                    line.contains('ready')) {
-                                  textColor = const Color(0xFF34D399);
-                                } else if (line.contains('[DBG]')) {
-                                  textColor = const Color(0xFF60A5FA);
-                                }
+                                final level = LogLineParser.detectLevel(line);
+                                final textColor = switch (level) {
+                                  ParsedLogLevel.error =>
+                                    const Color(0xFFF87171),
+                                  ParsedLogLevel.warn =>
+                                    const Color(0xFFFBBF24),
+                                  ParsedLogLevel.debug =>
+                                    const Color(0xFF60A5FA),
+                                  ParsedLogLevel.info =>
+                                    const Color(0xFF34D399),
+                                  ParsedLogLevel.unknown =>
+                                    (line.contains('listening') ||
+                                            line.contains('ready'))
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFFCCCCCC),
+                                };
 
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(6),

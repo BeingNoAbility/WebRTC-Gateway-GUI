@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n.dart';
+import '../../core/log_line_parser.dart';
 import '../../models/runtime_state.dart';
 import '../../state/app_state.dart';
 import '../logs/live_log_dialog.dart';
@@ -153,6 +154,17 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
                             itemCount: logs.length,
                             itemBuilder: (ctx, idx) {
                               final line = logs[idx];
+                              final level = LogLineParser.detectLevel(line);
+                              final textColor = switch (level) {
+                                ParsedLogLevel.error => const Color(0xFFF87171),
+                                ParsedLogLevel.warn => const Color(0xFFFBBF24),
+                                ParsedLogLevel.debug => const Color(0xFF60A5FA),
+                                ParsedLogLevel.info || ParsedLogLevel.unknown =>
+                                  (line.contains('listening') ||
+                                          line.contains('registered'))
+                                      ? const Color(0xFF38BDF8)
+                                      : const Color(0xFFE2E8F0),
+                              };
                               return InkWell(
                                 borderRadius: BorderRadius.circular(6),
                                 onTap: () {
@@ -174,15 +186,15 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
                                   ),
                                   child: Text(
                                     line,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontFamily: 'Consolas',
-                                      fontFamilyFallback: [
+                                      fontFamilyFallback: const [
                                         'Cascadia Mono',
                                         'Courier New',
                                         'monospace',
                                       ],
                                       fontSize: 12,
-                                      color: Color(0xFFE2E8F0),
+                                      color: textColor,
                                       height: 1.35,
                                     ),
                                   ),

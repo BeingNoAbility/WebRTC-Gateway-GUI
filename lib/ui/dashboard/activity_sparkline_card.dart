@@ -3,14 +3,18 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/format_utils.dart';
 import '../../core/i18n.dart';
 import '../../models/agent_profile.dart';
 import '../../models/metrics_data.dart';
 import '../../services/metrics_service.dart';
 import '../../state/app_state.dart';
 
+enum _ChartMode { traffic, streams }
+
 /// Zero-dependency realtime activity sparkline plotting recent [MetricsSnapshot]
-/// history (active streams + computed streams/sec throughput rate).
+/// history: real TX/RX throughput rates on v5.1+ cores (with toggle to stream
+/// activity), automatically degrading to stream activity on v5.0.x cores.
 class ActivitySparklineCard extends StatefulWidget {
   const ActivitySparklineCard({super.key});
 
@@ -20,6 +24,7 @@ class ActivitySparklineCard extends StatefulWidget {
 
 class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
   String? _selectedProfileId; // null = aggregate across all running agents
+  _ChartMode _mode = _ChartMode.traffic;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +48,9 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
           animation: state.metricsNotifier,
           builder: (context, _) {
             final series = _buildActivitySeries(targetProfiles, state.metricsService);
+            final hasTraffic = series.hasTrafficCounters;
+            final isTrafficMode = hasTraffic && _mode == _ChartMode.traffic;
+
             final latestStreams =
                 series.activeStreams.isNotEmpty ? series.activeStreams.last : 0.0;
             final peakStreams = series.activeStreams.isEmpty
@@ -53,6 +61,17 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
             final peakRate = series.streamsPerSec.isEmpty
                 ? 0.0
                 : series.streamsPerSec.reduce(math.max);
+
+            final latestTx =
+                series.txBytesPerSec.isNotEmpty ? series.txBytesPerSec.last : 0.0;
+            final peakTx = series.txBytesPerSec.isEmpty
+                ? 0.0
+                : series.txBytesPerSec.reduce(math.max);
+            final latestRx =
+                series.rxBytesPerSec.isNotEmpty ? series.rxBytesPerSec.last : 0.0;
+            final peakRx = series.rxBytesPerSec.isEmpty
+                ? 0.0
+                : series.rxBytesPerSec.reduce(math.max);
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,80 +88,142 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.show_chart_rounded,
+                            isTrafficMode
+                                ? Icons.speed_rounded
+                                : Icons.show_chart_rounded,
                             size: 19,
                             color: colorScheme.primary,
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            i18n.pick('实时流趋势曲线', 'Realtime Stream Activity'),
+                            isTrafficMode
+                                ? i18n.pick('实时吞吐趋势', 'Realtime Throughput')
+                                : i18n.pick('实时流趋势曲线', 'Realtime Stream Activity'),
                             style: Theme.of(context).textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
                           ),
                         ],
                       ),
-                      if (running.length > 1)
-                        DropdownButton<String?>(
-                          value: effectiveSelectedId,
-                          isDense: true,
-                          underline: const SizedBox.shrink(),
-                          items: [
-                            DropdownMenuItem<String?>(
-                              value: null,
-                              child: Text(
-                                i18n.pick(
-                                  '全部运行中节点 (${running.length})',
-                                  'All Running (${running.length})',
-                                ),
-                                style: const TextStyle(fontSize: 12.5),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (hasTraffic) ...[
+                            ChoiceChip(
+                              label: Text(
+                                i18n.pick('流量速率', 'Throughput'),
+                                style: const TextStyle(fontSize: 11.5),
                               ),
+                              selected: _mode == _ChartMode.traffic,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  setState(() => _mode = _ChartMode.traffic),
                             ),
-                            for (final p in running)
-                              DropdownMenuItem<String?>(
-                                value: p.id,
-                                child: Text(
-                                  '${p.name} (${p.nodeId})',
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
+                            ChoiceChip(
+                              label: Text(
+                                i18n.pick('并发流趋势', 'Streams'),
+                                style: const TextStyle(fontSize: 11.5),
                               ),
+                              selected: _mode == _ChartMode.streams,
+                              visualDensity: VisualDensity.compact,
+                              onSelected: (_) =>
+                                  setState(() => _mode = _ChartMode.streams),
+                            ),
                           ],
-                          onChanged: (val) =>
-                              setState(() => _selectedProfileId = val),
-                        ),
+                          if (running.length > 1)
+                            DropdownButton<String?>(
+                              value: effectiveSelectedId,
+                              isDense: true,
+                              underline: const SizedBox.shrink(),
+                              items: [
+                                DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(
+                                    i18n.pick(
+                                      '全部运行中节点 (${running.length})',
+                                      'All Running (${running.length})',
+                                    ),
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                for (final p in running)
+                                  DropdownMenuItem<String?>(
+                                    value: p.id,
+                                    child: Text(
+                                      '${p.name} (${p.nodeId})',
+                                      style: const TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (val) =>
+                                  setState(() => _selectedProfileId = val),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 if (running.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 6,
-                    children: [
-                      _LegendItem(
-                        color: colorScheme.primary,
-                        label: i18n.pick(
-                          '活跃并发流: ${latestStreams.round()}（峰值 ${peakStreams.round()}）',
-                          'Active streams: ${latestStreams.round()} (peak ${peakStreams.round()})',
+                  if (isTrafficMode)
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        _LegendItem(
+                          color: colorScheme.primary,
+                          label: i18n.pick(
+                            '发送 TX: ${formatByteRate(latestTx)}（峰值 ${formatByteRate(peakTx)}）',
+                            'TX: ${formatByteRate(latestTx)} (peak ${formatByteRate(peakTx)})',
+                          ),
                         ),
-                      ),
-                      _LegendItem(
-                        color: Colors.teal,
-                        label: i18n.pick(
-                          '新建流速率: ${latestRate.toStringAsFixed(1)}/s（峰值 ${peakRate.toStringAsFixed(1)}/s）',
-                          'Stream rate: ${latestRate.toStringAsFixed(1)}/s (peak ${peakRate.toStringAsFixed(1)}/s)',
+                        _LegendItem(
+                          color: Colors.teal,
+                          label: i18n.pick(
+                            '接收 RX: ${formatByteRate(latestRx)}（峰值 ${formatByteRate(peakRx)}）',
+                            'RX: ${formatByteRate(latestRx)} (peak ${formatByteRate(peakRx)})',
+                          ),
                         ),
-                      ),
-                      if (series.totalStreamsServed > 0)
                         Text(
                           i18n.pick(
-                            '累计处理流: ${series.totalStreamsServed}',
-                            'Total served: ${series.totalStreamsServed}',
+                            '累计穿透: ↑ ${formatBytes(series.totalTxBytes)} · ↓ ${formatBytes(series.totalRxBytes)}',
+                            'Total: ↑ ${formatBytes(series.totalTxBytes)} · ↓ ${formatBytes(series.totalRxBytes)}',
                           ),
                           style: TextStyle(fontSize: 12, color: muted),
                         ),
-                    ],
-                  ),
+                      ],
+                    )
+                  else
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        _LegendItem(
+                          color: colorScheme.primary,
+                          label: i18n.pick(
+                            '活跃并发流: ${latestStreams.round()}（峰值 ${peakStreams.round()}）',
+                            'Active streams: ${latestStreams.round()} (peak ${peakStreams.round()})',
+                          ),
+                        ),
+                        _LegendItem(
+                          color: Colors.teal,
+                          label: i18n.pick(
+                            '新建流速率: ${latestRate.toStringAsFixed(1)}/s（峰值 ${peakRate.toStringAsFixed(1)}/s）',
+                            'Stream rate: ${latestRate.toStringAsFixed(1)}/s (peak ${peakRate.toStringAsFixed(1)}/s)',
+                          ),
+                        ),
+                        if (series.totalStreamsServed > 0)
+                          Text(
+                            i18n.pick(
+                              '累计处理流: ${series.totalStreamsServed}',
+                              'Total served: ${series.totalStreamsServed}',
+                            ),
+                            style: TextStyle(fontSize: 12, color: muted),
+                          ),
+                      ],
+                    ),
                 ],
                 const SizedBox(height: 10),
                 Container(
@@ -161,8 +242,8 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                           child: Text(
                             running.isEmpty
                                 ? i18n.pick(
-                                    '启动任意穿透节点后，将在此实时绘制近 ${MetricsService.maxHistoryLength} 次采样的并发流与请求速率趋势。',
-                                    'Start any agent to chart the last ${MetricsService.maxHistoryLength} samples of active streams and request rate.',
+                                    '启动任意穿透节点后，将在此实时绘制近 ${MetricsService.maxHistoryLength} 次采样的上下行吞吐与并发流趋势。',
+                                    'Start any agent to chart the last ${MetricsService.maxHistoryLength} samples of throughput and stream activity.',
                                   )
                                 : i18n.pick(
                                     '正在采集指标样本，请稍候…',
@@ -174,14 +255,20 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                         )
                       : CustomPaint(
                           painter: _SparklinePainter(
-                            activeStreams: series.activeStreams,
-                            streamsPerSec: series.streamsPerSec,
+                            primarySeries: isTrafficMode
+                                ? series.txBytesPerSec
+                                : series.activeStreams,
+                            secondarySeries: isTrafficMode
+                                ? series.rxBytesPerSec
+                                : series.streamsPerSec,
                             primaryColor: colorScheme.primary,
                             secondaryColor: Colors.teal,
                             gridColor: colorScheme.outlineVariant.withValues(
                               alpha: 0.4,
                             ),
                             labelColor: muted,
+                            isTrafficMode: isTrafficMode,
+                            rightAxisWidth: isTrafficMode ? 68.0 : 36.0,
                           ),
                           size: Size.infinite,
                         ),
@@ -202,47 +289,79 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
       return const _ActivitySeries(
         activeStreams: [],
         streamsPerSec: [],
+        txBytesPerSec: [],
+        rxBytesPerSec: [],
         totalStreamsServed: 0,
+        totalTxBytes: 0,
+        totalRxBytes: 0,
+        hasTrafficCounters: false,
       );
     }
 
     var maxLen = 0;
     var totalServed = 0;
+    var totalTx = 0;
+    var totalRx = 0;
+    var hasTraffic = false;
     final perAgentHistories = <List<MetricsSnapshot>>[];
     for (final profile in profiles) {
       final history = metricsService.getHistory(profile.id);
       if (history.isEmpty) continue;
       perAgentHistories.add(history);
       if (history.length > maxLen) maxLen = history.length;
-      totalServed += history.last.streamsServedTotal;
+      final last = history.last;
+      totalServed += last.streamsServedTotal;
+      if (last.hasTrafficCounters) {
+        hasTraffic = true;
+        totalTx += last.txBytesTotal!;
+        totalRx += last.rxBytesTotal!;
+      }
     }
 
     if (maxLen == 0) {
       return _ActivitySeries(
         activeStreams: const [],
         streamsPerSec: const [],
+        txBytesPerSec: const [],
+        rxBytesPerSec: const [],
         totalStreamsServed: totalServed,
+        totalTxBytes: totalTx,
+        totalRxBytes: totalRx,
+        hasTrafficCounters: hasTraffic,
       );
     }
 
     final activeStreams = List<double>.filled(maxLen, 0.0);
     final streamsPerSec = List<double>.filled(maxLen, 0.0);
+    final txBytesPerSec = List<double>.filled(maxLen, 0.0);
+    final rxBytesPerSec = List<double>.filled(maxLen, 0.0);
 
     // Right-align each agent's history to the latest sample slot.
     for (final history in perAgentHistories) {
       final offset = maxLen - history.length;
       for (var i = 0; i < history.length; i++) {
         final slot = offset + i;
-        activeStreams[slot] += history[i].activeStreams.toDouble();
+        final cur = history[i];
+        activeStreams[slot] += cur.activeStreams.toDouble();
         if (i > 0) {
-          final deltaStreams =
-              history[i].streamsServedTotal - history[i - 1].streamsServedTotal;
-          final deltaMs = history[i]
-              .timestamp
-              .difference(history[i - 1].timestamp)
-              .inMilliseconds;
-          if (deltaStreams > 0 && deltaMs > 0) {
-            streamsPerSec[slot] += deltaStreams * 1000.0 / deltaMs;
+          final prev = history[i - 1];
+          final deltaMs = cur.timestamp.difference(prev.timestamp).inMilliseconds;
+          if (deltaMs > 0) {
+            final deltaStreams = cur.streamsServedTotal - prev.streamsServedTotal;
+            if (deltaStreams > 0) {
+              streamsPerSec[slot] += deltaStreams * 1000.0 / deltaMs;
+            }
+            if (cur.hasTrafficCounters && prev.hasTrafficCounters) {
+              hasTraffic = true;
+              final deltaTx = cur.txBytesTotal! - prev.txBytesTotal!;
+              final deltaRx = cur.rxBytesTotal! - prev.rxBytesTotal!;
+              if (deltaTx > 0) {
+                txBytesPerSec[slot] += deltaTx * 1000.0 / deltaMs;
+              }
+              if (deltaRx > 0) {
+                rxBytesPerSec[slot] += deltaRx * 1000.0 / deltaMs;
+              }
+            }
           }
         }
       }
@@ -251,7 +370,12 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
     return _ActivitySeries(
       activeStreams: activeStreams,
       streamsPerSec: streamsPerSec,
+      txBytesPerSec: txBytesPerSec,
+      rxBytesPerSec: rxBytesPerSec,
       totalStreamsServed: totalServed,
+      totalTxBytes: totalTx,
+      totalRxBytes: totalRx,
+      hasTrafficCounters: hasTraffic,
     );
   }
 }
@@ -259,12 +383,22 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
 class _ActivitySeries {
   final List<double> activeStreams;
   final List<double> streamsPerSec;
+  final List<double> txBytesPerSec;
+  final List<double> rxBytesPerSec;
   final int totalStreamsServed;
+  final int totalTxBytes;
+  final int totalRxBytes;
+  final bool hasTrafficCounters;
 
   const _ActivitySeries({
     required this.activeStreams,
     required this.streamsPerSec,
+    required this.txBytesPerSec,
+    required this.rxBytesPerSec,
     required this.totalStreamsServed,
+    required this.totalTxBytes,
+    required this.totalRxBytes,
+    required this.hasTrafficCounters,
   });
 
   int get sampleCount => activeStreams.length;
@@ -303,39 +437,44 @@ class _LegendItem extends StatelessWidget {
 }
 
 class _SparklinePainter extends CustomPainter {
-  final List<double> activeStreams;
-  final List<double> streamsPerSec;
+  final List<double> primarySeries;
+  final List<double> secondarySeries;
   final Color primaryColor;
   final Color secondaryColor;
   final Color gridColor;
   final Color labelColor;
+  final bool isTrafficMode;
+  final double rightAxisWidth;
 
   const _SparklinePainter({
-    required this.activeStreams,
-    required this.streamsPerSec,
+    required this.primarySeries,
+    required this.secondarySeries,
     required this.primaryColor,
     required this.secondaryColor,
     required this.gridColor,
     required this.labelColor,
+    required this.isTrafficMode,
+    required this.rightAxisWidth,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (activeStreams.length < 2 || size.width <= 0 || size.height <= 0) return;
+    if (primarySeries.length < 2 || size.width <= 0 || size.height <= 0) return;
 
-    const rightAxisWidth = 34.0;
     final chartWidth = math.max(10.0, size.width - rightAxisWidth);
     final chartHeight = size.height;
 
     final maxVal = math.max(
       1.0,
       math.max(
-        activeStreams.reduce(math.max),
-        streamsPerSec.reduce(math.max),
+        primarySeries.reduce(math.max),
+        secondarySeries.reduce(math.max),
       ),
     );
     // Round ceiling nicely so grid lines remain legible.
-    final ceilMax = maxVal <= 4 ? 4.0 : (maxVal * 1.15).ceilToDouble();
+    final ceilMax = isTrafficMode
+        ? (maxVal <= 1024.0 ? 1024.0 : maxVal * 1.15)
+        : (maxVal <= 4.0 ? 4.0 : (maxVal * 1.15).ceilToDouble());
 
     final gridPaint = Paint()
       ..color = gridColor
@@ -345,15 +484,21 @@ class _SparklinePainter extends CustomPainter {
       final y = chartHeight * (step / 2.0);
       canvas.drawLine(Offset(0, y), Offset(chartWidth, y), gridPaint);
       final axisVal = ceilMax * (1.0 - step / 2.0);
+      final labelText = isTrafficMode
+          ? formatByteRate(axisVal)
+          : (axisVal >= 10
+              ? axisVal.round().toString()
+              : axisVal.toStringAsFixed(
+                  axisVal == axisVal.roundToDouble() ? 0 : 1,
+                ));
       final tp = TextPainter(
         text: TextSpan(
-          text: axisVal >= 10
-              ? axisVal.round().toString()
-              : axisVal.toStringAsFixed(axisVal == axisVal.roundToDouble() ? 0 : 1),
+          text: labelText,
           style: TextStyle(fontSize: 10, color: labelColor),
         ),
+        maxLines: 1,
         textDirection: TextDirection.ltr,
-      )..layout(maxWidth: rightAxisWidth - 4);
+      )..layout(maxWidth: math.max(8.0, rightAxisWidth - 6));
       tp.paint(
         canvas,
         Offset(
@@ -409,14 +554,18 @@ class _SparklinePainter extends CustomPainter {
       canvas.drawPath(linePath, linePaint);
     }
 
-    drawSeries(streamsPerSec, secondaryColor, fillArea: false, strokeWidth: 1.7);
-    drawSeries(activeStreams, primaryColor, fillArea: true, strokeWidth: 2.2);
+    drawSeries(secondarySeries, secondaryColor, fillArea: false, strokeWidth: 1.7);
+    drawSeries(primarySeries, primaryColor, fillArea: true, strokeWidth: 2.2);
   }
 
   @override
   bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
-      oldDelegate.activeStreams != activeStreams ||
-      oldDelegate.streamsPerSec != streamsPerSec ||
+      oldDelegate.primarySeries != primarySeries ||
+      oldDelegate.secondarySeries != secondarySeries ||
       oldDelegate.primaryColor != primaryColor ||
-      oldDelegate.secondaryColor != secondaryColor;
+      oldDelegate.secondaryColor != secondaryColor ||
+      oldDelegate.gridColor != gridColor ||
+      oldDelegate.labelColor != labelColor ||
+      oldDelegate.rightAxisWidth != rightAxisWidth ||
+      oldDelegate.isTrafficMode != isTrafficMode;
 }
