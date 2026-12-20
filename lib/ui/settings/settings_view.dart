@@ -1,18 +1,17 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
-import '../../models/agent_profile.dart';
 import '../../models/app_settings.dart';
 import '../../services/binary_manager.dart';
+import '../../services/config_repository.dart';
 import '../../services/desktop_service.dart';
 import '../../services/update_service.dart';
 import '../../state/app_state.dart';
+import '../common/config_transfer_dialogs.dart';
 import 'settings_binary_card.dart';
 import 'settings_release_card.dart';
 
@@ -183,150 +182,137 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _exportAllConfig() async {
     final state = context.read<AppState>();
-    final i18n = AppI18n();
-    final bytes = Uint8List.fromList(
-      utf8.encode(state.configRepo.exportBundleJson()),
+    await showConfigExportDialog(
+      context,
+      state: state,
+      kind: ConfigExportKind.fullBundle,
     );
-    final uri = await FilePicker.saveFile(
-      dialogTitle: i18n.pick('导出配置文件', 'Export Configuration'),
-      fileName: 'webrtc_gateway_full_config.json',
-      bytes: bytes,
-    );
-    if (uri != null && mounted) {
-      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick('已成功导出到: $pathText', 'Exported to: $pathText'),
-          ),
-        ),
-      );
-    }
   }
 
   Future<void> _exportUpstreamAgentYaml() async {
     final state = context.read<AppState>();
+    await showConfigExportDialog(
+      context,
+      state: state,
+      kind: ConfigExportKind.agentYaml,
+    );
+  }
+
+  Future<void> _exportUpstreamSignalYaml() async {
+    final state = context.read<AppState>();
+    await showConfigExportDialog(
+      context,
+      state: state,
+      kind: ConfigExportKind.signalYaml,
+    );
+  }
+
+  Future<void> _importAnyConfig() async {
+    final state = context.read<AppState>();
+    await importConfigWithDialog(
+      context,
+      state,
+      onImported: () {
+        if (!mounted) return;
+        _mirrorCtrl.text = state.githubMirror;
+      },
+    );
+  }
+
+  Future<void> _confirmResetUnreadableConfig(AppState state) async {
     final i18n = AppI18n();
-    if (state.profiles.isEmpty) {
+    if (state.supervisor.hasActiveProcesses) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
+          backgroundColor: Colors.orange.shade800,
           content: Text(
-            i18n.pick('当前暂无穿透节点，请先添加节点', 'No agents to export'),
+            i18n.pick(
+              '请先停止所有运行中的穿透节点和信令服务后再重置配置。',
+              'Stop all running agents and the signal server before resetting configuration.',
+            ),
           ),
         ),
       );
       return;
     }
-
-    AgentProfile? chosen = state.profiles.first;
-    if (state.profiles.length > 1) {
-      chosen = await showDialog<AgentProfile>(
-        context: context,
-        builder: (ctx) => SimpleDialog(
-          title: Text(i18n.pick('选择要导出的穿透节点', 'Select Agent to Export')),
-          children: state.profiles
-              .map(
-                (p) => SimpleDialogOption(
-                  onPressed: () => Navigator.of(ctx).pop(p),
-                  child: Text('${p.name} (${p.nodeId})'),
-                ),
-              )
-              .toList(),
-        ),
-      );
-      if (chosen == null || !mounted) return;
-    }
-
-    final yamlStr = chosen.toYamlString();
-    final bytes = Uint8List.fromList(utf8.encode(yamlStr));
-    final uri = await FilePicker.saveFile(
-      dialogTitle: i18n.pick('导出源项目标准 agent.yaml', 'Export agent.yaml'),
-      fileName: 'agent.${chosen.nodeId}.yaml',
-      bytes: bytes,
-    );
-    if (uri != null && mounted) {
-      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick(
-              '已成功导出 agent.yaml 到: $pathText',
-              'Exported agent.yaml to: $pathText',
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.restore_rounded, color: Theme.of(ctx).colorScheme.error),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                i18n.pick('保留备份并重置配置', 'Backup & Reset Configuration'),
+              ),
             ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Text(
+            i18n.pick(
+              '原配置文件将被自动备份为 ".unreadable-*" 文件，随后恢复为默认配置并重新启用保存。确定继续吗？',
+              'The existing config file will be backed up to ".unreadable-*" before restoring defaults and re-enabling saving. Continue?',
+            ),
+            style: const TextStyle(height: 1.45),
           ),
         ),
-      );
-    }
-  }
-
-  Future<void> _exportUpstreamSignalYaml() async {
-    final state = context.read<AppState>();
-    final i18n = AppI18n();
-    final yamlStr = state.signalConfig.toYamlString();
-    final bytes = Uint8List.fromList(utf8.encode(yamlStr));
-    final uri = await FilePicker.saveFile(
-      dialogTitle: i18n.pick('导出源项目标准 server.yaml', 'Export server.yaml'),
-      fileName: 'server.yaml',
-      bytes: bytes,
-    );
-    if (uri != null && mounted) {
-      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick(
-              '已成功导出 server.yaml 到: $pathText',
-              'Exported server.yaml to: $pathText',
-            ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(i18n.t('common_cancel')),
           ),
-        ),
-      );
-    }
-  }
-
-  Future<void> _importAnyConfig() async {
-    final state = context.read<AppState>();
-    final i18n = AppI18n();
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['yaml', 'yml', 'json'],
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(i18n.pick('确认备份并重置', 'Backup & Reset')),
+          ),
+        ],
+      ),
     );
-    if (result.isEmpty || result.first.path == null) return;
-
+    if (confirmed != true || !mounted) return;
     try {
-      final summary = await state.importConfigFile(result.first.path!);
+      await state.resetUnreadableConfig();
       if (!mounted) return;
-      final agentsCount = summary['agents'] as int? ?? 0;
-      final signalUpdated = summary['signal'] as bool? ?? false;
-      final settingsUpdated = summary['settings'] as bool? ?? false;
-
-      if (settingsUpdated) {
-        _mirrorCtrl.text = state.githubMirror;
-      }
-
-      final parts = <String>[];
-      if (agentsCount > 0) {
-        parts.add('$agentsCount ${i18n.pick("个节点", "agent(s)")}');
-      }
-      if (signalUpdated) parts.add(i18n.pick('信令服务配置', 'signal config'));
-      if (settingsUpdated) parts.add(i18n.pick('全局偏好设置', 'app settings'));
-
-      final readySuffix = summary['ignored_ready_file'] == true
-          ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
-          : '';
-      final msg = parts.isNotEmpty
-          ? '${i18n.pick("已成功导入:", "Imported:")} ${parts.join(", ")}$readySuffix'
-          : i18n.pick('未在配置文件中识别到可导入项', 'No importable items found');
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    } catch (e) {
-      if (mounted) {
+      _mirrorCtrl.text = state.githubMirror;
+      final saveErr = state.configRepo.lastSaveError;
+      if (saveErr != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: Colors.redAccent,
-            content: Text(i18n.pick('导入配置文件失败: $e', 'Import failed: $e')),
+            content: Text(
+              i18n.pick(
+                '已恢复默认配置，但写入磁盘失败：$saveErr',
+                'Defaults restored in memory, but saving to disk failed: $saveErr',
+              ),
+            ),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              i18n.pick(
+                '已保留原文件备份并重置配置，保存功能已恢复。',
+                'Original file backed up and configuration reset. Saving is re-enabled.',
+              ),
+            ),
           ),
         );
       }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.redAccent,
+          content: Text(
+            i18n.pick('重置配置失败：$error', 'Failed to reset configuration: $error'),
+          ),
+        ),
+      );
     }
   }
 
@@ -369,11 +355,13 @@ class _SettingsViewState extends State<SettingsView> {
                         color: Colors.blueAccent,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        i18n.pick('桌面与系统行为', 'System & Desktop Behavior'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          i18n.pick('桌面与系统行为', 'System & Desktop Behavior'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -520,18 +508,101 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                     ),
                   ),
-                  if (loadError != null)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.error_outline,
-                        color: colorScheme.error,
+                  if (loadError != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: colorScheme.errorContainer.withValues(
+                          alpha: 0.45,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: colorScheme.error.withValues(alpha: 0.4),
+                        ),
                       ),
-                      title: Text(
-                        i18n.pick('读取配置失败', 'Configuration load failed'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                color: colorScheme.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  state.isConfigWriteDisabled
+                                      ? i18n.pick(
+                                          '读取配置失败（已暂停写入以保护原文件）',
+                                          'Configuration load failed (saving disabled to protect file)',
+                                        )
+                                      : i18n.pick(
+                                          '读取配置失败',
+                                          'Configuration load failed',
+                                        ),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: colorScheme.error,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            loadError,
+                            style: const TextStyle(fontSize: 12.5, height: 1.4),
+                          ),
+                          if (state.isConfigWriteDisabled) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  onPressed: () =>
+                                      unawaited(_importAnyConfig()),
+                                  icon: const Icon(
+                                    Icons.file_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    i18n.pick('导入备份恢复', 'Import Backup'),
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: colorScheme.error,
+                                    side: BorderSide(
+                                      color: colorScheme.error.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                    ),
+                                  ),
+                                  onPressed: () => unawaited(
+                                    _confirmResetUnreadableConfig(state),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    i18n.pick(
+                                      '保留备份并重置配置',
+                                      'Backup & Reset Config',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
-                      subtitle: Text(loadError.toString()),
                     ),
+                  ],
                   if (saveError != null)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
@@ -542,7 +613,7 @@ class _SettingsViewState extends State<SettingsView> {
                       title: Text(
                         i18n.pick('保存配置失败', 'Configuration save failed'),
                       ),
-                      subtitle: Text(saveError.toString()),
+                      subtitle: Text(saveError),
                     ),
                 ],
               ),
@@ -568,14 +639,16 @@ class _SettingsViewState extends State<SettingsView> {
                         color: Colors.indigoAccent,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        i18n.pick('界面缩放与字体显示', 'Display & Font Scaling'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          i18n.pick('界面缩放与字体显示', 'Display & Font Scaling'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: state.resetDisplayScaling,
                         icon: const Icon(Icons.restore_rounded, size: 16),
@@ -704,20 +777,26 @@ class _SettingsViewState extends State<SettingsView> {
                         color: Colors.blueAccent,
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        i18n.pick('配置导入与导出', 'Import & Export Configuration'),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          i18n.pick('配置导入与导出', 'Import & Export Configuration'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
+                  _CredentialProtectionStatusBox(
+                    mode: state.credentialStorageMode,
+                  ),
+                  const SizedBox(height: 12),
                   Text(
                     i18n.pick(
-                      '可导出 JSON 或上游兼容的 agent.yaml / server.yaml。导出文件省略密码和自定义核心路径。在新设备导入后，请重新填写这些设置。',
-                      'Export JSON or upstream-compatible agent.yaml / server.yaml. Exports omit passwords and custom core paths. Re-enter those settings on the new device.',
+                      '导出默认采用脱敏模式；跨设备无损迁移请选用口令加密迁移包（.enc.json），亦可按需导出含凭据明文配置（需风险确认）或上游 agent.yaml / server.yaml。所有导出均不含分享链接记录与本机核心路径。',
+                      'Exports are sanitized by default. Use password-encrypted migration bundles (.enc.json) to move credentials safely across devices, or export plaintext configs with explicit confirmation and upstream agent.yaml / server.yaml. Issued shares and local core paths are never exported.',
                     ),
                     style: TextStyle(color: muted, fontSize: 13),
                   ),
@@ -730,7 +809,10 @@ class _SettingsViewState extends State<SettingsView> {
                         onPressed: () => unawaited(_exportAllConfig()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
                         label: Text(
-                          i18n.pick('导出配置 (.json)', 'Export Config (.json)'),
+                          i18n.pick(
+                            '导出配置 (.json / .enc.json)',
+                            'Export Config (.json / .enc.json)',
+                          ),
                         ),
                       ),
                       FilledButton.tonalIcon(
@@ -856,6 +938,109 @@ class _AdaptiveSliderRow extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _CredentialProtectionStatusBox extends StatelessWidget {
+  final CredentialStorageMode mode;
+
+  const _CredentialProtectionStatusBox({required this.mode});
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = AppI18n();
+    final colorScheme = Theme.of(context).colorScheme;
+    final muted = colorScheme.onSurfaceVariant;
+
+    final (IconData icon, Color accent, String badge, String detail) =
+        switch (mode) {
+          CredentialStorageMode.windowsDpapi => (
+            Icons.verified_user_rounded,
+            Colors.green,
+            i18n.pick('Windows DPAPI（本机用户加密）', 'Windows DPAPI (Encrypted)'),
+            i18n.pick(
+              '本地凭据（集群密钥、访问密码、TURN/代理认证及分享记录）已使用当前 Windows 用户 DPAPI 信封保护；直接复制配置文件到其他设备或用户将无法解密。',
+              'Local secrets (cluster secret, visitor passwords, TURN/proxy credentials, and issued shares) are encrypted with your Windows DPAPI user envelope and cannot be decrypted on another machine or account.',
+            ),
+          ),
+          CredentialStorageMode.portablePlaintext => (
+            Icons.folder_open_rounded,
+            Colors.orange.shade800,
+            i18n.pick('便携模式（明文）', 'Portable Mode (Plaintext)'),
+            i18n.pick(
+              '便携模式以明文 JSON 存储配置以保持跨目录可移动性（macOS / Linux 同步应用 0600 权限）；跨设备迁移或异地备份建议使用口令加密迁移包（.enc.json）。',
+              'Portable mode stores config as plaintext JSON to stay movable across directories (0600 permissions applied on macOS/Linux). Use an encrypted migration bundle (.enc.json) for backups.',
+            ),
+          ),
+          CredentialStorageMode.posixFilePermissions => (
+            Icons.lock_outline_rounded,
+            Colors.blueAccent,
+            i18n.pick('POSIX 0600 文件权限', 'POSIX 0600 File Permissions'),
+            i18n.pick(
+              '本地配置文件保存在当前用户应用数据目录并收紧为 0600 权限（仅当前系统用户可读写）；跨设备迁移请优先使用口令加密迁移包（.enc.json）。',
+              'Local configuration is stored in the user application support directory with 0600 permissions (owner read/write only). Prefer encrypted migration bundles (.enc.json) when transferring across devices.',
+            ),
+          ),
+        };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: accent),
+              Text(
+                i18n.pick('本机凭据落盘保护：', 'Local Credential Protection:'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(detail, style: TextStyle(color: muted, fontSize: 12, height: 1.4)),
+          const SizedBox(height: 4),
+          Text(
+            i18n.pick(
+              '边界说明：各节点托管的 Ed25519 身份私钥由上游核心独立落盘并受操作系统用户权限保护，不包含在 GUI 配置导出包内。',
+              'Boundary: Managed Ed25519 identity private keys are stored separately by the core binary under OS user permissions and are not included in GUI config exports.',
+            ),
+            style: TextStyle(
+              color: muted.withValues(alpha: 0.9),
+              fontSize: 11.5,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +12,7 @@ import '../../models/runtime_state.dart';
 import '../../models/signal_profile.dart';
 import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
+import '../common/config_transfer_dialogs.dart';
 import '../logs/live_log_dialog.dart';
 import 'signal_advanced_section.dart';
 import 'signal_log_panel.dart';
@@ -246,70 +245,26 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _exportConfig(AppState state) async {
-    final i18n = AppI18n();
     _syncConfigNow(state);
-    final yamlStr = state.signalConfig.toYamlString();
-    final bytes = Uint8List.fromList(utf8.encode(yamlStr));
-    final uri = await FilePicker.saveFile(
-      dialogTitle: i18n.pick(
-        '导出 server.yaml（不含密码）',
-        'Export server.yaml without passwords',
-      ),
-      fileName: 'server.yaml',
-      bytes: bytes,
+    await showConfigExportDialog(
+      context,
+      state: state,
+      kind: ConfigExportKind.signalYaml,
     );
-    if (uri != null && mounted) {
-      final pathText = uri.scheme == 'file' ? uri.toFilePath() : uri.toString();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick(
-              '已成功导出 server.yaml 到: $pathText',
-              'Exported server.yaml to: $pathText',
-            ),
-          ),
-        ),
-      );
-    }
   }
 
   Future<void> _importConfig(AppState state) async {
-    final i18n = AppI18n();
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['yaml', 'yml', 'json'],
+    await importConfigWithDialog(
+      context,
+      state,
+      onImported: () {
+        if (!mounted || _syncedConfigRevision == state.signalConfigRevision) {
+          return;
+        }
+        _syncedConfigRevision = state.signalConfigRevision;
+        setState(() => _applyConfigToControllers(state.signalConfig));
+      },
     );
-    if (result.isEmpty || result.first.path == null) return;
-
-    try {
-      final summary = await state.importConfigFile(result.first.path!);
-      if (!mounted) return;
-      _syncedConfigRevision = state.signalConfigRevision;
-      setState(() => _applyConfigToControllers(state.signalConfig));
-      final signalUpdated = summary['signal'] as bool? ?? false;
-      final ignoredReadyFile = summary['ignored_ready_file'] == true;
-      final readySuffix = ignoredReadyFile
-          ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
-          : '';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            signalUpdated
-                ? '${i18n.pick('已成功导入并加载 server.yaml 信令配置', 'Signal config imported')}$readySuffix'
-                : i18n.pick('未在文件中检测到信令配置', 'No signal config found in file'),
-          ),
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.redAccent,
-            content: Text(i18n.pick('导入失败: $e', 'Import failed: $e')),
-          ),
-        );
-      }
-    }
   }
 
   @override

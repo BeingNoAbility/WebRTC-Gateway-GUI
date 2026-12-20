@@ -206,7 +206,7 @@ class SignalServerConfig {
       'allow_force_rekey': ?allowForceRekey,
       if (nodeSecretsFile.isNotEmpty) 'node_secrets_file': nodeSecretsFile,
       if (boundKeysFile.isNotEmpty) 'bound_keys_file': boundKeysFile,
-      if (includeSecrets && signalSecret.isNotEmpty)
+      if (includeSecrets && !allowAnonymousAgents && signalSecret.isNotEmpty)
         'signal_secret': signalSecret,
       if (trustedProxies.isNotEmpty) 'trusted_proxies': trustedProxies,
       if (clientIpHeader.isNotEmpty) 'client_ip_header': clientIpHeader,

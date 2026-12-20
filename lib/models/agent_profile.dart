@@ -165,46 +165,52 @@ class AgentProfile {
     autoRestart: autoRestart ?? this.autoRestart,
   );
 
-  Map<String, dynamic> toJson({bool includeSecrets = true}) => {
-    'id': id,
-    'name': name,
-    'node_id': nodeId,
-    'mode': mode.name,
-    'target': target,
-    'dir_path': dirPath,
-    'file_path': filePath,
-    'signal': signalUrl,
-    if (includeSecrets) ...{
-      'signal_secret': signalSecret,
-      'access_secret': accessSecret,
-      'turn_pass': turnPass,
-      'custom_binary_path': customBinaryPath,
-    },
-    'allow_public': allowPublic,
-    'portal_url': portalUrl,
-    'identity_key': identityKey,
-    'state_file': stateFile,
-    'ephemeral_identity': ephemeralIdentity,
-    'force_rekey': forceRekey,
-    'hide_dotfiles': hideDotfiles,
-    'file_inline_active': fileInlineActive,
-    'follow_symlinks': followSymlinks,
-    'ice_mdns': iceMdns,
-    'cross_origin_isolated': crossOriginIsolated,
-    'max_streams': maxStreams,
-    'stun_servers': stunServers,
-    'turn_url': turnUrl,
-    'turn_user': turnUser,
-    'allow_insecure_signal': allowInsecureSignal,
-    'insecure_target': insecureTarget,
-    if (includeSecrets || !_proxyHasCredentials) 'proxy': proxy,
-    'sni': sni,
-    'upstream_host': upstreamHost,
-    'log_level': logLevel,
-    'log_format': logFormat,
-    'auto_start': autoStart,
-    'auto_restart': autoRestart,
-  };
+  Map<String, dynamic> toJson({
+    bool includeSecrets = true,
+    bool? includeLocalPaths,
+  }) {
+    final emitLocalPaths = includeLocalPaths ?? includeSecrets;
+    return {
+      'id': id,
+      'name': name,
+      'node_id': nodeId,
+      'mode': mode.name,
+      'target': target,
+      'dir_path': dirPath,
+      'file_path': filePath,
+      'signal': signalUrl,
+      if (includeSecrets) ...{
+        'signal_secret': signalSecret,
+        'access_secret': accessSecret,
+        'turn_pass': turnPass,
+      },
+      if (emitLocalPaths) 'custom_binary_path': customBinaryPath,
+      'allow_public': allowPublic,
+      'portal_url': portalUrl,
+      'identity_key': identityKey,
+      'state_file': stateFile,
+      'ephemeral_identity': ephemeralIdentity,
+      'force_rekey': forceRekey,
+      'hide_dotfiles': hideDotfiles,
+      'file_inline_active': fileInlineActive,
+      'follow_symlinks': followSymlinks,
+      'ice_mdns': iceMdns,
+      'cross_origin_isolated': crossOriginIsolated,
+      'max_streams': maxStreams,
+      'stun_servers': stunServers,
+      'turn_url': turnUrl,
+      'turn_user': turnUser,
+      'allow_insecure_signal': allowInsecureSignal,
+      'insecure_target': insecureTarget,
+      if (includeSecrets || !hasProxyCredentials) 'proxy': proxy,
+      'sni': sni,
+      'upstream_host': upstreamHost,
+      'log_level': logLevel,
+      'log_format': logFormat,
+      'auto_start': autoStart,
+      'auto_restart': autoRestart,
+    };
+  }
 
   factory AgentProfile.fromUpstreamMap(Map<String, dynamic> map) {
     String optionalStr(String key, [String? altKey]) {
@@ -429,7 +435,7 @@ class AgentProfile {
         'signal_secret': signalSecret,
       if (includeSecrets && accessSecret.isNotEmpty)
         'access_secret': accessSecret,
-      if (allowPublic) 'allow_public': true,
+      if (allowPublic && accessSecret.isEmpty) 'allow_public': true,
       if (forceRekey) 'force_rekey': true,
       if (ephemeralIdentity) 'ephemeral_identity': true,
       if (!ephemeralIdentity && identityKey.isNotEmpty)
@@ -438,7 +444,7 @@ class AgentProfile {
       if (allowInsecureSignal) 'allow_insecure_signal': true,
       if (mode == TunnelMode.target) ...{
         if (insecureTarget) 'insecure_target': true,
-        if (proxy.isNotEmpty && (includeSecrets || !_proxyHasCredentials))
+        if (proxy.isNotEmpty && (includeSecrets || !hasProxyCredentials))
           'proxy_url': proxy,
         if (sni.isNotEmpty) 'sni': sni,
         if (upstreamHost.isNotEmpty) 'upstream_host': upstreamHost,
@@ -451,9 +457,11 @@ class AgentProfile {
       if (crossOriginIsolated) 'cross_origin_isolated': true,
       'max_streams': maxStreams,
       'stun_servers': stunServers.join(','),
-      if (turnUrl.isNotEmpty) 'turn_url': turnUrl,
-      if (turnUser.isNotEmpty) 'turn_user': turnUser,
-      if (includeSecrets && turnPass.isNotEmpty) 'turn_pass': turnPass,
+      if (turnUrl.isNotEmpty) ...{
+        'turn_url': turnUrl,
+        if (turnUser.isNotEmpty) 'turn_user': turnUser,
+        if (includeSecrets && turnPass.isNotEmpty) 'turn_pass': turnPass,
+      },
       if (metricsPort != null) 'metrics_addr': '127.0.0.1:$metricsPort',
       if (portalUrl.isNotEmpty) 'portal_url': portalUrl,
       if (logLevel != 'info') 'log_level': logLevel,
@@ -504,6 +512,19 @@ class AgentProfile {
         .toString();
   }
 
-  bool get _proxyHasCredentials =>
-      Uri.tryParse(proxy)?.userInfo.isNotEmpty ?? false;
+  /// Fail-closed check for credentials embedded in [proxy].
+  bool get hasProxyCredentials {
+    final trimmed = proxy.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return trimmed.contains('@');
+    if (uri.userInfo.isNotEmpty) return true;
+    final schemeIdx = trimmed.indexOf('://');
+    final rest = schemeIdx >= 0
+        ? trimmed.substring(schemeIdx + 3)
+        : (trimmed.startsWith('//') ? trimmed.substring(2) : trimmed);
+    final boundaryIdx = rest.indexOf(RegExp(r'[/?#]'));
+    final authority = boundaryIdx == -1 ? rest : rest.substring(0, boundaryIdx);
+    return authority.contains('@');
+  }
 }

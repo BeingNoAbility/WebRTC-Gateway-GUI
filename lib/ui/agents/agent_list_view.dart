@@ -1,8 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +8,7 @@ import '../../core/secret_utils.dart';
 import '../../models/agent_profile.dart';
 import '../../models/runtime_state.dart';
 import '../../state/app_state.dart';
+import '../common/config_transfer_dialogs.dart';
 import '../logs/live_log_dialog.dart';
 import '../share/share_dialog.dart';
 import 'agent_edit_dialog.dart';
@@ -105,40 +103,7 @@ class AgentListView extends StatelessWidget {
   }
 
   Future<void> _importConfig(BuildContext context, AppState state) async {
-    final i18n = AppI18n();
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['yaml', 'yml', 'json'],
-    );
-    if (result.isEmpty || result.first.path == null) return;
-
-    try {
-      final summary = await state.importConfigFile(result.first.path!);
-      if (context.mounted) {
-        final count = summary['agents'] as int? ?? 0;
-        final readySuffix = summary['ignored_ready_file'] == true
-            ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
-            : '';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '${i18n.pick('已成功导入 $count 个穿透节点配置', 'Imported $count agent profile(s)')}$readySuffix',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.redAccent,
-            content: Text(
-              i18n.pick('导入配置文件失败: $e', 'Failed to import config: $e'),
-            ),
-          ),
-        );
-      }
-    }
+    await importConfigWithDialog(context, state);
   }
 
   @override
@@ -608,33 +573,14 @@ class _AgentCard extends StatelessWidget {
       IconButton(
         tooltip: i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
         icon: const Icon(Icons.save_alt_rounded, color: Colors.teal),
-        onPressed: () async {
-          final yamlStr = profile.toYamlString();
-          final bytes = Uint8List.fromList(utf8.encode(yamlStr));
-          final uri = await FilePicker.saveFile(
-            dialogTitle: i18n.pick(
-              '导出 agent.yaml（不含密码）',
-              'Export agent.yaml',
-            ),
-            fileName: 'agent.${profile.nodeId}.yaml',
-            bytes: bytes,
-          );
-          if (uri != null && context.mounted) {
-            final displayPath = uri.scheme == 'file'
-                ? uri.toFilePath()
-                : uri.toString();
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  i18n.pick(
-                    '已导出到: $displayPath',
-                    'Exported to: $displayPath',
-                  ),
-                ),
-              ),
-            );
-          }
-        },
+        onPressed: () => unawaited(
+          showConfigExportDialog(
+            context,
+            state: state,
+            kind: ConfigExportKind.agentYaml,
+            fixedProfile: profile,
+          ),
+        ),
       ),
       IconButton(
         tooltip: i18n.pick('查看实时日志', 'Live Logs'),

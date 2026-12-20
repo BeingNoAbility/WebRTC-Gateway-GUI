@@ -229,7 +229,11 @@ class AppState extends ChangeNotifier {
   bool get onboardingCompleted => appSettings.onboardingCompleted;
 
   bool get shouldShowFirstRunWizard {
-    if (!enableAutoWizard || appSettings.onboardingCompleted) return false;
+    if (!enableAutoWizard ||
+        appSettings.onboardingCompleted ||
+        configRepo.lastLoadError != null) {
+      return false;
+    }
     final hasConfiguredSignal =
         signalConfig.signalSecret.trim().isNotEmpty || signalConfig.autoStart;
     if (hasConfiguredSignal) return false;
@@ -244,6 +248,20 @@ class AppState extends ChangeNotifier {
           isCustomSignal;
     });
     return !hasConfiguredAgent;
+  }
+
+  CredentialStorageMode get credentialStorageMode =>
+      configRepo.credentialStorageMode;
+
+  bool get isConfigWriteDisabled => configRepo.isWriteDisabled;
+
+  Future<void> resetUnreadableConfig() async {
+    await configRepo.resetUnreadableConfig();
+    signalConfig = configRepo.signalConfig;
+    _signalConfigRevision++;
+    appSettings = configRepo.settings;
+    AppI18n().setLocale(appSettings.locale);
+    notifyListeners();
   }
 
   void setOnboardingCompleted(bool completed) {
@@ -431,24 +449,45 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> exportAllConfig(String targetPath) async {
-    await configRepo.exportAllToFile(targetPath);
+  Future<void> exportAllConfig(
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
+    await configRepo.exportAllToFile(
+      targetPath,
+      includeSecrets: includeSecrets,
+    );
   }
 
   Future<void> exportUpstreamAgentYaml(
     String profileId,
-    String targetPath,
-  ) async {
-    await configRepo.exportUpstreamAgentYaml(profileId, targetPath);
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
+    await configRepo.exportUpstreamAgentYaml(
+      profileId,
+      targetPath,
+      includeSecrets: includeSecrets,
+    );
   }
 
-  Future<void> exportUpstreamSignalYaml(String targetPath) async {
-    await configRepo.exportUpstreamSignalYaml(targetPath);
+  Future<void> exportUpstreamSignalYaml(
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
+    await configRepo.exportUpstreamSignalYaml(
+      targetPath,
+      includeSecrets: includeSecrets,
+    );
   }
 
-  Future<Map<String, dynamic>> importConfigFile(String filePath) async {
+  Future<Map<String, dynamic>> importConfigFile(
+    String filePath, {
+    Future<String?> Function()? onPassphraseRequired,
+  }) async {
     final res = await configRepo.importFromFile(
       filePath,
+      onPassphraseRequired: onPassphraseRequired,
       beforeApply: () {
         if (supervisor.hasActiveProcesses) {
           throw StateError(
@@ -460,6 +499,9 @@ class AppState extends ChangeNotifier {
         }
       },
     );
+    if (res['cancelled'] == true) {
+      return res;
+    }
     signalConfig = configRepo.signalConfig;
     if (res['signal'] == true) _signalConfigRevision++;
     appSettings = configRepo.settings;

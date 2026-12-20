@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:yaml/yaml.dart';
@@ -12,6 +13,14 @@ import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
 import '../models/issued_share_record.dart';
 import '../models/signal_profile.dart';
+import 'config_crypto_service.dart';
+import 'secret_protector.dart';
+
+enum CredentialStorageMode {
+  windowsDpapi,
+  portablePlaintext,
+  posixFilePermissions,
+}
 
 class ResolvedDataDir {
   final Directory directory;
@@ -21,9 +30,14 @@ class ResolvedDataDir {
 }
 
 class ConfigRepository {
+  static const int currentSchemaVersion = 3;
+  static const int maxImportFileBytes = 16 * 1024 * 1024;
+
   final Directory? baseDirOverride;
   final bool inMemory;
+  final SecretProtector? _injectedProtector;
 
+  SecretProtector _protector = const NoopSecretProtector();
   List<AgentProfile> _profiles = [];
   SignalServerConfig _signalConfig = SignalServerConfig();
   AppSettings _settings = AppSettings();
@@ -33,7 +47,11 @@ class ConfigRepository {
   Future<void>? _activeSave;
   bool _savePending = false;
 
-  ConfigRepository({this.baseDirOverride, this.inMemory = false});
+  ConfigRepository({
+    this.baseDirOverride,
+    this.inMemory = false,
+    SecretProtector? secretProtector,
+  }) : _injectedProtector = secretProtector;
 
   List<AgentProfile> get profiles => List.unmodifiable(_profiles);
   SignalServerConfig get signalConfig => _signalConfig;
@@ -41,6 +59,17 @@ class ConfigRepository {
   List<IssuedShareRecord> get issuedShares => List.unmodifiable(_issuedShares);
   Directory? get dataDirectory => _location?.directory ?? baseDirOverride;
   bool get isPortable => _location?.isPortable ?? false;
+  bool get isWriteDisabled => !_canWrite;
+  CredentialStorageMode get credentialStorageMode {
+    if (_protector.isActive) {
+      return CredentialStorageMode.windowsDpapi;
+    }
+    if (isPortable || Platform.isWindows) {
+      return CredentialStorageMode.portablePlaintext;
+    }
+    return CredentialStorageMode.posixFilePermissions;
+  }
+
   String? lastLoadError;
   String? lastSaveError;
 
@@ -64,6 +93,9 @@ class ConfigRepository {
       File(p.join(dataDirectory!.path, 'webrtc_gateway_config.json'));
 
   Future<void> init() async {
+    if (_injectedProtector != null) {
+      _protector = _injectedProtector;
+    }
     if (inMemory) {
       _seedDefaults();
       return;
@@ -72,6 +104,11 @@ class ConfigRepository {
     _location = base == null
         ? await resolveDataDir()
         : ResolvedDataDir(base, true);
+    if (_injectedProtector == null) {
+      _protector = Platform.isWindows && !isPortable
+          ? WindowsDpapiProtector()
+          : const NoopSecretProtector();
+    }
     final file = _configFile;
     if (!await file.exists()) {
       _seedDefaults();
@@ -80,30 +117,95 @@ class ConfigRepository {
     }
     try {
       final decoded = jsonDecode(await file.readAsString());
-      final bundle = decoded is List ? {'agents': decoded} : _asMap(decoded);
-      _checkVersion(bundle);
+      final bundle = _asMap(decoded);
+      _checkLocalVersion(bundle);
       if (!bundle.containsKey('agents')) {
         throw const FormatException('Missing agents list.');
       }
-      final profiles = _parseProfiles(bundle['agents']);
-      final signal = bundle.containsKey('signal')
-          ? SignalServerConfig.fromJson(_asMap(bundle['signal']))
-          : SignalServerConfig();
+      final rawAgentMaps = _asProfileMaps(bundle['agents']);
+      final hasSignal = bundle.containsKey('signal');
+      final rawSignalMap = hasSignal ? _asMap(bundle['signal']) : null;
       final settings = bundle.containsKey('settings')
           ? AppSettings.fromJson(_asMap(bundle['settings']))
           : AppSettings();
-      final shares = bundle['issued_shares'] is List
-          ? (bundle['issued_shares'] as List<dynamic>)
-                .whereType<Map<dynamic, dynamic>>()
-                .map((m) => IssuedShareRecord.fromJson(Map<String, dynamic>.from(m)))
-                .where((r) => r.id.isNotEmpty && r.profileId.isNotEmpty)
-                .toList()
-          : <IssuedShareRecord>[];
+
+      final List<Map<String, dynamic>> mergedAgentMaps;
+      final Map<String, dynamic>? mergedSignalMap;
+      final String? decryptedSignalSecret;
+      final Object? rawShares;
+
+      if (_protector.isActive) {
+        final decrypted = _unprotectSecrets(bundle);
+        decryptedSignalSecret = decrypted.signalSecret;
+        mergedSignalMap = rawSignalMap == null
+            ? null
+            : (Map<String, dynamic>.from(rawSignalMap)
+                ..['signal_secret'] = decrypted.signalSecret);
+        mergedAgentMaps = rawAgentMaps.map((agentMap) {
+          final merged = Map<String, dynamic>.from(agentMap)
+            ..remove('signal_secret')
+            ..remove('access_secret')
+            ..remove('turn_pass');
+          final outerProxy = merged['proxy'];
+          if (outerProxy is String &&
+              AgentProfile(
+                id: '',
+                name: '',
+                proxy: outerProxy,
+              ).hasProxyCredentials) {
+            merged.remove('proxy');
+          }
+          final id = merged['id'];
+          if (id is String) {
+            final sec = decrypted.agentSecrets[id];
+            if (sec != null) {
+              if (sec.containsKey('signal_secret')) {
+                merged['signal_secret'] = sec['signal_secret'];
+              }
+              if (sec.containsKey('access_secret')) {
+                merged['access_secret'] = sec['access_secret'];
+              }
+              if (sec.containsKey('turn_pass')) {
+                merged['turn_pass'] = sec['turn_pass'];
+              }
+              if (sec.containsKey('proxy')) {
+                merged['proxy'] = sec['proxy'];
+              }
+            }
+          }
+          return merged;
+        }).toList();
+        rawShares = decrypted.rawShares;
+      } else {
+        if (bundle.containsKey('protected_secrets')) {
+          throw SecretProtectionException(
+            AppI18n().pick(
+              '检测到受 Windows DPAPI 保护的本地配置文件，无法在当前环境（非 Windows 或便携模式）解密。请在原设备导出加密迁移包（.enc.json）后导入，或在设置中保留备份并重置。',
+              'This config file is protected by Windows DPAPI and cannot be decrypted here (non-Windows or portable mode). Export an encrypted migration bundle (.enc.json) on the original machine, or reset with backup in Settings.',
+            ),
+          );
+        }
+        decryptedSignalSecret = null;
+        mergedSignalMap = rawSignalMap;
+        mergedAgentMaps = rawAgentMaps;
+        rawShares = bundle['issued_shares'];
+      }
+
+      final profiles = mergedAgentMaps.map(AgentProfile.fromJson).toList();
+      final signal = mergedSignalMap != null
+          ? SignalServerConfig.fromJson(mergedSignalMap)
+          : SignalServerConfig(signalSecret: decryptedSignalSecret ?? '');
+      final shares = _parseIssuedShares(rawShares);
       _checkProfiles(profiles);
       _profiles = profiles;
       _signalConfig = signal;
       _settings = settings;
       _issuedShares = shares;
+      _canWrite = true;
+      lastLoadError = null;
+    } on SecretProtectionException catch (error) {
+      _canWrite = false;
+      lastLoadError = error.message;
     } catch (_) {
       final backupPath =
           '${file.path}.unreadable-'
@@ -119,6 +221,212 @@ class ConfigRepository {
       }
     }
   }
+
+  /// Backs up an unreadable/locked config file, restores defaults, and
+  /// re-enables saving.
+  Future<void> resetUnreadableConfig() async {
+    if (!inMemory) {
+      final file = _configFile;
+      if (await file.exists()) {
+        final backupPath =
+            '${file.path}.unreadable-'
+            '${DateTime.now().microsecondsSinceEpoch}';
+        await file.copy(backupPath);
+      }
+    }
+    _seedDefaults();
+    _signalConfig = SignalServerConfig();
+    _settings = AppSettings();
+    _issuedShares = [];
+    _canWrite = true;
+    lastLoadError = null;
+    lastSaveError = null;
+    await save();
+  }
+
+  ({
+    String signalSecret,
+    Map<String, Map<String, String>> agentSecrets,
+    List<dynamic>? rawShares,
+  })
+  _unprotectSecrets(Map<String, dynamic> bundle) {
+    final i18n = AppI18n();
+    if (!bundle.containsKey('protected_secrets')) {
+      throw SecretProtectionException(
+        i18n.pick(
+          '本地配置文件缺少 Windows DPAPI 凭据保护信封（protected_secrets），已进入只读保护以防止覆盖。请导入加密备份或在设置中保留备份并重置。',
+          'Local configuration is missing the Windows DPAPI protected_secrets envelope. Saving is disabled to protect the file; import an encrypted backup or reset with backup in Settings.',
+        ),
+      );
+    }
+    final rawEnvelope = bundle['protected_secrets'];
+    if (rawEnvelope is! Map || !rawEnvelope.keys.every((k) => k is String)) {
+      throw SecretProtectionException(
+        i18n.pick(
+          '本地配置文件的 protected_secrets 信封格式无效，已进入只读保护。请导入加密备份或在设置中保留备份并重置。',
+          'Invalid protected_secrets envelope in local configuration. Saving is disabled; import an encrypted backup or reset with backup in Settings.',
+        ),
+      );
+    }
+    final envelope = Map<String, dynamic>.from(rawEnvelope);
+    final scheme = envelope['scheme'];
+    if (scheme is! String || scheme != _protector.scheme) {
+      throw SecretProtectionException(
+        i18n.pick(
+          '本地配置文件的凭据保护方案（$scheme）与当前环境不匹配，已进入只读保护。请导入加密备份或在设置中保留备份并重置。',
+          'Local configuration protection scheme ($scheme) does not match this environment. Saving is disabled; import an encrypted backup or reset with backup in Settings.',
+        ),
+      );
+    }
+    final blobB64 = envelope['blob'];
+    if (blobB64 is! String || blobB64.isEmpty) {
+      throw SecretProtectionException(
+        i18n.pick(
+          '本地配置文件的 protected_secrets 密文为空或格式错误，已进入只读保护。',
+          'Local configuration protected_secrets blob is empty or malformed. Saving is disabled.',
+        ),
+      );
+    }
+    final Uint8List blobBytes;
+    try {
+      blobBytes = base64Decode(blobB64);
+    } on FormatException {
+      throw SecretProtectionException(
+        i18n.pick(
+          '本地配置文件的 protected_secrets Base64 编码损坏，已进入只读保护。',
+          'Local configuration protected_secrets base64 encoding is corrupted. Saving is disabled.',
+        ),
+      );
+    }
+
+    final Uint8List plainBytes;
+    try {
+      plainBytes = _protector.unprotect(blobBytes);
+    } on SecretProtectionException catch (error) {
+      throw SecretProtectionException(
+        i18n.pick(
+          '无法使用当前 Windows 用户凭据解密本地配置（可能来自其他电脑或账户）。已暂停写入以保护原文件；请导入加密备份或在设置中保留备份并重置。（${error.message}）',
+          'Could not decrypt local configuration with current Windows user credentials (it may belong to another machine or account). Saving is disabled to protect the original file; import an encrypted backup or reset with backup in Settings. (${error.message})',
+        ),
+      );
+    }
+
+    try {
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(plainBytes));
+      } on FormatException {
+        throw SecretProtectionException(
+          i18n.pick(
+            '解密后的本地凭据数据损坏，已进入只读保护。请导入加密备份或在设置中保留备份并重置。',
+            'Decrypted local secrets payload is corrupted. Saving is disabled; import an encrypted backup or reset with backup in Settings.',
+          ),
+        );
+      }
+      if (decoded is! Map || !decoded.keys.every((k) => k is String)) {
+        throw SecretProtectionException(
+          i18n.pick(
+            '解密后的本地凭据结构无效，已进入只读保护。',
+            'Decrypted local secrets structure is invalid. Saving is disabled.',
+          ),
+        );
+      }
+      final map = Map<String, dynamic>.from(decoded);
+      final version = map['version'];
+      if (version != null && (version is! int || version != 1)) {
+        throw SecretProtectionException(
+          i18n.pick(
+            '不支持的本地凭据信封版本，已进入只读保护。',
+            'Unsupported local secrets envelope version. Saving is disabled.',
+          ),
+        );
+      }
+      final rawSignalSecret = map['signal_secret'];
+      if (rawSignalSecret != null && rawSignalSecret is! String) {
+        throw SecretProtectionException(
+          i18n.pick(
+            '解密后的 signal_secret 字段类型无效，已进入只读保护。',
+            'Decrypted signal_secret field has invalid type. Saving is disabled.',
+          ),
+        );
+      }
+      final signalSecret = rawSignalSecret as String? ?? '';
+
+      final agentSecrets = <String, Map<String, String>>{};
+      final rawAgents = map['agents'];
+      if (rawAgents != null) {
+        if (rawAgents is! Map || !rawAgents.keys.every((k) => k is String)) {
+          throw SecretProtectionException(
+            i18n.pick(
+              '解密后的节点凭据映射无效，已进入只读保护。',
+              'Decrypted agent secrets map is invalid. Saving is disabled.',
+            ),
+          );
+        }
+        for (final entry in rawAgents.entries) {
+          final id = entry.key as String;
+          final rawSec = entry.value;
+          if (rawSec is! Map || !rawSec.keys.every((k) => k is String)) {
+            throw SecretProtectionException(
+              i18n.pick(
+                '解密后的节点凭据项无效，已进入只读保护。',
+                'Decrypted agent secret entry is invalid. Saving is disabled.',
+              ),
+            );
+          }
+          final secMap = <String, String>{};
+          for (final field in const [
+            'signal_secret',
+            'access_secret',
+            'turn_pass',
+            'proxy',
+          ]) {
+            if (rawSec.containsKey(field)) {
+              final value = rawSec[field];
+              if (value is! String) {
+                throw SecretProtectionException(
+                  i18n.pick(
+                    '解密后的凭据字段 $field 类型无效，已进入只读保护。',
+                    'Decrypted secret field $field has invalid type. Saving is disabled.',
+                  ),
+                );
+              }
+              secMap[field] = value;
+            }
+          }
+          agentSecrets[id] = secMap;
+        }
+      }
+
+      final rawShares = map['issued_shares'];
+      if (rawShares != null && rawShares is! List) {
+        throw SecretProtectionException(
+          i18n.pick(
+            '解密后的分享记录结构无效，已进入只读保护。',
+            'Decrypted issued_shares field is invalid. Saving is disabled.',
+          ),
+        );
+      }
+
+      return (
+        signalSecret: signalSecret,
+        agentSecrets: agentSecrets,
+        rawShares: rawShares as List<dynamic>?,
+      );
+    } finally {
+      plainBytes.fillRange(0, plainBytes.length, 0);
+    }
+  }
+
+  static List<IssuedShareRecord> _parseIssuedShares(Object? raw) => raw is List
+      ? raw
+            .whereType<Map<dynamic, dynamic>>()
+            .map(
+              (m) => IssuedShareRecord.fromJson(Map<String, dynamic>.from(m)),
+            )
+            .where((r) => r.id.isNotEmpty && r.profileId.isNotEmpty)
+            .toList()
+      : <IssuedShareRecord>[];
 
   void _seedDefaults() {
     _profiles = [
@@ -153,33 +461,95 @@ class ConfigRepository {
     }
   }
 
-  Map<String, dynamic> _bundle({required bool includeSecrets}) => {
-    'version': 2,
+  Map<String, dynamic> _bundle({
+    required bool includeSecrets,
+    required bool includeIssuedShares,
+    bool? includeLocalPaths,
+  }) => {
+    'version': currentSchemaVersion,
     'settings': _settings.toJson(),
     'signal': _signalConfig.toJson(includeSecrets: includeSecrets),
     'agents': _profiles
-        .map((profile) => profile.toJson(includeSecrets: includeSecrets))
+        .map(
+          (profile) => profile.toJson(
+            includeSecrets: includeSecrets,
+            includeLocalPaths: includeLocalPaths,
+          ),
+        )
         .toList(),
-    if (includeSecrets && _issuedShares.isNotEmpty)
+    if (includeIssuedShares && _issuedShares.isNotEmpty)
       'issued_shares': _issuedShares.map((r) => r.toJson()).toList(),
   };
+
+  /// Best-effort POSIX `chmod 600` for files containing plaintext credentials.
+  /// Returns `true` only when `chmod 600` exits with code 0.
+  static Future<bool> applyPosixSecretPermissions(String filePath) async {
+    if (Platform.isWindows) return false;
+    try {
+      final res = await Process.run('chmod', ['600', filePath]);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> _writeConfig() async {
     final file = _configFile;
     final temporary = File('${file.path}.tmp');
     try {
-      final content = const JsonEncoder.withIndent('  ')
-          .convert(_bundle(includeSecrets: true));
+      final Map<String, dynamic> payload;
+      if (_protector.isActive) {
+        final outer = _bundle(
+          includeSecrets: false,
+          includeIssuedShares: false,
+          includeLocalPaths: true,
+        );
+        final agentSecrets = <String, Map<String, String>>{};
+        for (final profile in _profiles) {
+          agentSecrets[profile.id] = {
+            'signal_secret': profile.signalSecret,
+            'access_secret': profile.accessSecret,
+            'turn_pass': profile.turnPass,
+            if (profile.hasProxyCredentials) 'proxy': profile.proxy,
+          };
+        }
+        final secretEnvelope = <String, dynamic>{
+          'version': 1,
+          'signal_secret': _signalConfig.signalSecret,
+          'agents': agentSecrets,
+          if (_issuedShares.isNotEmpty)
+            'issued_shares': _issuedShares.map((r) => r.toJson()).toList(),
+        };
+        final secretBytes = utf8.encode(jsonEncode(secretEnvelope));
+        final Uint8List protectedBlob;
+        try {
+          protectedBlob = _protector.protect(secretBytes);
+        } finally {
+          secretBytes.fillRange(0, secretBytes.length, 0);
+        }
+        outer['protected_secrets'] = {
+          'scheme': _protector.scheme,
+          'blob': base64Encode(protectedBlob),
+        };
+        payload = outer;
+      } else {
+        payload = _bundle(
+          includeSecrets: true,
+          includeIssuedShares: true,
+          includeLocalPaths: true,
+        );
+      }
+      final content = const JsonEncoder.withIndent('  ').convert(payload);
       await file.parent.create(recursive: true);
       await temporary.writeAsString(content, flush: true);
       if (!Platform.isWindows) {
-        try {
-          await Process.run('chmod', ['600', temporary.path]);
-        } catch (_) {}
+        await applyPosixSecretPermissions(temporary.path);
       }
       await temporary.rename(file.path);
       lastSaveError = null;
     } on FileSystemException catch (error) {
+      lastSaveError = error.toString();
+    } on SecretProtectionException catch (error) {
       lastSaveError = error.toString();
     }
   }
@@ -330,16 +700,53 @@ class ConfigRepository {
         .writeAsString(const JsonEncoder.withIndent('  ').convert(data));
   }
 
-  String exportBundleJson() =>
-      const JsonEncoder.withIndent('  ')
-          .convert(_bundle(includeSecrets: false));
+  String exportBundleJson({bool includeSecrets = false}) =>
+      const JsonEncoder.withIndent('  ').convert(
+        _bundle(
+          includeSecrets: includeSecrets,
+          includeIssuedShares: false,
+          includeLocalPaths: false,
+        ),
+      );
 
-  Future<void> exportAllToFile(String targetPath) =>
-      File(targetPath).writeAsString(exportBundleJson());
+  Future<String> exportEncryptedBundleJson(
+    String passphrase, {
+    Argon2idParams kdfParams = Argon2idParams.defaultParams,
+  }) {
+    final bundle = _bundle(
+      includeSecrets: true,
+      includeIssuedShares: false,
+      includeLocalPaths: false,
+    );
+    return ConfigCryptoService.encryptBundleMap(
+      bundle,
+      passphrase,
+      kdfParams: kdfParams,
+    );
+  }
+
+  Future<void> exportAllToFile(
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
+    await File(targetPath).writeAsString(
+      exportBundleJson(includeSecrets: includeSecrets),
+    );
+    if (includeSecrets) {
+      await applyPosixSecretPermissions(targetPath);
+    }
+  }
 
   Future<void> exportAgentsToFile(String targetPath) => _exportJson(
     targetPath,
-    _profiles.map((profile) => profile.toJson(includeSecrets: false)).toList(),
+    _profiles
+        .map(
+          (profile) => profile.toJson(
+            includeSecrets: false,
+            includeLocalPaths: false,
+          ),
+        )
+        .toList(),
   );
 
   Future<void> exportSignalToFile(String targetPath) =>
@@ -347,15 +754,29 @@ class ConfigRepository {
 
   Future<void> exportUpstreamAgentYaml(
     String profileId,
-    String targetPath,
-  ) async {
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
     final profile = getById(profileId);
     if (profile == null) throw StateError('Unknown profile.');
-    await File(targetPath).writeAsString(profile.toYamlString());
+    await File(targetPath).writeAsString(
+      profile.toYamlString(includeSecrets: includeSecrets),
+    );
+    if (includeSecrets) {
+      await applyPosixSecretPermissions(targetPath);
+    }
   }
 
-  Future<void> exportUpstreamSignalYaml(String targetPath) async {
-    await File(targetPath).writeAsString(_signalConfig.toYamlString());
+  Future<void> exportUpstreamSignalYaml(
+    String targetPath, {
+    bool includeSecrets = false,
+  }) async {
+    await File(targetPath).writeAsString(
+      _signalConfig.toYamlString(includeSecrets: includeSecrets),
+    );
+    if (includeSecrets) {
+      await applyPosixSecretPermissions(targetPath);
+    }
   }
 
   static Map<String, dynamic> _asMap(Object? value) {
@@ -370,13 +791,22 @@ class ConfigRepository {
     throw const FormatException('Expected a list of agent profiles.');
   }
 
-  static List<AgentProfile> _parseProfiles(Object? value) =>
-      _asProfileMaps(value).map(AgentProfile.fromJson).toList();
-
-  static void _checkVersion(Map<String, dynamic> map) {
+  static void _checkLocalVersion(Map<String, dynamic> map) {
     final version = map['version'];
-    if (version != null && version != 1 && version != 2) {
-      throw const FormatException('Unsupported GUI configuration version.');
+    if (version is! int || version != currentSchemaVersion) {
+      throw const FormatException(
+        'Unsupported GUI configuration version (expected version 3).',
+      );
+    }
+  }
+
+  static void _checkImportBundleVersion(Map<String, dynamic> map) {
+    final version = map['version'];
+    if (version != null &&
+        (version is! int || version != currentSchemaVersion)) {
+      throw const FormatException(
+        'Unsupported GUI configuration version (expected version 3).',
+      );
     }
   }
 
@@ -473,8 +903,16 @@ class ConfigRepository {
   Future<Map<String, dynamic>> importFromFile(
     String filePath, {
     void Function()? beforeApply,
+    Future<String?> Function()? onPassphraseRequired,
   }) async {
-    final content = await File(filePath).readAsString();
+    final file = File(filePath);
+    final fileLength = await file.length();
+    if (fileLength > maxImportFileBytes) {
+      throw const FormatException(
+        'Configuration file exceeds maximum supported size (16 MiB).',
+      );
+    }
+    final content = await file.readAsString();
     final isJson = p.extension(filePath).toLowerCase() == '.json';
     final Object? raw;
     try {
@@ -486,6 +924,48 @@ class ConfigRepository {
     } on FormatException {
       throw const FormatException('Invalid JSON configuration.');
     }
+
+    var effectiveRaw = raw;
+    var decryptedFromEncrypted = false;
+    if (effectiveRaw is! List) {
+      final topMap = _asMap(effectiveRaw);
+      if (topMap.containsKey('protected_secrets')) {
+        throw FormatException(
+          AppI18n().pick(
+            '无法直接导入受 Windows DPAPI 保护的本地配置文件。请在原设备通过“导出配置 -> 口令加密迁移包 (.enc.json)”导出后再导入。',
+            'Cannot import a local Windows DPAPI-protected config file directly. Export an encrypted migration bundle (.enc.json) from the original machine instead.',
+          ),
+        );
+      }
+      if (ConfigCryptoService.isEncryptedEnvelope(topMap)) {
+        final envelope = ConfigCryptoService.parseAndValidateEnvelope(topMap);
+        if (onPassphraseRequired == null) {
+          throw EncryptedConfigAuthException(
+            AppI18n().pick(
+              '此文件是加密迁移包，需要输入口令才能解密导入。',
+              'This file is an encrypted migration bundle and requires a passphrase.',
+            ),
+          );
+        }
+        final passphrase = await onPassphraseRequired();
+        if (passphrase == null) {
+          return {
+            'agents': 0,
+            'signal': false,
+            'settings': false,
+            'type': 'encrypted_bundle',
+            'cancelled': true,
+          };
+        }
+        effectiveRaw = await ConfigCryptoService.decryptEnvelope(
+          envelope,
+          passphrase,
+        );
+        decryptedFromEncrypted = true;
+      }
+    }
+
+    final effectiveIsJson = isJson || decryptedFromEncrypted;
     final stagedProfiles = [..._profiles];
     SignalServerConfig? signal;
     AppSettings? settings;
@@ -541,7 +1021,7 @@ class ConfigRepository {
       agentCount++;
     }
 
-    SignalServerConfig parseSignal(Map<String, dynamic> map) {
+    SignalServerConfig parseUpstreamSignal(Map<String, dynamic> map) {
       final result = SignalServerConfig.fromUpstreamMap(map);
       if (map['auto_start'] is bool) {
         result.autoStart = map['auto_start'] as bool;
@@ -552,19 +1032,35 @@ class ConfigRepository {
       return result;
     }
 
-    if (raw is List) {
+    SignalServerConfig parseBundleSignal(Map<String, dynamic> map) {
+      final result = SignalServerConfig.fromJson(map);
+      if (!result.allowAnonymousAgents && !map.containsKey('signal_secret')) {
+        result.signalSecret = _signalConfig.signalSecret;
+      }
+      return result;
+    }
+
+    if (effectiveRaw is List) {
       type = 'agent_list';
-      final imported = _asProfileMaps(raw);
+      final imported = _asProfileMaps(effectiveRaw);
       _checkProfiles(imported.map(AgentProfile.fromJson).toList());
       for (final map in imported) {
         mergeProfile(map, upstream: false);
       }
     } else {
-      final map = _asMap(raw);
+      final map = _asMap(effectiveRaw);
+      if (map.containsKey('protected_secrets')) {
+        throw FormatException(
+          AppI18n().pick(
+            '无法直接导入包含 protected_secrets 的配置文件。',
+            'Cannot import a configuration containing protected_secrets.',
+          ),
+        );
+      }
       if (map.containsKey('signal_url') ||
           (map.containsKey('node_id') && map['signal'] is String)) {
         final isGuiAgentJson =
-            isJson &&
+            effectiveIsJson &&
             !map.containsKey('signal_url') &&
             (map.containsKey('mode') ||
                 map.containsKey('id') ||
@@ -585,11 +1081,11 @@ class ConfigRepository {
         }
       } else if (map.containsKey('addr')) {
         type = 'upstream_signal';
-        if (!isJson) _checkYamlKeys(map, _signalYamlKeys);
+        if (!effectiveIsJson) _checkYamlKeys(map, _signalYamlKeys);
         if (map.containsKey('ready_file')) ignoredReadyFile = true;
-        signal = parseSignal(map);
+        signal = parseUpstreamSignal(map);
       } else {
-        _checkVersion(map);
+        _checkImportBundleVersion(map);
         if (map.containsKey('agents')) {
           final imported = _asProfileMaps(map['agents']);
           _checkProfiles(imported.map(AgentProfile.fromJson).toList());
@@ -598,7 +1094,7 @@ class ConfigRepository {
           }
         }
         if (map.containsKey('signal')) {
-          signal = parseSignal(_asMap(map['signal']));
+          signal = parseBundleSignal(_asMap(map['signal']));
         }
         if (map.containsKey('settings')) {
           settings = AppSettings.fromJson(_asMap(map['settings']));
@@ -611,6 +1107,19 @@ class ConfigRepository {
 
     _checkProfiles(stagedProfiles);
     beforeApply?.call();
+    if (!_canWrite) {
+      if (!inMemory) {
+        final existing = _configFile;
+        if (await existing.exists()) {
+          final backupPath =
+              '${existing.path}.unreadable-'
+              '${DateTime.now().microsecondsSinceEpoch}';
+          await existing.copy(backupPath);
+        }
+      }
+      _canWrite = true;
+    }
+    lastLoadError = null;
     _profiles = stagedProfiles;
     if (signal != null) _signalConfig = signal;
     if (settings != null) _settings = settings;
@@ -620,6 +1129,7 @@ class ConfigRepository {
       'signal': signal != null,
       'settings': settings != null,
       'type': type,
+      if (decryptedFromEncrypted) 'encrypted': true,
       if (ignoredReadyFile) 'ignored_ready_file': true,
     };
   }

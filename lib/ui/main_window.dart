@@ -188,12 +188,16 @@ class _MainWindowState extends State<MainWindow> {
           int runningCount,
           bool signalRunning,
           String locale,
+          String? loadError,
+          bool writeDisabled,
         })>(
       (s) => (
         tabIndex: s.selectedTabIndex,
         runningCount: s.runningCount,
         signalRunning: s.isSignalRunning(),
         locale: AppI18n().currentLocale,
+        loadError: s.configRepo.lastLoadError,
+        writeDisabled: s.isConfigWriteDisabled,
       ),
     );
     final state = context.read<AppState>();
@@ -230,14 +234,144 @@ class _MainWindowState extends State<MainWindow> {
                     onToggleLocale: state.toggleLocale,
                   ),
                   Expanded(
-                    child: _SmoothTabStack(
-                      selectedIndex: nav.tabIndex,
+                    child: Column(
+                      children: [
+                        if (nav.loadError != null)
+                          _ConfigLoadErrorBanner(
+                            message: nav.loadError!,
+                            writeDisabled: nav.writeDisabled,
+                            showSettingsButton: nav.tabIndex != 5,
+                            onGoToSettings: () => state.setTabIndex(5),
+                          ),
+                        Expanded(
+                          child: _SmoothTabStack(
+                            selectedIndex: nav.tabIndex,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ConfigLoadErrorBanner extends StatelessWidget {
+  final String message;
+  final bool writeDisabled;
+  final bool showSettingsButton;
+  final VoidCallback onGoToSettings;
+
+  const _ConfigLoadErrorBanner({
+    required this.message,
+    required this.writeDisabled,
+    required this.showSettingsButton,
+    required this.onGoToSettings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = AppI18n();
+    final colorScheme = Theme.of(context).colorScheme;
+    final uiScale = UiScaleTheme.of(context);
+
+    final textBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          writeDisabled
+              ? i18n.pick(
+                  '配置文件加载失败（已进入只读保护）',
+                  'Configuration Load Failed (Read-Only Protection)',
+                )
+              : i18n.pick(
+                  '配置文件加载异常',
+                  'Configuration Load Warning',
+                ),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 13,
+            color: colorScheme.onErrorContainer,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          message,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            color: colorScheme.onErrorContainer,
+          ),
+        ),
+      ],
+    );
+
+    final actionButton = FilledButton.tonalIcon(
+      onPressed: onGoToSettings,
+      icon: const Icon(Icons.build_rounded, size: 16),
+      label: Text(
+        i18n.pick('前往设置修复', 'Open Settings to Fix'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+
+    return Material(
+      color: colorScheme.errorContainer,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: colorScheme.error.withValues(alpha: 0.35),
+            ),
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final stackAction =
+                showSettingsButton &&
+                constraints.maxWidth < (520 * uiScale.clamp(1.0, 1.6));
+            final infoRow = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.error_outline_rounded,
+                    color: colorScheme.onErrorContainer,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: textBlock),
+                if (showSettingsButton && !stackAction) ...[
+                  const SizedBox(width: 12),
+                  actionButton,
+                ],
+              ],
+            );
+            if (!stackAction) return infoRow;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                infoRow,
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerRight, child: actionButton),
+              ],
+            );
+          },
         ),
       ),
     );
