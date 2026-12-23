@@ -8,6 +8,11 @@
   <a href="README.md">简体中文</a> · <strong>English</strong>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/beingnoability"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
+  <a href="https://afdian.com/a/BeingNoAbility"><img src="https://img.shields.io/badge/Sponsor-Afdian-946CE6?logo=githubsponsors&logoColor=white" alt="Sponsor on Afdian"></a>
+</p>
+
 Share local web services (such as Ollama, ComfyUI, Jellyfin, or a home NAS), folders, or single files from your computer directly to remote browsers over WebRTC—**no client app or VPN required for visitors**.
 
 This is the official desktop manager for [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway). Release packages bundle verified **v5.1.0** core binaries (compatible with **v5.0.x – v5.1.x**) so you can unzip and run immediately.
@@ -98,5 +103,11 @@ To run the Windows end-to-end integration tests with real core processes, place 
 flutter test integration_test/app_e2e_test.dart -d windows -r expanded
 flutter build windows --release
 ```
+
+## Sponsor
+
+If you find this project helpful, feel free to star the repo or support ongoing maintenance via [Ko-fi](https://ko-fi.com/beingnoability) or [Afdian](https://afdian.com/a/BeingNoAbility).
+
+---
 
 See [Architecture & Runtime Boundaries](docs/architecture.md) for technical internals · [MIT License](LICENSE)

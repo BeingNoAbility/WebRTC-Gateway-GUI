@@ -8,6 +8,11 @@
   <strong>简体中文</strong> · <a href="README_en.md">English</a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/beingnoability"><img src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi 赞助"></a>
+  <a href="https://afdian.com/a/BeingNoAbility"><img src="https://img.shields.io/badge/Sponsor-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6?logo=githubsponsors&logoColor=white" alt="爱发电赞助"></a>
+</p>
+
 把家里电脑或 NAS 上的本地服务（如 Ollama、ComfyUI、Jellyfin、群晖界面）、整个文件夹或单个文件，通过浏览器安全地分享给远程设备——**访客无需安装任何客户端或 VPN**，打开链接即可访问。
 
 本程序是 [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway) 的官方桌面图形界面，发行包已内置经过校验的 **v5.1.0** 核心程序（兼容 **v5.0.x – v5.1.x** 系列），下载解压即可使用。
@@ -98,5 +103,11 @@ flutter run -d windows
 flutter test integration_test/app_e2e_test.dart -d windows -r expanded
 flutter build windows --release
 ```
+
+## 赞助与支持
+
+如果这个项目帮到了你，欢迎点个 Star，或通过 [Ko-fi](https://ko-fi.com/beingnoability) / [爱发电 (Afdian)](https://afdian.com/a/BeingNoAbility) 赞助支持项目的持续维护与演进。
+
+---
 
 更多底层进程管理与安全边界细节请参阅 [架构与运行边界](docs/architecture.md) · [MIT License](LICENSE)
