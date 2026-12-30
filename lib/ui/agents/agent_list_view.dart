@@ -523,7 +523,7 @@ class _AgentCard extends StatelessWidget {
           ),
         ] else if (isError && runtime.lastError != null) ...[
           Tooltip(
-            message: runtime.lastError!,
+            message: runtime.lastError,
             child: InkWell(
               borderRadius: BorderRadius.circular(6),
               onTap: () {

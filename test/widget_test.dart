@@ -894,6 +894,7 @@ webrtc_agent_mux_inbound_bytes 512
         await Future<void>.delayed(const Duration(milliseconds: 50));
         await metricsService.pollMetrics(v51Agent.id, 9092);
       });
+      // Test-only manual notification to verify metricsNotifier listener wiring.
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       appState.metricsNotifier.notifyListeners();
       await tester.pumpAndSettle();
@@ -1376,6 +1377,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       // Push a new ERROR log and notify logNotifier directly; both count and list update.
       runtime.addLog('ERROR tunnel handshake failed');
+      // Test-only manual notification to verify logNotifier listener wiring.
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       appState.logNotifier.notifyListeners();
       await tester.pump();
@@ -2614,9 +2616,8 @@ webrtc_agent_mux_inbound_bytes 256
         dialogHostCtx,
         state: normalState,
         kind: ConfigExportKind.fullBundle,
-        saveFile: ({required dialogTitle, required fileName, required bytes}) async {
-          throw const FileSystemException('Read-only filesystem');
-        },
+        saveFile: ({required dialogTitle, required fileName, required bytes}) =>
+            Future<Uri?>.error(const FileSystemException('Read-only filesystem')),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

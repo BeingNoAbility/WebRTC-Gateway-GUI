@@ -87,6 +87,8 @@ class _ChildProcess {
     void Function(String)? onLine,
   ) {
     final done = Completer<void>();
+    // Ownership transfers to _ChildProcess._output, which cancels it on timeout in _drainOutput.
+    // ignore: cancel_subscriptions
     final subscription = stream
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
@@ -439,7 +441,7 @@ class ProcessSupervisor {
     return _start(_CoreSession(state, agent: _agentSnapshot(profile)));
   }
 
-  Future<bool> startSignalServer(SignalServerConfig config) async {
+  Future<bool> startSignalServer(SignalServerConfig config) {
     final snapshot = SignalServerConfig.fromJson(config.toJson());
     final directory = dataDirectory;
     if (snapshot.boundKeysFile.isEmpty && directory != null) {

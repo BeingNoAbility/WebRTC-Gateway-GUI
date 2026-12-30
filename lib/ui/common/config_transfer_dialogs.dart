@@ -82,17 +82,7 @@ Future<bool> showConfigExportDialog(
   );
   if (payload == null || !context.mounted) return false;
 
-  final saver =
-      saveFile ??
-      ({
-        required String dialogTitle,
-        required String fileName,
-        required Uint8List bytes,
-      }) => FilePicker.saveFile(
-        dialogTitle: dialogTitle,
-        fileName: fileName,
-        bytes: bytes,
-      );
+  final saver = saveFile ?? FilePicker.saveFile;
 
   final Uri? uri;
   try {

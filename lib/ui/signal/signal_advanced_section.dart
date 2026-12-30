@@ -78,7 +78,7 @@ class SignalAdvancedSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
           color: Theme.of(context)

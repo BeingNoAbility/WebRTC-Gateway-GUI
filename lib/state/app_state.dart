@@ -419,7 +419,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> probeSignalHealth() async {
+  Future<bool> probeSignalHealth() {
     return supervisor.probeSignalHealth(
       supervisor.activeSignalConfig ?? signalConfig,
     );

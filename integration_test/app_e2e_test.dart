@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -269,10 +270,10 @@ void main() {
       targetServer.listen((req) {
         req.response
           ..statusCode = HttpStatus.ok
-          ..write('hello from local e2e target')
-          ..close();
+          ..write('hello from local e2e target');
+        unawaited(req.response.close());
       });
-      addTearDown(() async => targetServer.close(force: true));
+      addTearDown(() => targetServer.close(force: true));
 
       // 1. Signal tab: Start signal.exe -> Health check -> Pop-out LiveLogDialog + filter
       await tester.tap(find.text(AppI18n().t('nav_signal')).first);

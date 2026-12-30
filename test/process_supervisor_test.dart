@@ -40,7 +40,7 @@ class _GatedBinaryManager extends BinaryManager {
   }
 }
 
-Future<SharedPreferences> _preferences() async {
+Future<SharedPreferences> _preferences() {
   SharedPreferences.setMockInitialValues({});
   return SharedPreferences.getInstance();
 }
@@ -483,7 +483,7 @@ exit 0
         ),
         pinnedUrl,
       );
-      expect(minted.url, contains(pinnedUrl!));
+      expect(minted.url, contains(pinnedUrl));
       await sharing.revoke(first, minted);
 
       // Verify read-only state_file sync sees the real core revocation.
@@ -930,8 +930,8 @@ exit 0
               'version': 'v5.0.2',
               'node': 'legacy-node',
             }),
-          )
-          ..close();
+          );
+        unawaited(req.response.close());
       });
 
       final stubV50 = File(p.join(dir.path, 'fake_agent_v50.sh'));
@@ -1014,8 +1014,8 @@ wait \$!
               'version': 'v5.1.0',
               'node': 'stubborn-node',
             }),
-          )
-          ..close();
+          );
+        unawaited(req.response.close());
       });
 
       final stubStubborn = File(p.join(dir.path, 'fake_agent_stubborn.sh'));

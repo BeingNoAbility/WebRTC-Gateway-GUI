@@ -876,7 +876,7 @@ class _SmoothTabStackState extends State<_SmoothTabStack>
                     child: ExcludeSemantics(
                       excluding: widget.selectedIndex != i,
                       child: RepaintBoundary(
-                        child: _cachedPages[i]!,
+                        child: _cachedPages[i],
                       ),
                     ),
                   ),

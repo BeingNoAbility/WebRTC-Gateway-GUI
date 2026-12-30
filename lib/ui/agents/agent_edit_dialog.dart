@@ -1385,9 +1385,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                 signalUrl: _signalUrlCtrl.text.trim(),
                 signalSecret: _signalSecretCtrl.text,
                 accessSecret: _accessSecretCtrl.text,
-                allowPublic: _accessSecretCtrl.text.isEmpty
-                    ? _allowPublic
-                    : false,
+                allowPublic: _accessSecretCtrl.text.isEmpty && _allowPublic,
                 portalUrl: normalizedPortal,
                 identityKey: _ephemeralIdentity
                     ? ''
