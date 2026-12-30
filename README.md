@@ -70,11 +70,16 @@ WebRTC Gateway 由两个独立程序组成，**通常分别运行在两台机器
 - 如果只是想在本机体验效果（**仅限本机 `127.0.0.1` 回环访问，无法公网穿透**），可在看板点击**仅本机回环体验**初始化测试密钥，并展开下方**本地信令服务**打开开关即可。
 - 如果本机具备公网 IP/域名或反代环境，也可在「信令服务」页直接配置并管理自建信令实例。
 
-## 配置存储与便携模式
+## 配置存储、凭据安全与迁移
 
-- **默认存储**：配置保存在系统应用数据目录。
-- **绿色便携模式**：在主程序同级目录下新建一个名为 `portable.flag` 的空文件，配置将自动保存在程序旁的 `data/` 目录中，方便 U 盘或整包拷贝。
-- **导入与导出**：支持导入导出 GUI 全量 JSON 以及上游标准 `agent.yaml` / `server.yaml`。导出时会自动省略访客密码、集群密钥、TURN 密码、带账号的代理地址与自定义核心路径，避免敏感信息外泄。
+- **标准模式（默认，系统应用数据目录）**：
+  - **Windows**：敏感凭据（集群密钥、访客密码、TURN 密码、带认证代理地址等）静态落盘时通过 **Windows DPAPI（CurrentUser 范围，schema v3）** 加密保护，绑定当前系统用户。
+  - **Linux / macOS（POSIX）**：采用零字节临时文件先行 `chmod 0600`（仅属主可读写）再写入并原子重命名落盘，依赖操作系统账户与文件权限保护（不经系统密钥链加密）。
+  - **损坏/未来版本只读保护（Fail-Closed）**：若配置文件损坏或 schema 版本高于当前客户端，程序将进入只读保护模式并拒绝覆盖原文件，直到你在设置页显式选择备份并重置。
+- **绿色便携模式**：在主程序同级目录下新建一个名为 `portable.flag` 的空文件，配置将以**便携明文格式**保存在程序旁的 `data/` 目录中（不绑定 Windows DPAPI 以便跨机拷贝，依赖宿主目录权限；POSIX 仍应用 `0600` 文件权限）。
+- **加密迁移包与导入导出**：
+  - **加密迁移包（`.enc.json`）**：使用 **Argon2id（19,456 KiB / 2 iterations / parallelism 1）+ AES-256-GCM（含 AAD 绑定）** 加密完整配置与凭据，适合跨机器、跨系统安全迁移。
+  - **脱敏导出（默认 JSON / 上游 `agent.yaml` / `server.yaml`）**：自动剥离访客密码、集群密钥、TURN 密码、带账号的代理地址与自定义核心路径（`custom_binary_path`）；非敏感的本地目录与证书路径会保留在常规导出中。如需包含明文凭据导出须二次确认，POSIX 上会在写入内容前先将目标文件权限设为 `0600`。
 
 ## 支持平台
 
@@ -82,7 +87,7 @@ WebRTC Gateway 由两个独立程序组成，**通常分别运行在两台机器
 | --- | --- | --- |
 | Windows x64 | `.zip` | Windows 10 / 11（内置 `bin/agent.exe` 与 `bin/signal.exe`） |
 | Linux x64 | `.tar.gz` | GTK3 与 Ayatana AppIndicator（内置 `bin/agent` 与 `bin/signal`） |
-| macOS Apple Silicon | `.zip` | macOS（`.app` 内置核心，使用临时签名） |
+| macOS Apple Silicon | `.zip` | macOS（`.app` 内置核心，使用带 `Release.entitlements` 的临时签名） |
 
 如需手动替换核心二进制，可在「全局设置 → 核心可执行程序管理」中指定来自 [WebRTC-Gateway v5.1.0](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.1.0)（兼容 v5.0.x – v5.1.x）的官方文件。
 
@@ -91,18 +96,24 @@ WebRTC Gateway 由两个独立程序组成，**通常分别运行在两台机器
 需要 Flutter 3.50.1+（Dart 3.14+）；Windows 需安装 Visual Studio C++ 桌面开发工具，Linux 需 GTK3 开发包，macOS 需 Xcode。
 
 ```sh
-flutter pub get
-flutter analyze
-flutter test -r expanded
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed lib test integration_test tool
+flutter analyze --no-pub --fatal-infos --fatal-warnings
+dart run tool/check_repo_hygiene.dart
+flutter test --no-pub -r expanded
 flutter run -d windows
 ```
 
-如需运行 Windows 端到端真进程测试，将官方 v5.1.0 的 `agent.exe` 和 `signal.exe` 放入仓库根目录的 `bin/` 文件夹后执行：
+如需运行带真核心进程的全量测试、覆盖率门禁或桌面端到端集成测试，将官方 v5.1.0 的 `agent` / `signal`（Windows 为 `.exe`）放入仓库根目录的 `bin/` 文件夹后执行：
 
 ```sh
-flutter test integration_test/app_e2e_test.dart -d windows -r expanded
+flutter test --no-pub --coverage --coverage-path=lcov.info -r expanded
+dart run tool/check_coverage.dart --lcov lcov.info
+flutter test --no-pub integration_test/app_e2e_test.dart -d windows -r expanded
 flutter build windows --release
 ```
+
+> 仓库启用了 `.git-blame-ignore-revs` 屏蔽批量格式化提交，可使用 `git config blame.ignoreRevsFile .git-blame-ignore-revs` 保留干净的 `git blame` 历史。
 
 ## 赞助与支持
 

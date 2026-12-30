@@ -70,11 +70,16 @@ WebRTC Gateway consists of two separate programs that **normally run on two diff
 - To try the workflow on a single machine (**loopback `127.0.0.1` only—not for public internet access**), click **Local Loopback Demo Only** on the Dashboard to initialize a test secret and expand **Local Signaling Server** to toggle it on.
 - If this machine has a public IP/domain or reverse proxy, you can also configure and manage a self-hosted signaling instance directly from the **Signal Server** tab.
 
-## Storage & Portable Mode
+## Storage, Secret Boundaries & Migration
 
-- **Standard Mode (default)**: Settings are stored in your OS application data folder.
-- **Portable Mode**: Create an empty `portable.flag` file next to the executable to store all configuration in an adjacent `data/` directory.
-- **Import & Export**: Supports GUI JSON bundles as well as upstream `agent.yaml` and `server.yaml`. Exports automatically strip visitor passwords, cluster secrets, TURN passwords, authenticated proxy URLs, and custom binary paths.
+- **Standard Mode (default, OS app data directory)**:
+  - **Windows**: Sensitive credentials (cluster secrets, visitor passwords, TURN passwords, authenticated proxy URLs, etc.) are encrypted at rest via **Windows DPAPI (CurrentUser scope, schema v3)** bound to the active Windows user profile.
+  - **Linux / macOS (POSIX)**: Config files are written atomically by creating a 0-byte temp file, applying `chmod 0600` (owner read/write only) before writing content, and atomically renaming into place; relies on OS account/filesystem permissions rather than an OS keychain.
+  - **Fail-Closed Read-Only Guard**: If `config.json` is corrupted or has a newer unsupported schema version, the app enters read-only protection mode without overwriting the file or spamming backups until you explicitly choose to back up and reset in Settings.
+- **Portable Mode**: Create an empty `portable.flag` file next to the executable to store configuration in an adjacent `data/` directory in **portable plaintext** (intentionally omitting Windows DPAPI user binding for cross-machine portability; relies on host directory permissions while keeping POSIX `0600` permissions).
+- **Encrypted Migration Bundles & Import/Export**:
+  - **Encrypted Migration Bundle (`.enc.json`)**: Protects full configurations and credentials with **Argon2id (`19,456 KiB` / `2` iterations / parallelism `1`) + AES-256-GCM (with AAD binding)** for safe cross-machine and cross-OS migration.
+  - **Sanitized Export (default JSON / upstream `agent.yaml` & `server.yaml`)**: Automatically strips visitor passwords, cluster secrets, TURN passwords, authenticated proxy URLs, and the custom core binary path (`custom_binary_path`), while keeping non-sensitive local directories and TLS certificate paths. Optional plaintext exports with secrets require explicit confirmation and apply POSIX `0600` permissions before writing contents.
 
 ## Supported Platforms
 
@@ -82,7 +87,7 @@ WebRTC Gateway consists of two separate programs that **normally run on two diff
 | --- | --- | --- |
 | Windows x64 | `.zip` | Windows 10 / 11 (bundles `bin/agent.exe` & `bin/signal.exe`) |
 | Linux x64 | `.tar.gz` | Requires GTK3 & Ayatana AppIndicator (bundles `bin/agent` & `bin/signal`) |
-| macOS Apple Silicon | `.zip` | Ad-hoc signed `.app` bundling core binaries in `Contents/Resources/bin` |
+| macOS Apple Silicon | `.zip` | Ad-hoc signed `.app` (with `Release.entitlements`) bundling core binaries in `Contents/Resources/bin` |
 
 To use custom core binaries, select compatible v5.0.x – v5.1.x binaries from [WebRTC-Gateway v5.1.0](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.1.0) in **Settings → Core Binary Management**.
 
@@ -91,18 +96,24 @@ To use custom core binaries, select compatible v5.0.x – v5.1.x binaries from [
 Requires Flutter 3.50.1+ (Dart 3.14+), plus Visual Studio C++ Desktop tools on Windows, GTK3 dev packages on Linux, or Xcode on macOS.
 
 ```sh
-flutter pub get
-flutter analyze
-flutter test -r expanded
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed lib test integration_test tool
+flutter analyze --no-pub --fatal-infos --fatal-warnings
+dart run tool/check_repo_hygiene.dart
+flutter test --no-pub -r expanded
 flutter run -d windows
 ```
 
-To run the Windows end-to-end integration tests with real core processes, place the official v5.1.0 `agent.exe` and `signal.exe` inside `bin/` and run:
+To run the full test suite with coverage gates or desktop end-to-end integration tests using real core processes, place the official v5.1.0 `agent` and `signal` binaries (`.exe` on Windows) inside `bin/` and run:
 
 ```sh
-flutter test integration_test/app_e2e_test.dart -d windows -r expanded
+flutter test --no-pub --coverage --coverage-path=lcov.info -r expanded
+dart run tool/check_coverage.dart --lcov lcov.info
+flutter test --no-pub integration_test/app_e2e_test.dart -d windows -r expanded
 flutter build windows --release
 ```
+
+> This repository maintains `.git-blame-ignore-revs` to hide the bulk formatting commit; run `git config blame.ignoreRevsFile .git-blame-ignore-revs` for clean `git blame` history.
 
 ## Sponsor
 
