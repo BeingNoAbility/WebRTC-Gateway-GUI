@@ -1,0 +1,129 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:webrtc_gateway_gui/core/i18n.dart';
+import 'package:webrtc_gateway_gui/services/binary_manager.dart';
+import 'package:webrtc_gateway_gui/services/update_service.dart';
+import 'package:yaml/yaml.dart';
+
+void main() {
+  tearDown(() => AppI18n().setLocale('zh'));
+
+  group('Repository & release contract invariants', () {
+    test('pubspec.yaml version matches UpdateService.currentGuiVersion', () {
+      final pubspec = loadYaml(File('pubspec.yaml').readAsStringSync()) as YamlMap;
+      final rawVersion = pubspec['version'] as String;
+      final semver = rawVersion.split('+').first.trim();
+      expect('v$semver', UpdateService.currentGuiVersion);
+    });
+
+    test(
+      'CI CORE_VERSION matches BinaryManager.supportedReleaseTag and upstream SHA256 manifest',
+      () {
+        final workflow = File('.github/workflows/build-and-release.yml').readAsStringSync();
+        final coreMatch = RegExp(
+          r'^\s*CORE_VERSION:\s*(\S+)\s*$',
+          multiLine: true,
+        ).firstMatch(workflow);
+        expect(coreMatch, isNotNull, reason: 'Missing CORE_VERSION in build-and-release.yml');
+        final coreVersion = coreMatch!.group(1)!.replaceAll("'", '').replaceAll('"', '');
+        expect(coreVersion, BinaryManager.supportedReleaseTag);
+
+        final shaLines = File('.github/upstream-core.sha256')
+            .readAsLinesSync()
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .toList();
+        final entries = <String, String>{};
+        final lineRe = RegExp(r'^([0-9a-f]{64})\s+(\S+)$');
+        for (final line in shaLines) {
+          final match = lineRe.firstMatch(line);
+          expect(match, isNotNull, reason: 'Invalid SHA256 line: $line');
+          final asset = match!.group(2)!;
+          expect(entries.containsKey(asset), isFalse, reason: 'Duplicate SHA256 asset: $asset');
+          entries[asset] = match.group(1)!;
+        }
+
+        final expectedAssets = {
+          'webrtc-gateway_${coreVersion}_windows_amd64.zip',
+          'webrtc-gateway_${coreVersion}_linux_amd64.tar.gz',
+          'webrtc-gateway_${coreVersion}_darwin_arm64.tar.gz',
+        };
+        expect(entries.keys.toSet(), expectedAssets);
+      },
+    );
+
+    test('CI workflow enforces top-level read-only permissions and persist-credentials: false', () {
+      final workflow = File('.github/workflows/build-and-release.yml').readAsStringSync();
+      expect(
+        RegExp(r'^permissions:\s*\n\s+contents:\s*read\b', multiLine: true).hasMatch(workflow),
+        isTrue,
+      );
+      expect(workflow, contains('persist-credentials: false'));
+    });
+
+    test('AppI18n zh and en translation tables have symmetric non-empty keys', () {
+      final source = File('lib/core/i18n.dart').readAsStringSync();
+      final zhStart = source.indexOf("'zh': {");
+      final enStart = source.indexOf("'en': {");
+      final tableEnd = source.indexOf('};', enStart);
+      expect(zhStart, greaterThan(0));
+      expect(enStart, greaterThan(zhStart));
+      expect(tableEnd, greaterThan(enStart));
+
+      final keyRe = RegExp(r"^\s*'([a-z0-9_]+)':\s*'", multiLine: true);
+      final zhKeys = keyRe
+          .allMatches(source.substring(zhStart, enStart))
+          .map((m) => m.group(1)!)
+          .toList();
+      final enKeys = keyRe
+          .allMatches(source.substring(enStart, tableEnd))
+          .map((m) => m.group(1)!)
+          .toList();
+
+      expect(zhKeys.length, zhKeys.toSet().length, reason: 'Duplicate keys in zh table');
+      expect(enKeys.length, enKeys.toSet().length, reason: 'Duplicate keys in en table');
+      expect(zhKeys.toSet(), equals(enKeys.toSet()));
+      expect(zhKeys, isNotEmpty);
+
+      final i18n = AppI18n();
+      for (final key in zhKeys) {
+        i18n.setLocale('zh');
+        final zhVal = i18n.t(key);
+        expect(zhVal, isNotEmpty, reason: 'Empty zh value for $key');
+        expect(zhVal, isNot(equals(key)), reason: 'Unresolved zh key $key');
+
+        i18n.setLocale('en');
+        final enVal = i18n.t(key);
+        expect(enVal, isNotEmpty, reason: 'Empty en value for $key');
+        expect(enVal, isNot(equals(key)), reason: 'Unresolved en key $key');
+      }
+    });
+
+    test('config_validation_vectors.json is well-formed and matches local upstream reference when present', () {
+      final localFile = File('test/fixtures/config_validation_vectors.json');
+      final localBytes = localFile.readAsBytesSync();
+      final decoded = jsonDecode(utf8.decode(localBytes)) as Map<String, dynamic>;
+      expect(decoded['version'], 1);
+      for (final section in const [
+        'node_id',
+        'portal_url',
+        'secret',
+        'turn_url',
+        'proxy_url',
+        'upstream_host',
+        'cap_path',
+      ]) {
+        expect(decoded[section], isA<Map<String, dynamic>>(), reason: 'Missing section $section');
+      }
+
+      final upstreamFile = File(
+        '/home/agent/webrtc-gateway/test/fixtures/config_validation_vectors.json',
+      );
+      if (upstreamFile.existsSync()) {
+        expect(localBytes, equals(upstreamFile.readAsBytesSync()));
+      }
+    });
+  });
+}
