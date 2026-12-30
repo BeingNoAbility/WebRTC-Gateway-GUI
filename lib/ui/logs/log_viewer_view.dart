@@ -49,27 +49,20 @@ class _LogViewerViewState extends State<LogViewerView> {
 
   void _focusSearch() {
     _searchFocusNode.requestFocus();
-    _searchCtrl.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _searchCtrl.text.length,
-    );
+    _searchCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _searchCtrl.text.length);
   }
 
-  static bool _isErrorLine(String line) =>
-      LogLineParser.detectLevel(line) == ParsedLogLevel.error;
+  static bool _isErrorLine(String line) => LogLineParser.detectLevel(line) == ParsedLogLevel.error;
 
-  static bool _isWarnLine(String line) =>
-      LogLineParser.detectLevel(line) == ParsedLogLevel.warn;
+  static bool _isWarnLine(String line) => LogLineParser.detectLevel(line) == ParsedLogLevel.warn;
 
   Future<void> _exportLogs(AppState state, String? selectedId) async {
     final i18n = AppI18n();
     final logs = _collectFilteredLogs(state, selectedId);
     if (logs.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(i18n.pick('当前没有可导出的日志内容', 'No log lines to export')),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(i18n.pick('当前没有可导出的日志内容', 'No log lines to export'))));
       return;
     }
     final bytes = Uint8List.fromList(utf8.encode('${logs.join('\n')}\n'));
@@ -102,11 +95,7 @@ class _LogViewerViewState extends State<LogViewerView> {
 
     return CallbackShortcuts(
       bindings: {
-        SingleActivator(
-          LogicalKeyboardKey.keyF,
-          control: !useMeta,
-          meta: useMeta,
-        ): _focusSearch,
+        SingleActivator(LogicalKeyboardKey.keyF, control: !useMeta, meta: useMeta): _focusSearch,
       },
       child: Padding(
         padding: const EdgeInsets.all(24.0),
@@ -130,10 +119,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                           child: Text(
                             i18n.t('nav_logs'),
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -201,9 +187,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                                       setState(() {});
                                     },
                                   ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           ),
                           onChanged: (_) => setState(() {}),
                         ),
@@ -212,13 +196,8 @@ class _LogViewerViewState extends State<LogViewerView> {
                         tooltip: _autoScroll
                             ? i18n.t('logs_pause_scroll')
                             : i18n.t('logs_resume_scroll'),
-                        icon: Icon(
-                          _autoScroll
-                              ? Icons.vertical_align_bottom
-                              : Icons.pause,
-                        ),
-                        onPressed: () =>
-                            setState(() => _autoScroll = !_autoScroll),
+                        icon: Icon(_autoScroll ? Icons.vertical_align_bottom : Icons.pause),
+                        onPressed: () => setState(() => _autoScroll = !_autoScroll),
                       ),
                       IconButton(
                         tooltip: i18n.pick('导出日志 (.log)', 'Export Logs (.log)'),
@@ -230,11 +209,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                         icon: const Icon(Icons.copy_all_rounded),
                         onPressed: () {
                           final logs = _collectFilteredLogs(state, selectedId);
-                          unawaited(
-                            Clipboard.setData(
-                              ClipboardData(text: logs.join('\n')),
-                            ),
-                          );
+                          unawaited(Clipboard.setData(ClipboardData(text: logs.join('\n'))));
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
@@ -254,9 +229,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                           state.clearLogs(selectedId);
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(
-                                i18n.pick('已清空日志输出', 'Logs cleared'),
-                              ),
+                              content: Text(i18n.pick('已清空日志输出', 'Logs cleared')),
                               duration: const Duration(seconds: 1),
                             ),
                           );
@@ -288,9 +261,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                     _lastQuery = query;
                     _lastLevelFilter = _levelFilter;
                     if (_autoScroll) {
-                      WidgetsBinding.instance.addPostFrameCallback(
-                        (_) => _scrollToBottom(),
-                      );
+                      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
                     }
                   }
 
@@ -306,42 +277,31 @@ class _LogViewerViewState extends State<LogViewerView> {
                             label: Text(i18n.pick('全部', 'All')),
                             selected: _levelFilter == _LogLevelFilter.all,
                             visualDensity: VisualDensity.compact,
-                            onSelected: (_) => setState(
-                              () => _levelFilter = _LogLevelFilter.all,
-                            ),
+                            onSelected: (_) => setState(() => _levelFilter = _LogLevelFilter.all),
                           ),
                           ChoiceChip(
                             label: Text(i18n.pick('仅错误', 'Errors')),
                             selected: _levelFilter == _LogLevelFilter.error,
                             visualDensity: VisualDensity.compact,
-                            onSelected: (_) => setState(
-                              () => _levelFilter = _LogLevelFilter.error,
-                            ),
+                            onSelected: (_) => setState(() => _levelFilter = _LogLevelFilter.error),
                           ),
                           ChoiceChip(
                             label: Text(i18n.pick('仅警告', 'Warnings')),
                             selected: _levelFilter == _LogLevelFilter.warn,
                             visualDensity: VisualDensity.compact,
-                            onSelected: (_) => setState(
-                              () => _levelFilter = _LogLevelFilter.warn,
-                            ),
+                            onSelected: (_) => setState(() => _levelFilter = _LogLevelFilter.warn),
                           ),
                           const SizedBox(width: 6),
                           Text(
                             filteredCount == totalCount
-                                ? i18n.pick(
-                                    '共 $totalCount 条',
-                                    '$totalCount lines',
-                                  )
+                                ? i18n.pick('共 $totalCount 条', '$totalCount lines')
                                 : i18n.pick(
                                     '显示 $filteredCount / $totalCount 条',
                                     'Showing $filteredCount / $totalCount',
                                   ),
                             style: TextStyle(
                               fontSize: 12,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -354,9 +314,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                           decoration: BoxDecoration(
                             color: const Color(0xFF0F172A),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Colors.blueAccent.withValues(alpha: 0.2),
-                            ),
+                            border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.2)),
                           ),
                           child: logs.isEmpty
                               ? Center(
@@ -365,10 +323,7 @@ class _LogViewerViewState extends State<LogViewerView> {
                                     style: const TextStyle(
                                       color: Colors.grey,
                                       fontFamily: 'Consolas',
-                                      fontFamilyFallback: [
-                                        'Courier New',
-                                        'monospace',
-                                      ],
+                                      fontFamilyFallback: ['Courier New', 'monospace'],
                                     ),
                                   ),
                                 )
@@ -378,21 +333,12 @@ class _LogViewerViewState extends State<LogViewerView> {
                                     itemCount: logs.length,
                                     itemBuilder: (context, index) {
                                       final line = logs[index];
-                                      final level = LogLineParser.detectLevel(
-                                        line,
-                                      );
+                                      final level = LogLineParser.detectLevel(line);
                                       final textColor = switch (level) {
-                                        ParsedLogLevel.error => const Color(
-                                          0xFFF87171,
-                                        ),
-                                        ParsedLogLevel.warn => const Color(
-                                          0xFFFBBF24,
-                                        ),
-                                        ParsedLogLevel.debug => const Color(
-                                          0xFF60A5FA,
-                                        ),
-                                        ParsedLogLevel.info ||
-                                        ParsedLogLevel.unknown =>
+                                        ParsedLogLevel.error => const Color(0xFFF87171),
+                                        ParsedLogLevel.warn => const Color(0xFFFBBF24),
+                                        ParsedLogLevel.debug => const Color(0xFF60A5FA),
+                                        ParsedLogLevel.info || ParsedLogLevel.unknown =>
                                           (line.contains('P2P') ||
                                                   line.contains('connected') ||
                                                   line.contains('registered'))
@@ -403,31 +349,18 @@ class _LogViewerViewState extends State<LogViewerView> {
                                       return InkWell(
                                         borderRadius: BorderRadius.circular(6),
                                         onTap: () {
-                                          unawaited(
-                                            Clipboard.setData(
-                                              ClipboardData(text: line),
-                                            ),
-                                          );
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
+                                          unawaited(Clipboard.setData(ClipboardData(text: line)));
+                                          ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(
                                               content: Text(
-                                                i18n.pick(
-                                                  '已复制该行日志',
-                                                  'Copied log line',
-                                                ),
+                                                i18n.pick('已复制该行日志', 'Copied log line'),
                                               ),
-                                              duration: const Duration(
-                                                seconds: 1,
-                                              ),
+                                              duration: const Duration(seconds: 1),
                                             ),
                                           );
                                         },
                                         child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 2.0,
-                                          ),
+                                          padding: const EdgeInsets.symmetric(vertical: 2.0),
                                           child: Text(
                                             line,
                                             style: TextStyle(
@@ -462,8 +395,8 @@ class _LogViewerViewState extends State<LogViewerView> {
 
   int _computeLogSignature(AppState state, String? selectedId) {
     if (selectedId == null) {
-      var sum = state.supervisor.globalLogVersion * 31 +
-          state.supervisor.getSignalState().logVersion;
+      var sum =
+          state.supervisor.globalLogVersion * 31 + state.supervisor.getSignalState().logVersion;
       for (final p in state.profiles) {
         sum = sum * 31 + state.getRuntimeState(p.id).logVersion;
       }

@@ -50,47 +50,43 @@ final class _DataBlob extends Struct {
   external Pointer<Uint8> pbData;
 }
 
-typedef _CryptProtectDataNative =
-    Int32 Function(
-      Pointer<_DataBlob> pDataIn,
-      Pointer<Void> szDataDescr,
-      Pointer<_DataBlob> pOptionalEntropy,
-      Pointer<Void> pvReserved,
-      Pointer<Void> pPromptStruct,
-      Uint32 dwFlags,
-      Pointer<_DataBlob> pDataOut,
-    );
-typedef _CryptProtectDataDart =
-    int Function(
-      Pointer<_DataBlob> pDataIn,
-      Pointer<Void> szDataDescr,
-      Pointer<_DataBlob> pOptionalEntropy,
-      Pointer<Void> pvReserved,
-      Pointer<Void> pPromptStruct,
-      int dwFlags,
-      Pointer<_DataBlob> pDataOut,
-    );
+typedef _CryptProtectDataNative = Int32 Function(
+  Pointer<_DataBlob> pDataIn,
+  Pointer<Void> szDataDescr,
+  Pointer<_DataBlob> pOptionalEntropy,
+  Pointer<Void> pvReserved,
+  Pointer<Void> pPromptStruct,
+  Uint32 dwFlags,
+  Pointer<_DataBlob> pDataOut,
+);
+typedef _CryptProtectDataDart = int Function(
+  Pointer<_DataBlob> pDataIn,
+  Pointer<Void> szDataDescr,
+  Pointer<_DataBlob> pOptionalEntropy,
+  Pointer<Void> pvReserved,
+  Pointer<Void> pPromptStruct,
+  int dwFlags,
+  Pointer<_DataBlob> pDataOut,
+);
 
-typedef _CryptUnprotectDataNative =
-    Int32 Function(
-      Pointer<_DataBlob> pDataIn,
-      Pointer<Void> ppszDataDescr,
-      Pointer<_DataBlob> pOptionalEntropy,
-      Pointer<Void> pvReserved,
-      Pointer<Void> pPromptStruct,
-      Uint32 dwFlags,
-      Pointer<_DataBlob> pDataOut,
-    );
-typedef _CryptUnprotectDataDart =
-    int Function(
-      Pointer<_DataBlob> pDataIn,
-      Pointer<Void> ppszDataDescr,
-      Pointer<_DataBlob> pOptionalEntropy,
-      Pointer<Void> pvReserved,
-      Pointer<Void> pPromptStruct,
-      int dwFlags,
-      Pointer<_DataBlob> pDataOut,
-    );
+typedef _CryptUnprotectDataNative = Int32 Function(
+  Pointer<_DataBlob> pDataIn,
+  Pointer<Void> ppszDataDescr,
+  Pointer<_DataBlob> pOptionalEntropy,
+  Pointer<Void> pvReserved,
+  Pointer<Void> pPromptStruct,
+  Uint32 dwFlags,
+  Pointer<_DataBlob> pDataOut,
+);
+typedef _CryptUnprotectDataDart = int Function(
+  Pointer<_DataBlob> pDataIn,
+  Pointer<Void> ppszDataDescr,
+  Pointer<_DataBlob> pOptionalEntropy,
+  Pointer<Void> pvReserved,
+  Pointer<Void> pPromptStruct,
+  int dwFlags,
+  Pointer<_DataBlob> pDataOut,
+);
 
 typedef _LocalFreeNative = Pointer<Void> Function(Pointer<Void> hMem);
 typedef _LocalFreeDart = Pointer<Void> Function(Pointer<Void> hMem);
@@ -104,9 +100,7 @@ typedef _GetLastErrorDart = int Function();
 final class WindowsDpapiProtector implements SecretProtector {
   static const String dpapiScheme = 'windows-dpapi-v1';
   static const int _cryptProtectUiForbidden = 0x01;
-  static final Uint8List _entropy = Uint8List.fromList(
-    utf8.encode('WebRTC-Gateway-GUI:dpapi:v1'),
-  );
+  static final Uint8List _entropy = Uint8List.fromList(utf8.encode('WebRTC-Gateway-GUI:dpapi:v1'));
 
   late final _CryptProtectDataDart _cryptProtectData;
   late final _CryptUnprotectDataDart _cryptUnprotectData;
@@ -115,29 +109,21 @@ final class WindowsDpapiProtector implements SecretProtector {
 
   WindowsDpapiProtector() {
     if (!Platform.isWindows) {
-      throw UnsupportedError(
-        'WindowsDpapiProtector is only supported on Windows.',
-      );
+      throw UnsupportedError('WindowsDpapiProtector is only supported on Windows.');
     }
     final crypt32 = DynamicLibrary.open('crypt32.dll');
     final kernel32 = DynamicLibrary.open('kernel32.dll');
 
-    _cryptProtectData = crypt32
-        .lookupFunction<_CryptProtectDataNative, _CryptProtectDataDart>(
-          'CryptProtectData',
-        );
-    _cryptUnprotectData = crypt32
-        .lookupFunction<_CryptUnprotectDataNative, _CryptUnprotectDataDart>(
-          'CryptUnprotectData',
-        );
-    _localFree = kernel32.lookupFunction<_LocalFreeNative, _LocalFreeDart>(
-      'LocalFree',
+    _cryptProtectData = crypt32.lookupFunction<_CryptProtectDataNative, _CryptProtectDataDart>(
+      'CryptProtectData',
     );
-    _getLastError = kernel32
-        .lookupFunction<_GetLastErrorNative, _GetLastErrorDart>(
-          'GetLastError',
-          isLeaf: true,
-        );
+    _cryptUnprotectData = crypt32
+        .lookupFunction<_CryptUnprotectDataNative, _CryptUnprotectDataDart>('CryptUnprotectData');
+    _localFree = kernel32.lookupFunction<_LocalFreeNative, _LocalFreeDart>('LocalFree');
+    _getLastError = kernel32.lookupFunction<_GetLastErrorNative, _GetLastErrorDart>(
+      'GetLastError',
+      isLeaf: true,
+    );
     // Warm up the leaf FFI binding before first real DPAPI invocation.
     _getLastError();
   }
@@ -186,9 +172,7 @@ final class WindowsDpapiProtector implements SecretProtector {
       );
       if (result == 0) {
         final code = _getLastError();
-        throw SecretProtectionException(
-          'Windows DPAPI CryptProtectData failed (error=$code).',
-        );
+        throw SecretProtectionException('Windows DPAPI CryptProtectData failed (error=$code).');
       }
 
       final outLen = outBlob.ref.cbData;
@@ -228,9 +212,7 @@ final class WindowsDpapiProtector implements SecretProtector {
   @override
   Uint8List unprotect(Uint8List ciphertext) {
     if (ciphertext.isEmpty) {
-      throw const SecretProtectionException(
-        'Protected secrets blob must not be empty.',
-      );
+      throw const SecretProtectionException('Protected secrets blob must not be empty.');
     }
 
     Pointer<_DataBlob> inBlob = nullptr;
@@ -267,9 +249,7 @@ final class WindowsDpapiProtector implements SecretProtector {
       );
       if (result == 0) {
         final code = _getLastError();
-        throw SecretProtectionException(
-          'Windows DPAPI CryptUnprotectData failed (error=$code).',
-        );
+        throw SecretProtectionException('Windows DPAPI CryptUnprotectData failed (error=$code).');
       }
 
       final outLen = outBlob.ref.cbData;

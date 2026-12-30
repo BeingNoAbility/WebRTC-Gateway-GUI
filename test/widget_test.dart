@@ -69,15 +69,10 @@ class _ActiveAgentSupervisor extends ProcessSupervisor {
   final AgentProfile? profile;
   final bool forceActiveProcesses;
 
-  _ActiveAgentSupervisor(
-    super.binaryManager,
-    this.profile, {
-    this.forceActiveProcesses = false,
-  });
+  _ActiveAgentSupervisor(super.binaryManager, this.profile, {this.forceActiveProcesses = false});
 
   @override
-  bool get hasActiveProcesses =>
-      forceActiveProcesses || super.hasActiveProcesses;
+  bool get hasActiveProcesses => forceActiveProcesses || super.hasActiveProcesses;
 
   @override
   AgentProfile? activeAgentProfile(String profileId) =>
@@ -136,9 +131,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const WebRTCGatewayApp(),
       ),
     );
@@ -233,15 +226,12 @@ void main() {
     );
     final appState = await createTestAppState(activeAgent: profile);
     addTearDown(appState.dispose);
-    const pinnedLink =
-        'https://signal.example.com/#private-nas?pk=1qfrCuKIGT80vTePo19iGg';
+    const pinnedLink = 'https://signal.example.com/#private-nas?pk=1qfrCuKIGT80vTePo19iGg';
     appState.getRuntimeState(profile.id).pinnedPortalUrl = pinnedLink;
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: MaterialApp(
           home: Scaffold(body: ShareDialog(profile: profile)),
         ),
@@ -265,11 +255,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: AgentEditDialog(
-            onSave: (p) => savedProfile = p,
-          ),
-        ),
+        home: Scaffold(body: AgentEditDialog(onSave: (p) => savedProfile = p)),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
@@ -298,15 +284,10 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(
           home: Scaffold(
-            body: LiveLogDialog(
-              title: 'Log Test Agent',
-              profileId: 'p_log',
-            ),
+            body: LiveLogDialog(title: 'Log Test Agent', profileId: 'p_log'),
           ),
         ),
       ),
@@ -346,19 +327,13 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
-        child: const MaterialApp(
-          home: Scaffold(body: AgentListView()),
-        ),
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
+        child: const MaterialApp(home: Scaffold(body: AgentListView())),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
 
-    final cardSwitch = find.byWidgetPredicate(
-      (w) => w is Switch,
-    );
+    final cardSwitch = find.byWidgetPredicate((w) => w is Switch);
     expect(cardSwitch, findsAtLeastNWidgets(1));
     await tester.tap(cardSwitch.last);
     await tester.pump(const Duration(milliseconds: 200));
@@ -387,9 +362,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const WebRTCGatewayApp(),
       ),
     );
@@ -426,9 +399,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: MaterialApp(
           home: Scaffold(body: ShareDialog(profile: profile)),
         ),
@@ -437,9 +408,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('-ephemeral-identity'), findsOneWidget);
-    final issueButton = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '签发链接'),
-    );
+    final issueButton = tester.widget<FilledButton>(find.widgetWithText(FilledButton, '签发链接'));
     expect(issueButton.onPressed, isNull);
   });
 
@@ -457,9 +426,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const WebRTCGatewayApp(),
       ),
     );
@@ -470,35 +437,34 @@ void main() {
     expect(find.text(AppI18n().t('agent_list_title')), findsOneWidget);
   });
 
-  testWidgets('Dashboard collapses inactive local signaling by default and expands when autoStart is on', (
-    WidgetTester tester,
-  ) async {
-    tester.view.physicalSize = const Size(1160, 720);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() => tester.view.resetPhysicalSize());
+  testWidgets(
+    'Dashboard collapses inactive local signaling by default and expands when autoStart is on',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1160, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
 
-    final appState = await createTestAppState();
-    addTearDown(appState.dispose);
+      final appState = await createTestAppState();
+      addTearDown(appState.dispose);
 
-    await tester.pumpWidget(
-      MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
-        child: const WebRTCGatewayApp(),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
+          child: const WebRTCGatewayApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('本地信令服务（未启用）'), findsOneWidget);
-    expect(find.text('已注册 Agent'), findsNothing);
+      expect(find.textContaining('本地信令服务（未启用）'), findsOneWidget);
+      expect(find.text('已注册 Agent'), findsNothing);
 
-    appState.signalConfig.autoStart = true;
-    appState.syncSignalConfig();
-    await tester.pumpAndSettle();
+      appState.signalConfig.autoStart = true;
+      appState.syncSignalConfig();
+      await tester.pumpAndSettle();
 
-    expect(find.text('已注册 Agent'), findsOneWidget);
-  });
+      expect(find.text('已注册 Agent'), findsOneWidget);
+    },
+  );
 
   testWidgets('ShareDialog renders local issued share ledger with active and revoked badges', (
     WidgetTester tester,
@@ -545,9 +511,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: MaterialApp(
           home: Scaffold(body: ShareDialog(profile: profile)),
         ),
@@ -574,9 +538,7 @@ void main() {
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: appState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
           child: const WebRTCGatewayApp(),
         ),
       );
@@ -638,18 +600,13 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: AgentListView())),
       ),
     );
     await tester.pumpAndSettle();
 
-    final runCard = find.ancestor(
-      of: find.text('Running NAS'),
-      matching: find.byType(Card),
-    );
+    final runCard = find.ancestor(of: find.text('Running NAS'), matching: find.byType(Card));
     // Running node shows read-only view icon while delete stays disabled.
     final viewBtnFinder = find.descendant(
       of: runCard,
@@ -675,10 +632,7 @@ void main() {
     // Clone node creates a distinct copy
     final initialCount = appState.profiles.length;
     await tester.tap(
-      find.descendant(
-        of: runCard,
-        matching: find.byIcon(Icons.content_copy_rounded),
-      ),
+      find.descendant(of: runCard, matching: find.byIcon(Icons.content_copy_rounded)),
     );
     await tester.pumpAndSettle();
     expect(appState.profiles.length, initialCount + 1);
@@ -690,9 +644,7 @@ void main() {
     expect(find.text(AppI18n().t('common_save')), findsNothing);
   });
 
-  testWidgets('LogViewerView filters logs by error/warning level', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('LogViewerView filters logs by error/warning level', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1200, 760);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() => tester.view.resetPhysicalSize());
@@ -707,9 +659,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: LogViewerView())),
       ),
     );
@@ -744,9 +694,7 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: DiagnosticsView())),
       ),
     );
@@ -764,22 +712,14 @@ void main() {
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: SettingsView())),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.textContaining(UpdateService.currentGuiVersion),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining(BinaryManager.compatibleVersionLabel),
-      findsWidgets,
-    );
+    expect(find.textContaining(UpdateService.currentGuiVersion), findsOneWidget);
+    expect(find.textContaining(BinaryManager.compatibleVersionLabel), findsWidgets);
   });
 
   testWidgets(
@@ -848,18 +788,12 @@ webrtc_agent_mux_inbound_bytes 512
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: appState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
           child: const MaterialApp(
             home: Scaffold(
               body: SingleChildScrollView(
                 child: Column(
-                  children: [
-                    ActivitySparklineCard(),
-                    SizedBox(height: 12),
-                    StreamInspectorView(),
-                  ],
+                  children: [ActivitySparklineCard(), SizedBox(height: 12), StreamInspectorView()],
                 ),
               ),
             ),
@@ -931,16 +865,12 @@ webrtc_gateway_build_info{version="v5.1.0"} 1
     addTearDown(appState.dispose);
     appState.signalState.status = ProcessStatus.running;
     await tester.runAsync(() async {
-      await metricsService.pollSignalMetrics(
-        SignalServerConfig(metricsAddr: '127.0.0.1:9090'),
-      );
+      await metricsService.pollSignalMetrics(SignalServerConfig(metricsAddr: '127.0.0.1:9090'));
     });
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: DashboardView())),
       ),
     );
@@ -963,21 +893,13 @@ webrtc_gateway_build_info{version="v5.1.0"} 1
     final appState = await createTestAppState();
     addTearDown(appState.dispose);
     final runtime = appState.getRuntimeState(appState.profiles.first.id);
-    runtime.addLog(
-      'time=2026-12-19T12:00:00Z level=INFO msg="Periodic stats" upstream_errors=0',
-    );
-    runtime.addLog(
-      'time=2026-12-19T12:00:01Z level=WARN msg="Signaling backoff"',
-    );
-    runtime.addLog(
-      '{"time":"2026-12-19T12:00:02Z","level":"ERROR","msg":"JSON dial boom"}',
-    );
+    runtime.addLog('time=2026-12-19T12:00:00Z level=INFO msg="Periodic stats" upstream_errors=0');
+    runtime.addLog('time=2026-12-19T12:00:01Z level=WARN msg="Signaling backoff"');
+    runtime.addLog('{"time":"2026-12-19T12:00:02Z","level":"ERROR","msg":"JSON dial boom"}');
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: LogViewerView())),
       ),
     );
@@ -1020,10 +942,7 @@ webrtc_gateway_build_info{version="v5.1.0"} 1
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: AgentEditDialog(
-            initialProfile: initial,
-            onSave: (p) => saved = p,
-          ),
+          body: AgentEditDialog(initialProfile: initial, onSave: (p) => saved = p),
         ),
       ),
     );
@@ -1074,9 +993,7 @@ webrtc_gateway_build_info{version="v5.1.0"} 1
 
     await tester.pumpWidget(
       MultiProvider(
-        providers: [
-          ChangeNotifierProvider<AppState>.value(value: appState),
-        ],
+        providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
         child: const MaterialApp(home: Scaffold(body: SignalServerView())),
       ),
     );
@@ -1162,12 +1079,8 @@ webrtc_agent_mux_inbound_bytes 256
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: appState),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(body: ActivitySparklineCard()),
-          ),
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
+          child: const MaterialApp(home: Scaffold(body: ActivitySparklineCard())),
         ),
       );
       await tester.pumpAndSettle();
@@ -1211,10 +1124,7 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: AgentEditDialog(
-              initialProfile: badCollapsedTurn,
-              onSave: (p) => saved = p,
-            ),
+            body: AgentEditDialog(initialProfile: badCollapsedTurn, onSave: (p) => saved = p),
           ),
         ),
       );
@@ -1236,18 +1146,13 @@ webrtc_agent_mux_inbound_bytes 256
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: appState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
           child: const MaterialApp(home: Scaffold(body: SignalServerView())),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.textContaining('配置冲突：-allow-same-site-sandbox'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('配置冲突：-allow-same-site-sandbox'), findsOneWidget);
     },
   );
 
@@ -1259,8 +1164,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       const trayChannel = MethodChannel('tray_manager');
       const windowChannel = MethodChannel('window_manager');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
       final tooltips = <String>[];
       final menus = <Map<dynamic, dynamic>>[];
@@ -1301,9 +1205,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       // Block the 2nd setContextMenu call while a state change arrives in flight.
       blockSecondMenu = Completer<void>();
-      appState.addProfile(
-        AgentProfile(id: 'extra_node', name: 'Extra', nodeId: 'extra'),
-      );
+      appState.addProfile(AgentProfile(id: 'extra_node', name: 'Extra', nodeId: 'extra'));
       await tester.pump();
       expect(menuCallCount, 2);
 
@@ -1323,9 +1225,7 @@ webrtc_agent_mux_inbound_bytes 256
           .toList();
       final showItem = latestItems.firstWhere((item) => item['key'] == 'show');
       expect(showItem['label'], 'Show Window');
-      final startAllItem = latestItems.firstWhere(
-        (item) => item['key'] == 'start_all',
-      );
+      final startAllItem = latestItems.firstWhere((item) => item['key'] == 'start_all');
       expect(startAllItem['label'], 'Start All Agents (2)');
 
       // Creating a second instance before disposing the first must not null out the newer instance.
@@ -1359,9 +1259,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: appState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: appState)],
           child: const MaterialApp(home: Scaffold(body: LogViewerView())),
         ),
       );
@@ -1404,9 +1302,7 @@ webrtc_agent_mux_inbound_bytes 256
       AppI18n().setLocale('en');
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: AgentEditDialog(onSave: (_) {}),
-          ),
+          home: Scaffold(body: AgentEditDialog(onSave: (_) {})),
         ),
       );
       await tester.pumpAndSettle();
@@ -1433,8 +1329,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       const trayChannel = MethodChannel('tray_manager');
       const windowChannel = MethodChannel('window_manager');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
       final tooltips = <String>[];
       final menus = <Map<dynamic, dynamic>>[];
@@ -1506,10 +1401,7 @@ webrtc_agent_mux_inbound_bytes 256
       final recoveredItems = (menus.last['items'] as List<dynamic>)
           .whereType<Map<dynamic, dynamic>>()
           .toList();
-      expect(
-        recoveredItems.firstWhere((item) => item['key'] == 'show')['label'],
-        'Show Window',
-      );
+      expect(recoveredItems.firstWhere((item) => item['key'] == 'show')['label'], 'Show Window');
 
       // Case 3: Isolated transient exception on en -> zh without concurrent change must NOT
       // poison _lastAppliedSnapshot, so the next AppState notification retries and succeeds.
@@ -1526,10 +1418,7 @@ webrtc_agent_mux_inbound_bytes 256
       final retriedItems = (menus.last['items'] as List<dynamic>)
           .whereType<Map<dynamic, dynamic>>()
           .toList();
-      expect(
-        retriedItems.firstWhere((item) => item['key'] == 'show')['label'],
-        '显示主窗口',
-      );
+      expect(retriedItems.firstWhere((item) => item['key'] == 'show')['label'], '显示主窗口');
     },
   );
 
@@ -1541,8 +1430,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       const trayChannel = MethodChannel('tray_manager');
       const windowChannel = MethodChannel('window_manager');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
       final tooltips = <String>[];
       final menus = <Map<dynamic, dynamic>>[];
@@ -1552,10 +1440,8 @@ webrtc_agent_mux_inbound_bytes 256
       Completer<void>? releaseMenu;
 
       String menuLabel(Map<dynamic, dynamic> menu, String key) {
-        final items = (menu['items'] as List<dynamic>)
-            .whereType<Map<dynamic, dynamic>>();
-        return items.firstWhere((item) => item['key'] == key)['label']
-            as String;
+        final items = (menu['items'] as List<dynamic>).whereType<Map<dynamic, dynamic>>();
+        return items.firstWhere((item) => item['key'] == key)['label'] as String;
       }
 
       messenger.setMockMethodCallHandler(windowChannel, (call) async {
@@ -1617,9 +1503,7 @@ webrtc_agent_mux_inbound_bytes 256
       releaseMenu = bounceMenuGate;
 
       appState.signalState.status = ProcessStatus.running;
-      appState.addProfile(
-        AgentProfile(id: 'bounce_node', name: 'Bounce', nodeId: 'bounce'),
-      );
+      appState.addProfile(AgentProfile(id: 'bounce_node', name: 'Bounce', nodeId: 'bounce'));
       await bounceTooltipEntered.future;
       final tooltipDuringBounce = tooltips.last;
 
@@ -1635,9 +1519,7 @@ webrtc_agent_mux_inbound_bytes 256
       appState.toggleLocale(); // en -> zh while setContextMenu is awaiting
       expect(AppI18n().currentLocale, 'zh');
       bounceMenuGate.complete();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
 
       expect(tooltipDuringBounce, contains('节点运行中 | 信令服务在线'));
@@ -1658,15 +1540,11 @@ webrtc_agent_mux_inbound_bytes 256
       final stayEnToolTipGate = Completer<void>();
       tooltipEntered = stayEnTooltipEntered;
       releaseToolTip = stayEnToolTipGate;
-      appState.addProfile(
-        AgentProfile(id: 'stay_en_node', name: 'StayEn', nodeId: 'stay-en'),
-      );
+      appState.addProfile(AgentProfile(id: 'stay_en_node', name: 'StayEn', nodeId: 'stay-en'));
       await stayEnTooltipEntered.future;
       appState.toggleLocale(); // zh -> en during setToolTip (stays en)
       stayEnToolTipGate.complete();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
 
       expect(tooltips.length, 4);
@@ -1693,106 +1571,97 @@ webrtc_agent_mux_inbound_bytes 256
           expect(
             chinesePattern.hasMatch(label),
             tooltipIsZh,
-            reason:
-                'Tray tooltip and menu item "${item['key']}" ($label) diverged at pass $i',
+            reason: 'Tray tooltip and menu item "${item['key']}" ($label) diverged at pass $i',
           );
         }
       }
     },
   );
 
-  testWidgets(
-    'DesktopService applies Linux tray context menu when setToolTip is unimplemented',
-    (WidgetTester tester) async {
-      addTearDown(() => AppI18n().setLocale('zh'));
-      AppI18n().setLocale('zh');
+  testWidgets('DesktopService applies Linux tray context menu when setToolTip is unimplemented', (
+    WidgetTester tester,
+  ) async {
+    addTearDown(() => AppI18n().setLocale('zh'));
+    AppI18n().setLocale('zh');
 
-      const trayChannel = MethodChannel('tray_manager');
-      const windowChannel = MethodChannel('window_manager');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const trayChannel = MethodChannel('tray_manager');
+    const windowChannel = MethodChannel('window_manager');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-      var iconAttempts = 0;
-      var tooltipAttempts = 0;
-      var popUpAttempts = 0;
-      final menus = <Map<dynamic, dynamic>>[];
+    var iconAttempts = 0;
+    var tooltipAttempts = 0;
+    var popUpAttempts = 0;
+    final menus = <Map<dynamic, dynamic>>[];
 
-      String menuLabel(Map<dynamic, dynamic> menu, String key) {
-        final items = (menu['items'] as List<dynamic>)
-            .whereType<Map<dynamic, dynamic>>();
-        return items.firstWhere((item) => item['key'] == key)['label']
-            as String;
+    String menuLabel(Map<dynamic, dynamic> menu, String key) {
+      final items = (menu['items'] as List<dynamic>).whereType<Map<dynamic, dynamic>>();
+      return items.firstWhere((item) => item['key'] == key)['label'] as String;
+    }
+
+    messenger.setMockMethodCallHandler(windowChannel, (call) async {
+      if (call.method == 'waitUntilReadyToShow') return null;
+      return true;
+    });
+    // Mirror tray_manager-0.2.4/linux/tray_manager_plugin.cc:
+    // setIcon and setContextMenu are implemented; setToolTip and popUpContextMenu are not.
+    messenger.setMockMethodCallHandler(trayChannel, (call) async {
+      if (call.method == 'setIcon') {
+        iconAttempts++;
+        return true;
+      } else if (call.method == 'setContextMenu') {
+        menus.add((call.arguments as Map)['menu'] as Map<dynamic, dynamic>);
+        return true;
+      } else if (call.method == 'setToolTip') {
+        tooltipAttempts++;
+        throw MissingPluginException(
+          'No implementation found for method setToolTip on channel tray_manager',
+        );
+      } else if (call.method == 'popUpContextMenu') {
+        popUpAttempts++;
+        throw MissingPluginException(
+          'No implementation found for method popUpContextMenu on channel tray_manager',
+        );
       }
+      return true;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(trayChannel, null);
+      messenger.setMockMethodCallHandler(windowChannel, null);
+    });
 
-      messenger.setMockMethodCallHandler(windowChannel, (call) async {
-        if (call.method == 'waitUntilReadyToShow') return null;
-        return true;
-      });
-      // Mirror tray_manager-0.2.4/linux/tray_manager_plugin.cc:
-      // setIcon and setContextMenu are implemented; setToolTip and popUpContextMenu are not.
-      messenger.setMockMethodCallHandler(trayChannel, (call) async {
-        if (call.method == 'setIcon') {
-          iconAttempts++;
-          return true;
-        } else if (call.method == 'setContextMenu') {
-          menus.add((call.arguments as Map)['menu'] as Map<dynamic, dynamic>);
-          return true;
-        } else if (call.method == 'setToolTip') {
-          tooltipAttempts++;
-          throw MissingPluginException(
-            'No implementation found for method setToolTip on channel tray_manager',
-          );
-        } else if (call.method == 'popUpContextMenu') {
-          popUpAttempts++;
-          throw MissingPluginException(
-            'No implementation found for method popUpContextMenu on channel tray_manager',
-          );
-        }
-        return true;
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(trayChannel, null);
-        messenger.setMockMethodCallHandler(windowChannel, null);
-      });
+    final appState = await createTestAppState();
+    addTearDown(appState.dispose);
 
-      final appState = await createTestAppState();
-      addTearDown(appState.dispose);
+    final desktop = DesktopService(appState);
+    addTearDown(desktop.dispose);
+    await desktop.init();
 
-      final desktop = DesktopService(appState);
-      addTearDown(desktop.dispose);
-      await desktop.init();
+    expect(iconAttempts, 1);
+    expect(tooltipAttempts, 1);
+    expect(menus.length, 1);
+    expect(menuLabel(menus.last, 'show'), '显示主窗口');
 
-      expect(iconAttempts, 1);
-      expect(tooltipAttempts, 1);
-      expect(menus.length, 1);
-      expect(menuLabel(menus.last, 'show'), '显示主窗口');
+    // Snapshot must be recorded after setContextMenu succeeds, so unrelated
+    // AppState notifications do not trigger redundant IPC.
+    appState.setTabIndex(1);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(menus.length, 1);
+    expect(tooltipAttempts, 1);
 
-      // Snapshot must be recorded after setContextMenu succeeds, so unrelated
-      // AppState notifications do not trigger redundant IPC.
-      appState.setTabIndex(1);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-      expect(menus.length, 1);
-      expect(tooltipAttempts, 1);
+    // Subsequent real state changes update the menu directly without retrying
+    // the unsupported setToolTip method.
+    appState.toggleLocale();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump();
+    expect(tooltipAttempts, 1);
+    expect(menus.length, 2);
+    expect(menuLabel(menus.last, 'show'), 'Show Window');
 
-      // Subsequent real state changes update the menu directly without retrying
-      // the unsupported setToolTip method.
-      appState.toggleLocale();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-      expect(tooltipAttempts, 1);
-      expect(menus.length, 2);
-      expect(menuLabel(menus.last, 'show'), 'Show Window');
-
-      // Right-click menu popup must also tolerate MissingPluginException gracefully.
-      await expectLater(desktop.onTrayIconRightMouseDown(), completes);
-      expect(popUpAttempts, 1);
-    },
-  );
+    // Right-click menu popup must also tolerate MissingPluginException gracefully.
+    await expectLater(desktop.onTrayIconRightMouseDown(), completes);
+    expect(popUpAttempts, 1);
+  });
 
   testWidgets(
     'DesktopService recovers from setToolTip PlatformException and aborts cleanly on dispose mid-IPC',
@@ -1802,8 +1671,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       const trayChannel = MethodChannel('tray_manager');
       const windowChannel = MethodChannel('window_manager');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
       final tooltips = <String>[];
       final menus = <Map<dynamic, dynamic>>[];
@@ -1815,10 +1683,8 @@ webrtc_agent_mux_inbound_bytes 256
       var failGatedToolTip = false;
 
       String menuLabel(Map<dynamic, dynamic> menu, String key) {
-        final items = (menu['items'] as List<dynamic>)
-            .whereType<Map<dynamic, dynamic>>();
-        return items.firstWhere((item) => item['key'] == key)['label']
-            as String;
+        final items = (menu['items'] as List<dynamic>).whereType<Map<dynamic, dynamic>>();
+        return items.firstWhere((item) => item['key'] == key)['label'] as String;
       }
 
       messenger.setMockMethodCallHandler(windowChannel, (call) async {
@@ -1901,9 +1767,7 @@ webrtc_agent_mux_inbound_bytes 256
       await bounceEnter.future;
       appState.toggleLocale(); // en -> zh while setToolTip is suspended
       bounceGate.complete();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
 
       // Pass 1 threw before recording tooltip/menu; pass 2 re-applied zh because
@@ -1917,17 +1781,13 @@ webrtc_agent_mux_inbound_bytes 256
       // invalidates _lastAppliedSnapshot so the next notification repairs both tooltip & menu.
       failNextToolTip = true;
       appState.toggleLocale(); // zh -> en (throws in setToolTip)
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
       expect(tooltips.length, 2);
       expect(menus.length, 2);
 
       appState.setTabIndex(2); // unrelated notification triggers repair in en
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
       expect(tooltips.length, 3);
       expect(menus.length, 3);
@@ -1943,16 +1803,12 @@ webrtc_agent_mux_inbound_bytes 256
       await disposeEnter.future;
       await desktop.dispose();
       disposeGate.complete();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
 
       expect(menus.length, 3);
       appState.toggleLocale();
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
       expect(menus.length, 3);
     },
@@ -2146,19 +2002,14 @@ webrtc_agent_mux_inbound_bytes 256
       bool? encSaved;
       unawaited(encFuture.then((v) => encSaved = v));
       for (var i = 0; i < 100 && encSaved == null; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
       await tester.pumpAndSettle();
       expect(encSaved, isTrue);
       expect(savedFiles.last.fileName, 'webrtc_gateway_backup.enc.json');
       final decrypted = await tester.runAsync(
-        () => ConfigCryptoService.decryptBundleJson(
-          savedFiles.last.content,
-          'StrongPass-2026!',
-        ),
+        () => ConfigCryptoService.decryptBundleJson(savedFiles.last.content, 'StrongPass-2026!'),
       );
       expect(decrypted!['version'], 3);
       expect(jsonEncode(decrypted), contains('widget-visitor-secret'));
@@ -2204,9 +2055,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       final srcRepo = ConfigRepository(inMemory: true);
       await srcRepo.init();
-      srcRepo.updateProfile(
-        srcRepo.profiles.single.copyWith(accessSecret: 'restored-by-dialog'),
-      );
+      srcRepo.updateProfile(srcRepo.profiles.single.copyWith(accessSecret: 'restored-by-dialog'));
       final encPath = p.join(tempDir.path, 'mig.enc.json');
       await tester.runAsync(() async {
         final encJson = await srcRepo.exportEncryptedBundleJson(
@@ -2222,9 +2071,7 @@ webrtc_agent_mux_inbound_bytes 256
       Future<void> pumpUntilFound(Finder finder, {int maxSteps = 60}) async {
         for (var i = 0; i < maxSteps; i++) {
           if (finder.evaluate().isNotEmpty) return;
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
-          );
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
           await tester.pumpAndSettle();
         }
       }
@@ -2262,9 +2109,7 @@ webrtc_agent_mux_inbound_bytes 256
       expect(find.text('解密加密迁移包'), findsOneWidget);
       await tester.tap(find.text(AppI18n().t('common_cancel')));
       for (var i = 0; i < 60 && !cancelDone; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
       await tester.pumpAndSettle();
@@ -2309,9 +2154,7 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '解密并导入'));
       for (var i = 0; i < 100 && !retryDone; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pump();
       }
       await tester.pumpAndSettle();
@@ -2334,11 +2177,7 @@ webrtc_agent_mux_inbound_bytes 256
       final busyState = AppState(
         configRepo: busyRepo,
         binaryManager: busyBm,
-        supervisor: _ActiveAgentSupervisor(
-          busyBm,
-          null,
-          forceActiveProcesses: true,
-        ),
+        supervisor: _ActiveAgentSupervisor(busyBm, null, forceActiveProcesses: true),
         metricsService: MetricsService(),
         diagnosticService: DiagnosticService(),
         enableAutoWizard: false,
@@ -2401,9 +2240,7 @@ webrtc_agent_mux_inbound_bytes 256
 
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: lockedState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: lockedState)],
           child: const WebRTCGatewayApp(),
         ),
       );
@@ -2432,14 +2269,8 @@ webrtc_agent_mux_inbound_bytes 256
       expect(find.text('确认备份并重置'), findsOneWidget);
 
       await tester.tap(find.text('确认备份并重置'));
-      for (
-        var i = 0;
-        i < 100 && find.textContaining('已进入只读保护').evaluate().isNotEmpty;
-        i++
-      ) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
+      for (var i = 0; i < 100 && find.textContaining('已进入只读保护').evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
         await tester.pumpAndSettle();
       }
       await tester.pumpAndSettle();
@@ -2448,10 +2279,9 @@ webrtc_agent_mux_inbound_bytes 256
       expect(lockedState.configRepo.lastLoadError, isNull);
       expect(find.textContaining('已进入只读保护'), findsNothing);
       expect(
-        tempDir
-            .listSync()
-            .whereType<File>()
-            .where((f) => p.basename(f.path).contains('.unreadable-')),
+        tempDir.listSync().whereType<File>().where(
+          (f) => p.basename(f.path).contains('.unreadable-'),
+        ),
         isNotEmpty,
       );
 
@@ -2465,9 +2295,7 @@ webrtc_agent_mux_inbound_bytes 256
       addTearDown(dpapiState.dispose);
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: dpapiState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: dpapiState)],
           child: const MaterialApp(home: Scaffold(body: SettingsView())),
         ),
       );
@@ -2482,9 +2310,7 @@ webrtc_agent_mux_inbound_bytes 256
       addTearDown(memState.dispose);
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: memState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: memState)],
           child: const MaterialApp(home: Scaffold(body: SettingsView())),
         ),
       );
@@ -2518,10 +2344,7 @@ webrtc_agent_mux_inbound_bytes 256
             // Missing protected_secrets while DPAPI is active -> read-only lock
           }),
         );
-        lockedRepo = ConfigRepository(
-          baseDirOverride: tempDir,
-          secretProtector: failingProtector,
-        );
+        lockedRepo = ConfigRepository(baseDirOverride: tempDir, secretProtector: failingProtector);
         await lockedRepo.init();
       });
       lockedRepo.settings.locale = 'en';
@@ -2537,9 +2360,7 @@ webrtc_agent_mux_inbound_bytes 256
       // 1. MainWindow error banner at 840x560 (and ultra-narrow 520x480) with 1.5x custom DPI + English must not overflow
       await tester.pumpWidget(
         MultiProvider(
-          providers: [
-            ChangeNotifierProvider<AppState>.value(value: lockedState),
-          ],
+          providers: [ChangeNotifierProvider<AppState>.value(value: lockedState)],
           child: const WebRTCGatewayApp(),
         ),
       );
@@ -2557,15 +2378,9 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.tap(resetBtn);
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Backup & Reset'));
-      for (
-        var i = 0;
-        i < 100 && lockedState.configRepo.lastSaveError == null;
-        i++
-      ) {
+      for (var i = 0; i < 100 && lockedState.configRepo.lastSaveError == null; i++) {
         await tester.pump();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       }
       await tester.pumpAndSettle();
       expect(lockedState.configRepo.lastSaveError, isNotNull);
@@ -2581,9 +2396,7 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.pumpWidget(
         MaterialApp(
           builder: (ctx, child) => MediaQuery(
-            data: MediaQuery.of(ctx).copyWith(
-              textScaler: const TextScaler.linear(1.5),
-            ),
+            data: MediaQuery.of(ctx).copyWith(textScaler: const TextScaler.linear(1.5)),
             child: child!,
           ),
           home: Scaffold(
@@ -2599,8 +2412,7 @@ webrtc_agent_mux_inbound_bytes 256
       final passFuture = showDecryptPassphraseDialog(
         dialogHostCtx,
         fileName: 'very_long_migration_backup_filename_2026.enc.json',
-        errorText:
-            'Incorrect passphrase or corrupted ciphertext. Please verify your passphrase and try again carefully.',
+        errorText: 'Incorrect passphrase or corrupted ciphertext. Please verify your passphrase and try again carefully.',
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -2700,9 +2512,7 @@ webrtc_agent_mux_inbound_bytes 256
         }),
       );
       for (var i = 0; i < 100 && !saveFailDone; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await tester.pump();
       }
       await tester.pumpAndSettle();
@@ -2725,10 +2535,7 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.pump();
       await tester.runAsync(() => sigState.importConfigFile(agentYamlFile.path));
       await tester.pump();
-      expect(
-        tester.widget<TextFormField>(addrField).controller?.text,
-        '127.0.0.1:9999',
-      );
+      expect(tester.widget<TextFormField>(addrField).controller?.text, '127.0.0.1:9999');
       // Cancel pending 300ms debounce timer before teardown
       await tester.pump(const Duration(milliseconds: 350));
     },

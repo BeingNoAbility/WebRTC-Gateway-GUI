@@ -167,10 +167,14 @@ class _SignalServerViewState extends State<SignalServerView> {
     state.signalConfig.signalSecret = _signalSecretCtrl.text;
     state.signalConfig.trustedProxies = _trustedProxiesCtrl.text.trim();
     state.signalConfig.clientIpHeader = _clientIpHeaderCtrl.text.trim();
-    state.signalConfig.maxIpConns =
-        (int.tryParse(_maxIpConnsCtrl.text.trim()) ?? 64).clamp(1, 10000);
-    state.signalConfig.maxIpMsgs =
-        (int.tryParse(_maxIpMsgsCtrl.text.trim()) ?? 120).clamp(1, 100000);
+    state.signalConfig.maxIpConns = (int.tryParse(_maxIpConnsCtrl.text.trim()) ?? 64).clamp(
+      1,
+      10000,
+    );
+    state.signalConfig.maxIpMsgs = (int.tryParse(_maxIpMsgsCtrl.text.trim()) ?? 120).clamp(
+      1,
+      100000,
+    );
     state.signalConfig.logLevel = _logLevel;
     state.signalConfig.logFormat = _logFormat;
     state.syncSignalConfig();
@@ -229,10 +233,7 @@ class _SignalServerViewState extends State<SignalServerView> {
       setState(() {
         _isProbingHealth = false;
         _healthResult = healthy
-            ? i18n.pick(
-                '健康检查通过 (HTTP 200 OK /healthz)',
-                'Health check OK (200 /healthz)',
-              )
+            ? i18n.pick('健康检查通过 (HTTP 200 OK /healthz)', 'Health check OK (200 /healthz)')
             : i18n.pick('探针未响应或服务未就绪', 'Probe failed or service not ready');
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -246,11 +247,7 @@ class _SignalServerViewState extends State<SignalServerView> {
 
   Future<void> _exportConfig(AppState state) async {
     _syncConfigNow(state);
-    await showConfigExportDialog(
-      context,
-      state: state,
-      kind: ConfigExportKind.signalYaml,
-    );
+    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.signalYaml);
   }
 
   Future<void> _importConfig(AppState state) async {
@@ -305,15 +302,11 @@ class _SignalServerViewState extends State<SignalServerView> {
         _nodeSecretsFileCtrl.text.trim().isEmpty;
     final anonymousSecretConflict =
         _allowAnonymousAgents &&
-        (_signalSecretCtrl.text.isNotEmpty ||
-            _nodeSecretsFileCtrl.text.trim().isNotEmpty);
+        (_signalSecretCtrl.text.isNotEmpty || _nodeSecretsFileCtrl.text.trim().isNotEmpty);
     final sameSiteSandboxConflict =
         !_dev &&
         _allowSameSiteSandbox &&
-        !RegExp(
-          r'^https?://\*\.',
-          caseSensitive: false,
-        ).hasMatch(_sandboxOriginCtrl.text.trim());
+        !RegExp(r'^https?://\*\.', caseSensitive: false).hasMatch(_sandboxOriginCtrl.text.trim());
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
@@ -327,10 +320,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                 children: [
                   Text(
                     i18n.t('signal_server_title'),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -350,9 +340,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     label: Text(i18n.pick('导出配置', 'Export')),
                   ),
                   OutlinedButton.icon(
-                    onPressed: busy
-                        ? null
-                        : () => unawaited(_importConfig(state)),
+                    onPressed: busy ? null : () => unawaited(_importConfig(state)),
                     icon: const Icon(Icons.file_open_rounded, size: 16),
                     label: Text(i18n.pick('导入配置', 'Import')),
                   ),
@@ -365,17 +353,12 @@ class _SignalServerViewState extends State<SignalServerView> {
                               height: 14,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(
-                              Icons.health_and_safety_outlined,
-                              size: 18,
-                            ),
+                          : const Icon(Icons.health_and_safety_outlined, size: 18),
                       label: Text(i18n.t('signal_health_btn')),
                     ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: canStop
-                          ? Colors.redAccent
-                          : const Color(0xFF6366F1),
+                      backgroundColor: canStop ? Colors.redAccent : const Color(0xFF6366F1),
                     ),
                     onPressed: runtime.status == ProcessStatus.stopping
                         ? null
@@ -438,9 +421,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 ),
                               ]) {
                                 if (err != null) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(err)),
-                                  );
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(SnackBar(content: Text(err)));
                                   return;
                                 }
                               }
@@ -448,14 +430,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                               unawaited(state.startSignalServer());
                             }
                           },
-                    icon: Icon(
-                      canStop ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                    ),
-                    label: Text(
-                      canStop
-                          ? i18n.t('signal_stop_btn')
-                          : i18n.t('signal_start_btn'),
-                    ),
+                    icon: Icon(canStop ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                    label: Text(canStop ? i18n.t('signal_stop_btn') : i18n.t('signal_start_btn')),
                   ),
                 ],
               );
@@ -481,10 +457,7 @@ class _SignalServerViewState extends State<SignalServerView> {
           Card(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: statusColor.withValues(alpha: 0.4),
-                width: 1.5,
-              ),
+              side: BorderSide(color: statusColor.withValues(alpha: 0.4), width: 1.5),
             ),
             elevation: 0,
             child: Padding(
@@ -562,9 +535,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                                   'Coordinates WebRTC SDP/ICE signaling and hosts the built-in zero-client Web Portal.',
                                 ),
                             style: TextStyle(
-                              color: runtime.lastError != null
-                                  ? Colors.redAccent
-                                  : muted,
+                              color: runtime.lastError != null ? Colors.redAccent : muted,
                               fontSize: 13,
                             ),
                           ),
@@ -586,8 +557,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton.icon(
-                      onPressed: () =>
-                          unawaited(DesktopService.openExternalUrl(webUrl)),
+                      onPressed: () => unawaited(DesktopService.openExternalUrl(webUrl)),
                       icon: const Icon(Icons.open_in_browser_rounded),
                       label: Text(i18n.t('signal_open_portal')),
                     ),
@@ -633,9 +603,7 @@ class _SignalServerViewState extends State<SignalServerView> {
 
           // 2. CLI Options Configuration
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(24.0),
@@ -646,17 +614,11 @@ class _SignalServerViewState extends State<SignalServerView> {
                   children: [
                     Row(
                       children: [
-                        const Icon(
-                          Icons.tune_rounded,
-                          color: Color(0xFF6366F1),
-                        ),
+                        const Icon(Icons.tune_rounded, color: Color(0xFF6366F1)),
                         const SizedBox(width: 8),
                         Text(
                           i18n.pick('信令服务参数配置', 'Signal Server Options'),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                         const Spacer(),
                         if (_hasUnsavedChanges)
@@ -671,10 +633,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                       contentPadding: EdgeInsets.zero,
                       dense: true,
                       title: Text(
-                        i18n.pick(
-                          '随软件启动自动拉起本地信令服务',
-                          'Auto-start local signal server on launch',
-                        ),
+                        i18n.pick('随软件启动自动拉起本地信令服务', 'Auto-start local signal server on launch'),
                       ),
                       value: _autoStart,
                       onChanged: busy
@@ -687,10 +646,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     const SizedBox(height: 12),
                     Text(
                       i18n.pick('基础服务与安全配置', 'Server & Network'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                     ),
                     const SizedBox(height: 8),
                     AdaptiveFieldRow(
@@ -699,23 +655,16 @@ class _SignalServerViewState extends State<SignalServerView> {
                           controller: _addrCtrl,
                           enabled: !busy,
                           decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'HTTP/WS 监听地址 (-addr)',
-                              'Listen Address (-addr)',
-                            ),
+                            labelText: i18n.pick('HTTP/WS 监听地址 (-addr)', 'Listen Address (-addr)'),
                             hintText: i18n.pick(
                               '127.0.0.1:8888 或 0.0.0.0:8888',
                               '127.0.0.1:8888 or 0.0.0.0:8888',
                             ),
                             border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(
-                              Icons.settings_input_component_rounded,
-                            ),
+                            prefixIcon: const Icon(Icons.settings_input_component_rounded),
                           ),
                           validator: (v) {
-                            final parsed = GatewayValidators.parseListenAddr(
-                              v ?? '',
-                            );
+                            final parsed = GatewayValidators.parseListenAddr(v ?? '');
                             if (parsed == null || parsed.port == 0) {
                               return i18n.pick(
                                 '须为有效固定端口（如 127.0.0.1:8888）',
@@ -723,10 +672,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                               );
                             }
                             if (_metricsCtrl.text.trim().isNotEmpty &&
-                                GatewayValidators.listenAddrsConflict(
-                                  v ?? '',
-                                  _metricsCtrl.text,
-                                )) {
+                                GatewayValidators.listenAddrsConflict(v ?? '', _metricsCtrl.text)) {
                               return i18n.pick(
                                 '监听地址与指标端口冲突',
                                 'Listen address conflicts with metrics address',
@@ -757,14 +703,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 'Expected loopback address, e.g. 127.0.0.1:9090',
                               );
                             }
-                            if (GatewayValidators.listenAddrsConflict(
-                              _addrCtrl.text,
-                              raw,
-                            )) {
-                              return i18n.pick(
-                                '与信令监听地址端口冲突',
-                                'Conflicts with signal listen port',
-                              );
+                            if (GatewayValidators.listenAddrsConflict(_addrCtrl.text, raw)) {
+                              return i18n.pick('与信令监听地址端口冲突', 'Conflicts with signal listen port');
                             }
                             return null;
                           },
@@ -814,15 +754,11 @@ class _SignalServerViewState extends State<SignalServerView> {
                           children: [
                             if (!busy)
                               IconButton(
-                                tooltip: i18n.pick(
-                                  '生成随机集群密钥',
-                                  'Generate Random Secret',
-                                ),
+                                tooltip: i18n.pick('生成随机集群密钥', 'Generate Random Secret'),
                                 icon: const Icon(Icons.casino_outlined, size: 19),
                                 onPressed: () {
                                   setState(() {
-                                    _signalSecretCtrl.text =
-                                        generateSecureSecret();
+                                    _signalSecretCtrl.text = generateSecureSecret();
                                     _showSignalSecret = true;
                                   });
                                   _syncConfigNow(state);
@@ -834,9 +770,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                                     ? Icons.visibility_off_outlined
                                     : Icons.visibility_outlined,
                               ),
-                              onPressed: () => setState(
-                                () => _showSignalSecret = !_showSignalSecret,
-                              ),
+                              onPressed: () =>
+                                  setState(() => _showSignalSecret = !_showSignalSecret),
                             ),
                           ],
                         ),
@@ -859,18 +794,14 @@ class _SignalServerViewState extends State<SignalServerView> {
                                 'Empty uses built-in Web Portal',
                               ),
                               border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(
-                                Icons.folder_copy_outlined,
-                              ),
+                              prefixIcon: const Icon(Icons.folder_copy_outlined),
                             ),
                             onChanged: (_) => _scheduleSyncConfig(state),
                           ),
                         ),
                         const SizedBox(width: 8),
                         OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () => unawaited(_pickStaticDir(state)),
+                          onPressed: busy ? null : () => unawaited(_pickStaticDir(state)),
                           child: Text(i18n.t('common_browse')),
                         ),
                       ],
@@ -902,10 +833,8 @@ class _SignalServerViewState extends State<SignalServerView> {
                       },
                       onPickCert: () => unawaited(_pickCert(state)),
                       onPickKey: () => unawaited(_pickKey(state)),
-                      onPickNodeSecretsFile: () =>
-                          unawaited(_pickNodeSecretsFile(state)),
-                      onPickBoundKeysFile: () =>
-                          unawaited(_pickBoundKeysFile(state)),
+                      onPickNodeSecretsFile: () => unawaited(_pickNodeSecretsFile(state)),
+                      onPickBoundKeysFile: () => unawaited(_pickBoundKeysFile(state)),
                       onAllowForceRekeyChanged: (v) {
                         setState(() => _allowForceRekey = v);
                         _syncConfigNow(state);

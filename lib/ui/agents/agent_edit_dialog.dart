@@ -108,21 +108,15 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     super.initState();
     final p = widget.initialProfile;
     _id = p?.id ?? DateTime.now().millisecondsSinceEpoch.toString();
-    _nameCtrl = TextEditingController(
-      text: p?.name ?? AppI18n().pick('新穿透节点', 'New Tunnel Agent'),
-    );
+    _nameCtrl = TextEditingController(text: p?.name ?? AppI18n().pick('新穿透节点', 'New Tunnel Agent'));
     _nodeIdCtrl = TextEditingController(
       text: p?.nodeId ?? 'node-${DateTime.now().microsecondsSinceEpoch}',
     );
     _mode = p?.mode ?? TunnelMode.target;
-    _targetCtrl = TextEditingController(
-      text: p?.target ?? 'http://127.0.0.1:8080',
-    );
+    _targetCtrl = TextEditingController(text: p?.target ?? 'http://127.0.0.1:8080');
     _dirPathCtrl = TextEditingController(text: p?.dirPath ?? '');
     _filePathCtrl = TextEditingController(text: p?.filePath ?? '');
-    _signalUrlCtrl = TextEditingController(
-      text: p?.signalUrl ?? 'ws://127.0.0.1:8888/ws',
-    );
+    _signalUrlCtrl = TextEditingController(text: p?.signalUrl ?? 'ws://127.0.0.1:8888/ws');
     _signalSecretCtrl = TextEditingController(text: p?.signalSecret ?? '');
     _accessSecretCtrl = TextEditingController(text: p?.accessSecret ?? '');
     _allowPublic = p?.allowPublic ?? false;
@@ -138,13 +132,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _followSymlinks = p?.followSymlinks ?? false;
     _iceMdns = p?.iceMdns ?? true;
     _crossOriginIsolated = p?.crossOriginIsolated ?? false;
-    _maxStreamsCtrl = TextEditingController(
-      text: (p?.maxStreams ?? 512).toString(),
-    );
+    _maxStreamsCtrl = TextEditingController(text: (p?.maxStreams ?? 512).toString());
     _stunServersCtrl = TextEditingController(
-      text:
-          p?.stunServers.join(',') ??
-          AgentProfile.defaultStunServers.join(','),
+      text: p?.stunServers.join(',') ?? AgentProfile.defaultStunServers.join(','),
     );
     _turnUrlCtrl = TextEditingController(text: p?.turnUrl ?? '');
     _turnUserCtrl = TextEditingController(text: p?.turnUser ?? '');
@@ -191,10 +181,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
       _probingTarget = true;
       _targetProbe = null;
     });
-    final res = await _diag.probeLocalTarget(
-      _targetCtrl.text,
-      allowSelfSigned: _insecureTarget,
-    );
+    final res = await _diag.probeLocalTarget(_targetCtrl.text, allowSelfSigned: _insecureTarget);
     if (mounted) {
       setState(() {
         _probingTarget = false;
@@ -271,16 +258,12 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     final ro = widget.readOnly;
     final viewportSize = MediaQuery.sizeOf(context);
     final uiScale = UiScaleTheme.of(context);
-    final maxDialogWidth = min(
-      viewportSize.width * 0.90,
-      760.0 * uiScale.clamp(0.90, 1.35),
-    );
+    final maxDialogWidth = min(viewportSize.width * 0.90, 760.0 * uiScale.clamp(0.90, 1.35));
     final dialogContentWidth = max(280.0, maxDialogWidth - 12);
     final cs = Theme.of(context).colorScheme;
     final muted = cs.onSurfaceVariant;
     final isPublicNoPassword = _accessSecretCtrl.text.trim().isEmpty;
-    final targetScheme =
-        Uri.tryParse(_targetCtrl.text.trim())?.scheme.toLowerCase() ?? '';
+    final targetScheme = Uri.tryParse(_targetCtrl.text.trim())?.scheme.toLowerCase() ?? '';
     final isHttpsTarget = targetScheme == 'https';
 
     return AlertDialog(
@@ -330,10 +313,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   if (ro) ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       decoration: BoxDecoration(
                         color: cs.primaryContainer.withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(10),
@@ -358,10 +338,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   // 1. Basic Information
                   Text(
                     i18n.pick('1. 基础标识', '1. Basic Identity'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   const SizedBox(height: 8),
                   AdaptiveFieldRow(
@@ -383,24 +360,16 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         controller: _nodeIdCtrl,
                         enabled: !ro,
                         decoration: InputDecoration(
-                          labelText: i18n.pick(
-                            'Node ID (唯一标识 -id)',
-                            'Node ID (-id)',
-                          ),
+                          labelText: i18n.pick('Node ID (唯一标识 -id)', 'Node ID (-id)'),
                           border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.fingerprint),
                         ),
                         validator: (v) {
-                          final err = GatewayValidators.validateNodeId(
-                            v,
-                            i18n: i18n,
-                          );
+                          final err = GatewayValidators.validateNodeId(v, i18n: i18n);
                           if (err != null) return err;
                           final norm = GatewayValidators.normalizeNodeId(v!);
                           final duplicate = widget.existingProfiles.any(
-                            (other) =>
-                                other.id != _id &&
-                                other.nodeId.toLowerCase() == norm,
+                            (other) => other.id != _id && other.nodeId.toLowerCase() == norm,
                           );
                           if (duplicate) {
                             return i18n.pick(
@@ -417,16 +386,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: Text(
-                      i18n.pick(
-                        '随软件启动自动运行该节点',
-                        'Auto-start this node on app launch',
-                      ),
-                    ),
+                    title: Text(i18n.pick('随软件启动自动运行该节点', 'Auto-start this node on app launch')),
                     value: _autoStart,
-                    onChanged: ro
-                        ? null
-                        : (v) => setState(() => _autoStart = v ?? false),
+                    onChanged: ro ? null : (v) => setState(() => _autoStart = v ?? false),
                   ),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
@@ -444,52 +406,36 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       ),
                     ),
                     value: _autoRestart,
-                    onChanged: ro
-                        ? null
-                        : (v) => setState(() => _autoRestart = v ?? false),
+                    onChanged: ro ? null : (v) => setState(() => _autoRestart = v ?? false),
                   ),
                   const SizedBox(height: 12),
 
                   // 2. Operational Mode
                   Text(
                     i18n.pick('2. 穿透工作模式', '2. Tunnel Mode'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   const SizedBox(height: 8),
                   SegmentedButton<TunnelMode>(
                     segments: [
                       ButtonSegment(
                         value: TunnelMode.target,
-                        label: Text(
-                          i18n.pick(
-                            '本地服务反代 (-target)',
-                            'Reverse Proxy (-target)',
-                          ),
-                        ),
+                        label: Text(i18n.pick('本地服务反代 (-target)', 'Reverse Proxy (-target)')),
                         icon: const Icon(Icons.http_rounded),
                       ),
                       ButtonSegment(
                         value: TunnelMode.dir,
-                        label: Text(
-                          i18n.pick('静态目录托管 (-dir)', 'Static Dir (-dir)'),
-                        ),
+                        label: Text(i18n.pick('静态目录托管 (-dir)', 'Static Dir (-dir)')),
                         icon: const Icon(Icons.folder_outlined),
                       ),
                       ButtonSegment(
                         value: TunnelMode.file,
-                        label: Text(
-                          i18n.pick('单文件直传 (-file)', 'Single File (-file)'),
-                        ),
+                        label: Text(i18n.pick('单文件直传 (-file)', 'Single File (-file)')),
                         icon: const Icon(Icons.insert_drive_file_outlined),
                       ),
                     ],
                     selected: {_mode},
-                    onSelectionChanged: ro
-                        ? null
-                        : (set) => setState(() => _mode = set.first),
+                    onSelectionChanged: ro ? null : (set) => setState(() => _mode = set.first),
                   ),
                   const SizedBox(height: 12),
 
@@ -503,10 +449,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             enabled: !ro,
                             onChanged: (_) => setState(() {}),
                             decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '本地目标 URL (-target)',
-                                'Target URL (-target)',
-                              ),
+                              labelText: i18n.pick('本地目标 URL (-target)', 'Target URL (-target)'),
                               hintText: 'http://127.0.0.1:8080',
                               border: const OutlineInputBorder(),
                               prefixIcon: const Icon(Icons.link_rounded),
@@ -514,15 +457,11 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             validator: (v) {
                               final text = v?.trim() ?? '';
                               if (text.isEmpty) {
-                                return i18n.pick(
-                                  '请输入目标 URL',
-                                  'Target URL is required',
-                                );
+                                return i18n.pick('请输入目标 URL', 'Target URL is required');
                               }
                               final uri = Uri.tryParse(text);
                               if (uri == null ||
-                                  (uri.scheme != 'http' &&
-                                      uri.scheme != 'https') ||
+                                  (uri.scheme != 'http' && uri.scheme != 'https') ||
                                   uri.host.isEmpty) {
                                 return i18n.pick(
                                   '请输入合法的 http:// 或 https:// 地址',
@@ -537,16 +476,12 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         SizedBox(
                           height: 52,
                           child: OutlinedButton.icon(
-                            onPressed: _probingTarget
-                                ? null
-                                : () => unawaited(_probeTarget()),
+                            onPressed: _probingTarget ? null : () => unawaited(_probeTarget()),
                             icon: _probingTarget
                                 ? const SizedBox(
                                     width: 14,
                                     height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                    child: CircularProgressIndicator(strokeWidth: 2),
                                   )
                                 : const Icon(Icons.bolt_rounded, size: 17),
                             label: Text(i18n.pick('测试', 'Test')),
@@ -568,9 +503,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               ),
                         style: TextStyle(
                           fontSize: 12,
-                          color: _targetProbe!.reachable
-                              ? Colors.green
-                              : cs.error,
+                          color: _targetProbe!.reachable ? Colors.green : cs.error,
                         ),
                       ),
                     ],
@@ -599,13 +532,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             ),
                           ])
                             ActionChip(
-                              label: Text(
-                                preset.$1,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              onPressed: () => setState(
-                                () => _targetCtrl.text = preset.$2,
-                              ),
+                              label: Text(preset.$1, style: const TextStyle(fontSize: 11)),
+                              onPressed: () => setState(() => _targetCtrl.text = preset.$2),
                             ),
                         ],
                       ),
@@ -649,8 +577,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             hintText: 'socks5://127.0.0.1:1080',
                             border: const OutlineInputBorder(),
                           ),
-                          validator: (v) =>
-                              GatewayValidators.validateProxyUrl(v, i18n: i18n),
+                          validator: (v) => GatewayValidators.validateProxyUrl(v, i18n: i18n),
                         ),
                         TextFormField(
                           controller: _sniCtrl,
@@ -707,9 +634,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                             : null,
                       ),
                       value: _insecureTarget,
-                      onChanged: ro
-                          ? null
-                          : (v) => setState(() => _insecureTarget = v ?? false),
+                      onChanged: ro ? null : (v) => setState(() => _insecureTarget = v ?? false),
                     ),
                   ] else ...[
                     if (_mode == TunnelMode.dir)
@@ -720,27 +645,18 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               controller: _dirPathCtrl,
                               enabled: !ro,
                               decoration: InputDecoration(
-                                labelText: i18n.pick(
-                                  '静态目录路径 (-dir)',
-                                  'Directory Path (-dir)',
-                                ),
+                                labelText: i18n.pick('静态目录路径 (-dir)', 'Directory Path (-dir)'),
                                 border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(
-                                  Icons.folder_shared_outlined,
-                                ),
+                                prefixIcon: const Icon(Icons.folder_shared_outlined),
                               ),
                               validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? i18n.pick(
-                                      '请选择目录',
-                                      'Please select a directory',
-                                    )
+                                  ? i18n.pick('请选择目录', 'Please select a directory')
                                   : null,
                             ),
                           ),
                           const SizedBox(width: 8),
                           ElevatedButton.icon(
-                            onPressed:
-                                ro ? null : () => unawaited(_pickDirectory()),
+                            onPressed: ro ? null : () => unawaited(_pickDirectory()),
                             icon: const Icon(Icons.folder_open),
                             label: Text(i18n.t('common_browse')),
                           ),
@@ -754,14 +670,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               controller: _filePathCtrl,
                               enabled: !ro,
                               decoration: InputDecoration(
-                                labelText: i18n.pick(
-                                  '单文件路径 (-file)',
-                                  'File Path (-file)',
-                                ),
+                                labelText: i18n.pick('单文件路径 (-file)', 'File Path (-file)'),
                                 border: const OutlineInputBorder(),
-                                prefixIcon: const Icon(
-                                  Icons.file_present_outlined,
-                                ),
+                                prefixIcon: const Icon(Icons.file_present_outlined),
                               ),
                               validator: (v) {
                                 if (v == null || v.trim().isEmpty) {
@@ -778,8 +689,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           ),
                           const SizedBox(width: 8),
                           ElevatedButton.icon(
-                            onPressed:
-                                ro ? null : () => unawaited(_pickFile()),
+                            onPressed: ro ? null : () => unawaited(_pickFile()),
                             icon: const Icon(Icons.file_open),
                             label: Text(i18n.t('common_select')),
                           ),
@@ -802,9 +712,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         ),
                       ),
                       value: _hideDotfiles,
-                      onChanged: ro
-                          ? null
-                          : (v) => setState(() => _hideDotfiles = v ?? true),
+                      onChanged: ro ? null : (v) => setState(() => _hideDotfiles = v ?? true),
                     ),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -822,9 +730,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         ),
                       ),
                       value: _followSymlinks,
-                      onChanged: ro
-                          ? null
-                          : (v) => setState(() => _followSymlinks = v ?? false),
+                      onChanged: ro ? null : (v) => setState(() => _followSymlinks = v ?? false),
                     ),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -842,10 +748,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         ),
                       ),
                       value: _fileInlineActive,
-                      onChanged: ro
-                          ? null
-                          : (v) =>
-                              setState(() => _fileInlineActive = v ?? false),
+                      onChanged: ro ? null : (v) => setState(() => _fileInlineActive = v ?? false),
                     ),
                   ],
 
@@ -855,14 +758,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
 
                   // 3. Signaling, Auth & Identity
                   Text(
-                    i18n.pick(
-                      '3. 信令连接与访问安全',
-                      '3. Signaling, Security & Identity',
-                    ),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
+                    i18n.pick('3. 信令连接与访问安全', '3. Signaling, Security & Identity'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   const SizedBox(height: 8),
                   AdaptiveFieldRow(
@@ -891,15 +788,11 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                   validator: (v) {
                                     final text = v?.trim() ?? '';
                                     if (text.isEmpty) {
-                                      return i18n.pick(
-                                        '请输入信令 URL',
-                                        'Signaling URL is required',
-                                      );
+                                      return i18n.pick('请输入信令 URL', 'Signaling URL is required');
                                     }
                                     final uri = Uri.tryParse(text);
                                     if (uri == null ||
-                                        (uri.scheme != 'ws' &&
-                                            uri.scheme != 'wss') ||
+                                        (uri.scheme != 'ws' && uri.scheme != 'wss') ||
                                         uri.host.isEmpty) {
                                       return i18n.pick(
                                         '信令地址必须以 ws:// 或 wss:// 开头',
@@ -914,10 +807,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                               SizedBox(
                                 height: 52,
                                 child: IconButton.outlined(
-                                  tooltip: i18n.pick(
-                                    '测试信令连通性',
-                                    'Probe Signal',
-                                  ),
+                                  tooltip: i18n.pick('测试信令连通性', 'Probe Signal'),
                                   onPressed: _probingSignal
                                       ? null
                                       : () => unawaited(_probeSignal()),
@@ -925,14 +815,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                       ? const SizedBox(
                                           width: 14,
                                           height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
+                                          child: CircularProgressIndicator(strokeWidth: 2),
                                         )
-                                      : const Icon(
-                                          Icons.network_check_rounded,
-                                          size: 18,
-                                        ),
+                                      : const Icon(Icons.network_check_rounded, size: 18),
                                 ),
                               ),
                             ],
@@ -945,9 +830,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                   : '✗ ${_signalProbe!.detail}',
                               style: TextStyle(
                                 fontSize: 11.5,
-                                color: _signalProbe!.reachable
-                                    ? Colors.green
-                                    : cs.error,
+                                color: _signalProbe!.reachable ? Colors.green : cs.error,
                               ),
                             ),
                           ],
@@ -968,8 +851,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                           ),
                           border: const OutlineInputBorder(),
                         ),
-                        validator: (v) =>
-                            GatewayValidators.validatePortalUrl(v, i18n: i18n),
+                        validator: (v) => GatewayValidators.validatePortalUrl(v, i18n: i18n),
                       ),
                     ],
                   ),
@@ -981,25 +863,21 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         controller: _signalSecretCtrl,
                         readOnly: ro,
                         obscureText: !_showSignalSecret,
-                        validator: (v) =>
-                            GatewayValidators.validateSecretHygiene(
-                              v,
-                              fieldLabelZh: '集群准入密钥',
-                              fieldLabelEn: 'Cluster secret',
-                              minUtf8Bytes: (v ?? '').isNotEmpty
-                                  ? GatewayValidators.minSignalSecretBytes
-                                  : 0,
-                              i18n: i18n,
-                            ),
+                        validator: (v) => GatewayValidators.validateSecretHygiene(
+                          v,
+                          fieldLabelZh: '集群准入密钥',
+                          fieldLabelEn: 'Cluster secret',
+                          minUtf8Bytes: (v ?? '').isNotEmpty
+                              ? GatewayValidators.minSignalSecretBytes
+                              : 0,
+                          i18n: i18n,
+                        ),
                         decoration: InputDecoration(
                           labelText: i18n.pick(
                             '集群准入密钥 (-signal-secret)',
                             'Cluster Secret (-signal-secret)',
                           ),
-                          helperText: i18n.pick(
-                            '控制面鉴权，防未授权节点入群',
-                            'Control-plane cluster auth',
-                          ),
+                          helperText: i18n.pick('控制面鉴权，防未授权节点入群', 'Control-plane cluster auth'),
                           border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.vpn_key_outlined),
                           suffixIcon: Row(
@@ -1023,9 +901,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                       ? Icons.visibility_off_outlined
                                       : Icons.visibility_outlined,
                                 ),
-                                onPressed: () => setState(
-                                  () => _showSignalSecret = !_showSignalSecret,
-                                ),
+                                onPressed: () =>
+                                    setState(() => _showSignalSecret = !_showSignalSecret),
                               ),
                             ],
                           ),
@@ -1036,13 +913,12 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                         readOnly: ro,
                         obscureText: !_showAccessSecret,
                         onChanged: (_) => setState(() {}),
-                        validator: (v) =>
-                            GatewayValidators.validateSecretHygiene(
-                              v,
-                              fieldLabelZh: '访客访问密码',
-                              fieldLabelEn: 'Visitor password',
-                              i18n: i18n,
-                            ),
+                        validator: (v) => GatewayValidators.validateSecretHygiene(
+                          v,
+                          fieldLabelZh: '访客访问密码',
+                          fieldLabelEn: 'Visitor password',
+                          i18n: i18n,
+                        ),
                         decoration: InputDecoration(
                           labelText: i18n.pick(
                             '访客访问密码 (-access-secret)',
@@ -1070,17 +946,10 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                 ),
                               if (!ro)
                                 IconButton(
-                                  tooltip: i18n.pick(
-                                    '生成随机强密码',
-                                    'Generate Random Password',
-                                  ),
-                                  icon: const Icon(
-                                    Icons.casino_outlined,
-                                    size: 19,
-                                  ),
+                                  tooltip: i18n.pick('生成随机强密码', 'Generate Random Password'),
+                                  icon: const Icon(Icons.casino_outlined, size: 19),
                                   onPressed: () => setState(() {
-                                    _accessSecretCtrl.text =
-                                        generateVisitorPassword();
+                                    _accessSecretCtrl.text = generateVisitorPassword();
                                     _allowPublic = false;
                                     _showAccessSecret = true;
                                   }),
@@ -1092,9 +961,8 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                       ? Icons.visibility_off_outlined
                                       : Icons.visibility_outlined,
                                 ),
-                                onPressed: () => setState(
-                                  () => _showAccessSecret = !_showAccessSecret,
-                                ),
+                                onPressed: () =>
+                                    setState(() => _showAccessSecret = !_showAccessSecret),
                               ),
                             ],
                           ),
@@ -1109,9 +977,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                       color: Colors.amber.withValues(alpha: 0.14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(
-                          color: Colors.amber.shade700.withValues(alpha: 0.5),
-                        ),
+                        side: BorderSide(color: Colors.amber.shade700.withValues(alpha: 0.5)),
                       ),
                       child: Padding(
                         padding: const EdgeInsets.all(12),
@@ -1142,18 +1008,12 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                 if (!ro)
                                   TextButton.icon(
                                     onPressed: () => setState(() {
-                                      _accessSecretCtrl.text =
-                                          generateVisitorPassword();
+                                      _accessSecretCtrl.text = generateVisitorPassword();
                                       _allowPublic = false;
                                       _showAccessSecret = true;
                                     }),
-                                    icon: const Icon(
-                                      Icons.lock_rounded,
-                                      size: 15,
-                                    ),
-                                    label: Text(
-                                      i18n.pick('一键设密码', 'Set Password'),
-                                    ),
+                                    icon: const Icon(Icons.lock_rounded, size: 15),
+                                    label: Text(i18n.pick('一键设密码', 'Set Password')),
                                   ),
                               ],
                             ),
@@ -1173,16 +1033,12 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                                   '我已了解安全风险，确认允许公开免密访问 (-allow-public)',
                                   'I understand the risks and allow public unauthenticated access (-allow-public)',
                                 ),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                               ),
                               value: _allowPublic,
                               onChanged: ro
                                   ? null
-                                  : (v) =>
-                                      setState(() => _allowPublic = v ?? false),
+                                  : (v) => setState(() => _allowPublic = v ?? false),
                             ),
                           ],
                         ),
@@ -1212,18 +1068,14 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                     logLevel: _logLevel,
                     logFormat: _logFormat,
                     customBinaryCtrl: _customBinaryCtrl,
-                    onAllowInsecureSignalChanged: (v) =>
-                        setState(() => _allowInsecureSignal = v),
+                    onAllowInsecureSignalChanged: (v) => setState(() => _allowInsecureSignal = v),
                     onForceRekeyChanged: (v) => setState(() => _forceRekey = v),
-                    onEphemeralIdentityChanged: (v) =>
-                        setState(() => _ephemeralIdentity = v),
+                    onEphemeralIdentityChanged: (v) => setState(() => _ephemeralIdentity = v),
                     onPickIdentityKey: () => unawaited(_pickIdentityKey()),
                     onPickStateFile: () => unawaited(_pickStateFile()),
-                    onCrossOriginIsolatedChanged: (v) =>
-                        setState(() => _crossOriginIsolated = v),
+                    onCrossOriginIsolatedChanged: (v) => setState(() => _crossOriginIsolated = v),
                     onIceMdnsChanged: (v) => setState(() => _iceMdns = v),
-                    onToggleShowTurnPass: () =>
-                        setState(() => _showTurnPass = !_showTurnPass),
+                    onToggleShowTurnPass: () => setState(() => _showTurnPass = !_showTurnPass),
                     onLogLevelChanged: (v) => setState(() => _logLevel = v),
                     onLogFormatChanged: (v) => setState(() => _logFormat = v),
                     onPickCustomBinary: () => unawaited(_pickCustomBinary()),
@@ -1261,9 +1113,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
               }
 
               final maxStreamsCount = int.tryParse(_maxStreamsCtrl.text.trim());
-              if (maxStreamsCount == null ||
-                  maxStreamsCount < 1 ||
-                  maxStreamsCount > 16384) {
+              if (maxStreamsCount == null || maxStreamsCount < 1 || maxStreamsCount > 16384) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
@@ -1282,20 +1132,13 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                 i18n: i18n,
               );
               if (stunErr != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(stunErr)),
-                );
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(stunErr)));
                 return;
               }
 
-              final turnErr = GatewayValidators.validateTurnUrl(
-                _turnUrlCtrl.text,
-                i18n: i18n,
-              );
+              final turnErr = GatewayValidators.validateTurnUrl(_turnUrlCtrl.text, i18n: i18n);
               if (turnErr != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(turnErr)),
-                );
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(turnErr)));
                 return;
               }
               if (_turnUrlCtrl.text.trim().isNotEmpty) {
@@ -1320,9 +1163,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                   i18n: i18n,
                 );
                 if (turnPassErr != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(turnPassErr)),
-                  );
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(turnPassErr)));
                   return;
                 }
               }
@@ -1343,9 +1184,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                 ),
               ]) {
                 if (check != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(check)),
-                  );
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(check)));
                   return;
                 }
               }
@@ -1387,9 +1226,7 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
                 accessSecret: _accessSecretCtrl.text,
                 allowPublic: _accessSecretCtrl.text.isEmpty && _allowPublic,
                 portalUrl: normalizedPortal,
-                identityKey: _ephemeralIdentity
-                    ? ''
-                    : _identityKeyCtrl.text.trim(),
+                identityKey: _ephemeralIdentity ? '' : _identityKeyCtrl.text.trim(),
                 stateFile: _stateFileCtrl.text.trim(),
                 ephemeralIdentity: _ephemeralIdentity,
                 forceRekey: _forceRekey,

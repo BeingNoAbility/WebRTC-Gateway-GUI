@@ -57,9 +57,7 @@ class _ShareDialogState extends State<ShareDialog> {
     // performed via CLI or the Web Portal are reflected accurately.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(
-        context.read<AppState>().reconcileSharesFromStateFile(widget.profile),
-      );
+      unawaited(context.read<AppState>().reconcileSharesFromStateFile(widget.profile));
     });
   }
 
@@ -96,23 +94,16 @@ class _ShareDialogState extends State<ShareDialog> {
       });
       return;
     }
-    final pathErr = GatewayValidators.validateCapPathPrefix(
-      _path.text.trim(),
-      i18n: i18n,
-    );
+    final pathErr = GatewayValidators.validateCapPathPrefix(_path.text.trim(), i18n: i18n);
     if (pathErr != null) {
       setState(() => _error = pathErr);
       return;
     }
     final connectionLimit = _maxConnections.text.trim();
     final maxConnections = int.tryParse(connectionLimit);
-    if (connectionLimit.isNotEmpty &&
-        (maxConnections == null || maxConnections < 0)) {
+    if (connectionLimit.isNotEmpty && (maxConnections == null || maxConnections < 0)) {
       setState(() {
-        _error = i18n.pick(
-          '并发访客上限须为非负整数。',
-          'Enter a non-negative connection limit.',
-        );
+        _error = i18n.pick('并发访客上限须为非负整数。', 'Enter a non-negative connection limit.');
       });
       return;
     }
@@ -177,17 +168,10 @@ class _ShareDialogState extends State<ShareDialog> {
     final CapabilityShare share;
     try {
       share =
-          issued ??
-          GatewayShareService.parseShare(
-            profile,
-            (rawUrl ?? _previousLink.text).trim(),
-          );
+          issued ?? GatewayShareService.parseShare(profile, (rawUrl ?? _previousLink.text).trim());
     } on FormatException {
       setState(() {
-        _error = i18n.pick(
-          '请输入此节点的临时分享链接。',
-          'Enter a temporary share link for this node.',
-        );
+        _error = i18n.pick('请输入此节点的临时分享链接。', 'Enter a temporary share link for this node.');
       });
       return;
     }
@@ -226,18 +210,14 @@ class _ShareDialogState extends State<ShareDialog> {
         if (_share?.id == share.id) _share = null;
         if (issued == null && rawUrl == null) _previousLink.clear();
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(i18n.pick('已撤销链接', 'Link revoked'))),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(i18n.pick('已撤销链接', 'Link revoked'))));
     } on StateError catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = i18n.pick(
-            '核心程序未能撤销此链接。',
-            'The core could not revoke the link.',
-          );
+          _error = i18n.pick('核心程序未能撤销此链接。', 'The core could not revoke the link.');
         });
       }
     } finally {
@@ -248,9 +228,8 @@ class _ShareDialogState extends State<ShareDialog> {
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppI18n().pick('已复制到剪贴板', 'Copied to clipboard'))),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(AppI18n().pick('已复制到剪贴板', 'Copied to clipboard'))));
   }
 
   String _formatDateTime(BuildContext context, DateTime utc) {
@@ -281,9 +260,8 @@ class _ShareDialogState extends State<ShareDialog> {
             Expanded(
               child: Text(
                 heading,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
             if (isPinned)
@@ -318,9 +296,7 @@ class _ShareDialogState extends State<ShareDialog> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: cs.outlineVariant.withValues(alpha: 0.5),
-              ),
+              border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
             ),
             child: SizedBox.square(
               dimension: 172,
@@ -341,10 +317,7 @@ class _ShareDialogState extends State<ShareDialog> {
                         child: Text(
                           i18n.pick('链接过长，请复制文本。', 'Link too long for QR.'),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.black54,
-                          ),
+                          style: const TextStyle(fontSize: 12, color: Colors.black54),
                         ),
                       ),
                     ),
@@ -380,9 +353,7 @@ class _ShareDialogState extends State<ShareDialog> {
               label: Text(i18n.t('share_link_btn')),
             ),
             OutlinedButton.icon(
-              onPressed: url.isEmpty
-                  ? null
-                  : () => unawaited(DesktopService.openExternalUrl(url)),
+              onPressed: url.isEmpty ? null : () => unawaited(DesktopService.openExternalUrl(url)),
               icon: const Icon(Icons.open_in_browser_rounded, size: 17),
               label: Text(i18n.pick('浏览器打开', 'Open')),
             ),
@@ -400,14 +371,8 @@ class _ShareDialogState extends State<ShareDialog> {
             ),
             if (share != null)
               TextButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(_revoke(profile, shares, issued: share)),
-                icon: const Icon(
-                  Icons.block_rounded,
-                  size: 16,
-                  color: Colors.redAccent,
-                ),
+                onPressed: _busy ? null : () => unawaited(_revoke(profile, shares, issued: share)),
+                icon: const Icon(Icons.block_rounded, size: 16, color: Colors.redAccent),
                 label: Text(
                   i18n.pick('撤销当前链接', 'Revoke current'),
                   style: const TextStyle(color: Colors.redAccent),
@@ -428,10 +393,7 @@ class _ShareDialogState extends State<ShareDialog> {
         if (remoteHttp) ...[
           const SizedBox(height: 6),
           Text(
-            i18n.pick(
-              '远程浏览器需要通过 HTTPS 打开门户。',
-              'Remote browsers need an HTTPS Portal URL.',
-            ),
+            i18n.pick('远程浏览器需要通过 HTTPS 打开门户。', 'Remote browsers need an HTTPS Portal URL.'),
             style: TextStyle(fontSize: 12, color: cs.error),
           ),
         ],
@@ -453,9 +415,7 @@ class _ShareDialogState extends State<ShareDialog> {
       children: [
         Text(
           i18n.pick('签发临时免密链接', 'Issue Temporary Capability Link'),
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
         ),
         if (isEphemeral) ...[
           const SizedBox(height: 6),
@@ -464,10 +424,7 @@ class _ShareDialogState extends State<ShareDialog> {
               '此节点启用了临时内存身份 (-ephemeral-identity)，不支持签发或撤销持久化临时分享链接。',
               'This node uses ephemeral identity (-ephemeral-identity) and cannot issue or revoke persistent share links.',
             ),
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.error,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
           ),
         ],
         const SizedBox(height: 10),
@@ -560,9 +517,7 @@ class _ShareDialogState extends State<ShareDialog> {
           contentPadding: EdgeInsets.zero,
           dense: true,
           value: _readOnly,
-          onChanged: capDisabled
-              ? null
-              : (value) => setState(() => _readOnly = value ?? false),
+          onChanged: capDisabled ? null : (value) => setState(() => _readOnly = value ?? false),
           title: Text(i18n.pick('只读访问（仅允许 GET/HEAD/OPTIONS，禁 WS）', 'Read-only access')),
         ),
         const SizedBox(height: 4),
@@ -613,9 +568,8 @@ class _ShareDialogState extends State<ShareDialog> {
                   '本机已签发临时链接 (${allRecords.length})',
                   'Issued Temporary Links (${allRecords.length})',
                 ),
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
             ),
             if (inactiveCount > 0)
@@ -626,10 +580,7 @@ class _ShareDialogState extends State<ShareDialog> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          i18n.pick(
-                            '已清理 $removed 条失效记录',
-                            'Pruned $removed inactive record(s)',
-                          ),
+                          i18n.pick('已清理 $removed 条失效记录', 'Pruned $removed inactive record(s)'),
                         ),
                       ),
                     );
@@ -655,7 +606,10 @@ class _ShareDialogState extends State<ShareDialog> {
                 onSelected: (_) => setState(() => _ledgerFilter = _LedgerFilter.all),
               ),
               ChoiceChip(
-                label: Text(i18n.pick('仅生效', 'Only Active'), style: const TextStyle(fontSize: 11.5)),
+                label: Text(
+                  i18n.pick('仅生效', 'Only Active'),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
                 selected: _ledgerFilter == _LedgerFilter.active,
                 onSelected: (_) => setState(() => _ledgerFilter = _LedgerFilter.active),
               ),
@@ -694,9 +648,7 @@ class _ShareDialogState extends State<ShareDialog> {
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  border: Border.all(
-                    color: cs.outlineVariant.withValues(alpha: 0.65),
-                  ),
+                  border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.65)),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
@@ -713,27 +665,20 @@ class _ShareDialogState extends State<ShareDialog> {
                               Text(
                                 rec.note.isNotEmpty
                                     ? rec.note
-                                    : (rec.pathScope.isNotEmpty
-                                          ? rec.pathScope
-                                          : rec.id),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
+                                    : (rec.pathScope.isNotEmpty ? rec.pathScope : rec.id),
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1,
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                 decoration: BoxDecoration(
-                                  color: (rec.revoked
-                                          ? Colors.redAccent
-                                          : rec.isExpired
-                                          ? Colors.grey
-                                          : Colors.green)
-                                      .withValues(alpha: 0.14),
+                                  color:
+                                      (rec.revoked
+                                              ? Colors.redAccent
+                                              : rec.isExpired
+                                              ? Colors.grey
+                                              : Colors.green)
+                                          .withValues(alpha: 0.14),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
@@ -761,10 +706,7 @@ class _ShareDialogState extends State<ShareDialog> {
                             '${_formatDateTime(context, rec.expiresAt)}'
                             '${rec.readOnly ? i18n.pick(" · 只读", " · Read-only") : ""}'
                             '${rec.maxConnections != null ? i18n.pick(" · ≤${rec.maxConnections} 并发", " · max ${rec.maxConnections}") : ""}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: cs.onSurfaceVariant,
-                            ),
+                            style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
                           ),
                         ],
                       ),
@@ -777,25 +719,15 @@ class _ShareDialogState extends State<ShareDialog> {
                       ),
                       IconButton(
                         tooltip: i18n.pick('撤销链接', 'Revoke link'),
-                        icon: const Icon(
-                          Icons.block_rounded,
-                          size: 18,
-                          color: Colors.redAccent,
-                        ),
+                        icon: const Icon(Icons.block_rounded, size: 18, color: Colors.redAccent),
                         onPressed: capDisabled
                             ? null
-                            : () => unawaited(
-                                _revoke(profile, shares, rawUrl: rec.url),
-                              ),
+                            : () => unawaited(_revoke(profile, shares, rawUrl: rec.url)),
                       ),
                     ] else
                       IconButton(
                         tooltip: i18n.pick('删除记录', 'Remove record'),
-                        icon: Icon(
-                          Icons.delete_outline,
-                          size: 18,
-                          color: cs.onSurfaceVariant,
-                        ),
+                        icon: Icon(Icons.delete_outline, size: 18, color: cs.onSurfaceVariant),
                         onPressed: () => state.removeIssuedShare(rec.id),
                       ),
                   ],
@@ -824,9 +756,7 @@ class _ShareDialogState extends State<ShareDialog> {
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: TextButton(
-                onPressed: capDisabled
-                    ? null
-                    : () => unawaited(_revoke(profile, shares)),
+                onPressed: capDisabled ? null : () => unawaited(_revoke(profile, shares)),
                 child: Text(i18n.pick('撤销链接', 'Revoke link')),
               ),
             ),
@@ -845,14 +775,8 @@ class _ShareDialogState extends State<ShareDialog> {
     final profile = activeProfile ?? widget.profile;
     final runtime = state.getRuntimeState(id);
     final pin = activeProfile != null
-        ? GatewayShareService.pinnedAccessUrl(
-            activeProfile,
-            runtime.pinnedPortalUrl,
-          )
-        : GatewayShareService.pinnedUrlFromPkHash(
-            profile,
-            runtime.lastKnownPkHash,
-          );
+        ? GatewayShareService.pinnedAccessUrl(activeProfile, runtime.pinnedPortalUrl)
+        : GatewayShareService.pinnedUrlFromPkHash(profile, runtime.lastKnownPkHash);
     final share = _share;
     final url = share?.url ?? pin ?? profile.directPortalUrl;
     final portal = Uri.tryParse(url);
@@ -862,8 +786,7 @@ class _ShareDialogState extends State<ShareDialog> {
         portal.host != '::1' &&
         portal.host != 'localhost' &&
         !portal.host.startsWith('127.');
-    final formattedExpiry =
-        share == null ? null : _formatDateTime(context, share.expiresAt);
+    final formattedExpiry = share == null ? null : _formatDateTime(context, share.expiresAt);
     final shares = GatewayShareService(state.supervisor.runAgentCommand);
     final isEphemeral = profile.ephemeralIdentity;
     final capDisabled = _busy || isEphemeral;
@@ -936,10 +859,7 @@ class _ShareDialogState extends State<ShareDialog> {
                         children: [
                           Text(
                             '${i18n.t("share_dialog_title")} · ${profile.name} (${profile.nodeId})',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
@@ -989,11 +909,7 @@ class _ShareDialogState extends State<ShareDialog> {
                         padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            leftPanel,
-                            const Divider(height: 24),
-                            rightPanel,
-                          ],
+                          children: [leftPanel, const Divider(height: 24), rightPanel],
                         ),
                       ),
               ),
@@ -1002,10 +918,7 @@ class _ShareDialogState extends State<ShareDialog> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
                   child: Text(
                     _error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                      fontSize: 12.5,
-                    ),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12.5),
                   ),
                 ),
               if (_busy) const LinearProgressIndicator(),

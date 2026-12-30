@@ -12,15 +12,11 @@ class GatewayValidators {
   static const List<String> validLogLevels = ['debug', 'info', 'warn', 'error'];
   static const List<String> validLogFormats = ['text', 'json'];
 
-  static final RegExp _nodeIdRe = RegExp(
-    r'^[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?$',
-  );
+  static final RegExp _nodeIdRe = RegExp(r'^[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?$');
   static final RegExp _hostPortRe = RegExp(
     r'^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$',
   );
-  static final RegExp _originHostRe = RegExp(
-    r'^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$',
-  );
+  static final RegExp _originHostRe = RegExp(r'^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$');
   static final RegExp _rfc7064StunUriRe = RegExp(
     r'^stuns?:(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?$',
     caseSensitive: false,
@@ -56,9 +52,7 @@ class GatewayValidators {
 
   /// Parses raw `host[:port]` authority directly without relying on Dart `Uri.hasPort`
   /// (which silently drops `:0` or trailing `:` in some schemes).
-  static ({String host, String? portStr, bool isIpv6})? _splitRawHostPort(
-    String hostPort,
-  ) {
+  static ({String host, String? portStr, bool isIpv6})? _splitRawHostPort(String hostPort) {
     if (hostPort.isEmpty || _illegalAuthorityCharsRe.hasMatch(hostPort)) {
       return null;
     }
@@ -69,8 +63,7 @@ class GatewayValidators {
       // Reject RFC 4007 IPv6 zone IDs (`%...`) consistently across OSes; Dart's
       // InternetAddress.tryParse accepts zone suffixes on macOS/Windows while
       // upstream Go net.ParseIP rejects them.
-      if (ipv6.contains('%') ||
-          InternetAddress.tryParse(ipv6)?.type != InternetAddressType.IPv6) {
+      if (ipv6.contains('%') || InternetAddress.tryParse(ipv6)?.type != InternetAddressType.IPv6) {
         return null;
       }
       final tail = hostPort.substring(closeIdx + 1);
@@ -125,10 +118,7 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final v = (raw ?? '').trim().toLowerCase();
     if (v.isEmpty || validLogFormats.contains(v)) return null;
-    return l.pick(
-      '日志格式必须为 text 或 json',
-      'Log format must be text or json',
-    );
+    return l.pick('日志格式必须为 text 或 json', 'Log format must be text or json');
   }
 
   /// Rejects paths ending in `/` or `\` (mirrors upstream `hasTrailingPathSeparator`).
@@ -142,10 +132,7 @@ class GatewayValidators {
     final value = (raw ?? '').trim();
     if (value.isEmpty) return null;
     if (value.contains('\u0000')) {
-      return l.pick(
-        '$fieldLabelZh包含非法空字符',
-        '$fieldLabelEn contains NUL byte',
-      );
+      return l.pick('$fieldLabelZh包含非法空字符', '$fieldLabelEn contains NUL byte');
     }
     if (value.endsWith('/') || value.endsWith(r'\')) {
       return l.pick(
@@ -173,10 +160,7 @@ class GatewayValidators {
       );
     }
     if (id.contains('..')) {
-      return l.pick(
-        'Node ID 不能包含连续点号 (..)',
-        'Node ID must not contain consecutive dots (..)',
-      );
+      return l.pick('Node ID 不能包含连续点号 (..)', 'Node ID must not contain consecutive dots (..)');
     }
     if (id.contains('_')) {
       return l.pick(
@@ -212,10 +196,7 @@ class GatewayValidators {
       return null;
     }
     if (_unicodeWhitespaceOnlyRe.hasMatch(value)) {
-      return l.pick(
-        '$fieldLabelZh不能仅包含空白字符',
-        '$fieldLabelEn cannot be whitespace-only',
-      );
+      return l.pick('$fieldLabelZh不能仅包含空白字符', '$fieldLabelEn cannot be whitespace-only');
     }
     final first = value.codeUnitAt(0);
     final last = value.codeUnitAt(value.length - 1);
@@ -249,10 +230,7 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
-      return l.pick(
-        '门户地址包含非法控制字符',
-        'Portal URL contains forbidden control characters',
-      );
+      return l.pick('门户地址包含非法控制字符', 'Portal URL contains forbidden control characters');
     }
     final trimmed = value.trim();
     if (trimmed.isEmpty) return null;
@@ -270,16 +248,11 @@ class GatewayValidators {
     }
     final afterScheme = trimmed.substring(schemeLen);
     final delimIdx = _firstDelimiterIndex(afterScheme);
-    final rawAuthority = delimIdx < 0
-        ? afterScheme
-        : afterScheme.substring(0, delimIdx);
+    final rawAuthority = delimIdx < 0 ? afterScheme : afterScheme.substring(0, delimIdx);
     final rest = delimIdx < 0 ? '' : afterScheme.substring(delimIdx);
 
     if (rawAuthority.contains('@')) {
-      return l.pick(
-        '门户地址不允许包含用户名或密码',
-        'Portal URL must not contain embedded credentials',
-      );
+      return l.pick('门户地址不允许包含用户名或密码', 'Portal URL must not contain embedded credentials');
     }
     if (rest.isNotEmpty && rest != '/') {
       return l.pick(
@@ -289,16 +262,10 @@ class GatewayValidators {
     }
     final split = _splitRawHostPort(rawAuthority);
     if (split == null) {
-      return l.pick(
-        '门户地址主机名或端口格式无效',
-        'Malformed portal URL host or port',
-      );
+      return l.pick('门户地址主机名或端口格式无效', 'Malformed portal URL host or port');
     }
     if (split.portStr != null && !_isValidExplicitPort(split.portStr!)) {
-      return l.pick(
-        '门户端口须在 1~65535 之间',
-        'Portal port must be between 1 and 65535',
-      );
+      return l.pick('门户端口须在 1~65535 之间', 'Portal port must be between 1 and 65535');
     }
     final uri = Uri.tryParse(trimmed);
     if (uri == null ||
@@ -318,9 +285,7 @@ class GatewayValidators {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
     final uri = Uri.tryParse(trimmed);
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return trimmed.replaceFirst(RegExp(r'/+$'), '');
     }
     return uri.origin;
@@ -336,10 +301,7 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
-      return l.pick(
-        '$fieldLabelZh包含非法控制字符',
-        '$fieldLabelEn contains forbidden control characters',
-      );
+      return l.pick('$fieldLabelZh包含非法控制字符', '$fieldLabelEn contains forbidden control characters');
     }
     final trimmed = value.trim().toLowerCase();
     if (trimmed.isEmpty) return null;
@@ -369,10 +331,7 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
-      return l.pick(
-        '代理地址包含非法控制字符',
-        'Proxy URL contains forbidden control characters',
-      );
+      return l.pick('代理地址包含非法控制字符', 'Proxy URL contains forbidden control characters');
     }
     final trimmed = value.trim();
     if (trimmed.isEmpty) return null;
@@ -392,9 +351,7 @@ class GatewayValidators {
     }
     final afterScheme = trimmed.substring(sep + 3);
     final delimIdx = _firstDelimiterIndex(afterScheme);
-    final rawAuthority = delimIdx < 0
-        ? afterScheme
-        : afterScheme.substring(0, delimIdx);
+    final rawAuthority = delimIdx < 0 ? afterScheme : afterScheme.substring(0, delimIdx);
     if (rawAuthority.isEmpty) {
       return l.pick(
         '代理地址格式无效（例如 socks5://127.0.0.1:1080）',
@@ -411,9 +368,7 @@ class GatewayValidators {
         );
       }
     }
-    final hostPort = atIdx >= 0
-        ? rawAuthority.substring(atIdx + 1)
-        : rawAuthority;
+    final hostPort = atIdx >= 0 ? rawAuthority.substring(atIdx + 1) : rawAuthority;
     final split = _splitRawHostPort(hostPort);
     if (split == null) {
       return l.pick(
@@ -422,10 +377,7 @@ class GatewayValidators {
       );
     }
     if (split.portStr != null && !_isValidExplicitPort(split.portStr!)) {
-      return l.pick(
-        '代理端口须在 1~65535 之间',
-        'Proxy port must be between 1 and 65535',
-      );
+      return l.pick('代理端口须在 1~65535 之间', 'Proxy port must be between 1 and 65535');
     }
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.host.isEmpty) {
@@ -442,27 +394,15 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
-      return l.pick(
-        'STUN 地址包含非法控制字符',
-        'STUN server list contains forbidden control characters',
-      );
+      return l.pick('STUN 地址包含非法控制字符', 'STUN server list contains forbidden control characters');
     }
     final trimmed = value.trim();
-    if (trimmed.isEmpty ||
-        trimmed.toLowerCase() == 'none' ||
-        trimmed.toLowerCase() == 'off') {
+    if (trimmed.isEmpty || trimmed.toLowerCase() == 'none' || trimmed.toLowerCase() == 'off') {
       return null;
     }
-    final parts = trimmed
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
+    final parts = trimmed.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     if (parts.isEmpty) {
-      return l.pick(
-        '未找到有效的 STUN 服务器条目',
-        'No valid STUN server entries found',
-      );
+      return l.pick('未找到有效的 STUN 服务器条目', 'No valid STUN server entries found');
     }
     for (final entry in parts) {
       if (entry.contains('//')) {
@@ -483,10 +423,7 @@ class GatewayValidators {
           host.startsWith('.') ||
           host.endsWith('.') ||
           host.contains('..')) {
-        return l.pick(
-          'STUN 主机名 "$host" 格式无效',
-          'Invalid STUN hostname "$host"',
-        );
+        return l.pick('STUN 主机名 "$host" 格式无效', 'Invalid STUN hostname "$host"');
       }
       if (host.startsWith('[') && host.endsWith(']')) {
         final ipv6 = host.substring(1, host.length - 1);
@@ -513,10 +450,7 @@ class GatewayValidators {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
-      return l.pick(
-        'TURN 地址包含非法控制字符',
-        'TURN URI contains forbidden control characters',
-      );
+      return l.pick('TURN 地址包含非法控制字符', 'TURN URI contains forbidden control characters');
     }
     final trimmed = value.trim();
     if (trimmed.isEmpty) return null;
@@ -550,21 +484,14 @@ class GatewayValidators {
     if (portStr != null) {
       final port = int.tryParse(portStr);
       if (portStr.startsWith('0') || port == null || port < 1 || port > 65535) {
-        return l.pick(
-          'TURN 端口须在 1~65535 之间（无前导零）',
-          'TURN port must be 1-65535 (no leading zeros)',
-        );
+        return l.pick('TURN 端口须在 1~65535 之间（无前导零）', 'TURN port must be 1-65535 (no leading zeros)');
       }
     }
     return null;
   }
 
   /// Validates `-portal-origin` / `-sandbox-origin` matching `pkg/signaling/origin.go:parseConfiguredOrigin`.
-  static String? validateSignalOrigin(
-    String? raw, {
-    required bool allowWildcard,
-    AppI18n? i18n,
-  }) {
+  static String? validateSignalOrigin(String? raw, {required bool allowWildcard, AppI18n? i18n}) {
     final l = i18n ?? AppI18n();
     final value = raw ?? '';
     if (_hasControlChar(value)) {
@@ -585,17 +512,11 @@ class GatewayValidators {
     } else if (lower.startsWith('http://')) {
       rest = lower.substring('http://'.length);
     } else {
-      return l.pick(
-        '须以 https:// 或 http:// 开头',
-        'Must start with https:// or http://',
-      );
+      return l.pick('须以 https:// 或 http:// 开头', 'Must start with https:// or http://');
     }
     if (rest.startsWith('*.')) {
       if (!allowWildcard) {
-        return l.pick(
-          'Portal 来源不允许使用通配符 (*.)',
-          'Wildcard (*.) is not permitted in portal origin',
-        );
+        return l.pick('Portal 来源不允许使用通配符 (*.)', 'Wildcard (*.) is not permitted in portal origin');
       }
       rest = rest.substring(2);
     }
@@ -611,15 +532,8 @@ class GatewayValidators {
       host = rest.substring(0, idx);
       final portStr = rest.substring(idx + 1);
       final port = int.tryParse(portStr);
-      if (portStr.isEmpty ||
-          portStr.startsWith('0') ||
-          port == null ||
-          port < 1 ||
-          port > 65535) {
-        return l.pick(
-          '来源端口须为 1~65535（无前导零）',
-          'Origin port must be 1-65535 (no leading zeros)',
-        );
+      if (portStr.isEmpty || portStr.startsWith('0') || port == null || port < 1 || port > 65535) {
+        return l.pick('来源端口须为 1~65535（无前导零）', 'Origin port must be 1-65535 (no leading zeros)');
       }
     }
     if (!_originHostRe.hasMatch(host) || host.contains('..')) {
@@ -632,10 +546,7 @@ class GatewayValidators {
       );
     }
     if (host.split('.').any((lbl) => lbl.startsWith('sbx-'))) {
-      return l.pick(
-        '来源域名不能包含保留标签 sbx-*',
-        'Origin cannot contain reserved label "sbx-*"',
-      );
+      return l.pick('来源域名不能包含保留标签 sbx-*', 'Origin cannot contain reserved label "sbx-*"');
     }
     if (host != 'localhost' && !host.endsWith('.localhost') && !host.contains('.')) {
       return l.pick(
@@ -690,8 +601,7 @@ class GatewayValidators {
       return true;
     }
     bool matchesAny4(({String kind, InternetAddress? ip}) k) =>
-        k.kind == 'localhost' ||
-        (k.kind == 'ip' && k.ip?.type == InternetAddressType.IPv4);
+        k.kind == 'localhost' || (k.kind == 'ip' && k.ip?.type == InternetAddressType.IPv4);
     if (ka.kind == 'any4' && matchesAny4(kb)) return true;
     if (kb.kind == 'any4' && matchesAny4(ka)) return true;
     if ((ka.kind == 'localhost' && kb.kind == 'ip' && (kb.ip?.isLoopback ?? false)) ||
@@ -728,16 +638,10 @@ class GatewayValidators {
     var p = value.trim();
     if (p.isEmpty) return null;
     if (p.contains(r'\') || p.contains('?') || p.contains('#')) {
-      return l.pick(
-        r'路径范围不允许包含 \、? 或 #',
-        r'Path scope cannot contain \, ?, or #',
-      );
+      return l.pick(r'路径范围不允许包含 \、? 或 #', r'Path scope cannot contain \, ?, or #');
     }
     if (p.contains('//')) {
-      return l.pick(
-        '路径范围不能包含重复斜杠 (//)',
-        'Path scope cannot contain duplicate slashes (//)',
-      );
+      return l.pick('路径范围不能包含重复斜杠 (//)', 'Path scope cannot contain duplicate slashes (//)');
     }
     if (!p.startsWith('/')) p = '/$p';
     if (utf8.encode(p).length > 512) {
@@ -826,9 +730,21 @@ class GatewayValidators {
     final labels = host.split('.').where((s) => s.isNotEmpty).toList();
     if (labels.length <= 2) return host;
     const twoLevelTlds = {
-      'co.uk', 'org.uk', 'gov.uk', 'ac.uk',
-      'com.cn', 'net.cn', 'org.cn', 'gov.cn',
-      'com.au', 'net.au', 'co.jp', 'ne.jp', 'com.tw', 'com.hk', 'com.sg',
+      'co.uk',
+      'org.uk',
+      'gov.uk',
+      'ac.uk',
+      'com.cn',
+      'net.cn',
+      'org.cn',
+      'gov.cn',
+      'com.au',
+      'net.au',
+      'co.jp',
+      'ne.jp',
+      'com.tw',
+      'com.hk',
+      'com.sg',
     };
     final lastTwo = labels.sublist(labels.length - 2).join('.');
     if (twoLevelTlds.contains(lastTwo) && labels.length >= 3) {

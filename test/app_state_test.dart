@@ -21,8 +21,7 @@ import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
 import 'package:webrtc_gateway_gui/state/app_state.dart';
 
 class _FakeSupervisor extends ProcessSupervisor {
-  final StreamController<String> stateController =
-      StreamController<String>.broadcast();
+  final StreamController<String> stateController = StreamController<String>.broadcast();
   final StreamController<MapEntry<String, String>> logController =
       StreamController<MapEntry<String, String>>.broadcast();
 
@@ -53,8 +52,7 @@ class _FakeSupervisor extends ProcessSupervisor {
   Stream<MapEntry<String, String>> get onLog => logController.stream;
 
   @override
-  bool get hasActiveProcesses =>
-      forceActiveProcesses || runningIds.isNotEmpty || signalRunning;
+  bool get hasActiveProcesses => forceActiveProcesses || runningIds.isNotEmpty || signalRunning;
 
   @override
   bool isRunning(String profileId) =>
@@ -64,8 +62,7 @@ class _FakeSupervisor extends ProcessSupervisor {
   bool isSignalRunning() => signalRunning;
 
   @override
-  AgentProfile? activeAgentProfile(String profileId) =>
-      activeProfiles[profileId];
+  AgentProfile? activeAgentProfile(String profileId) => activeProfiles[profileId];
 
   @override
   SignalServerConfig? get activeSignalConfig => activeSignal;
@@ -130,10 +127,8 @@ class _FakeSupervisor extends ProcessSupervisor {
   }
 
   @override
-  Future<bool> probeSignalHealth(
-    SignalServerConfig config, [
-    String? activeAddrOverride,
-  ]) => Future<bool>.value(healthProbeOk);
+  Future<bool> probeSignalHealth(SignalServerConfig config, [String? activeAddrOverride]) =>
+      Future<bool>.value(healthProbeOk);
 
   @override
   void clearLogs([String? profileId]) {
@@ -174,34 +169,22 @@ class _FakeMetricsService extends MetricsService {
   }
 
   @override
-  Future<MetricsSnapshot?> pollMetrics(
-    String profileId,
-    int port, {
-    String? expectedNodeId,
-  }) {
+  Future<MetricsSnapshot?> pollMetrics(String profileId, int port, {String? expectedNodeId}) {
     polledProfiles.add('$profileId:$port:${expectedNodeId ?? ''}');
     return Future<MetricsSnapshot?>.value();
   }
 
   @override
-  Future<SignalMetricsSnapshot?> pollSignalMetrics(
-    SignalServerConfig config, {
-    Uri? metricsUri,
-  }) {
+  Future<SignalMetricsSnapshot?> pollSignalMetrics(SignalServerConfig config, {Uri? metricsUri}) {
     pollSignalCalls++;
     return Future<SignalMetricsSnapshot?>.value();
   }
 }
 
-Future<({
-  AppState state,
-  ConfigRepository repo,
-  _FakeSupervisor supervisor,
-  _FakeMetricsService metrics,
-})> _buildHarness({
-  Directory? baseDir,
-  bool enableAutoWizard = false,
-}) async {
+Future<
+  ({AppState state, ConfigRepository repo, _FakeSupervisor supervisor, _FakeMetricsService metrics})
+>
+_buildHarness({Directory? baseDir, bool enableAutoWizard = false}) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final repo = baseDir == null
@@ -330,11 +313,7 @@ void main() {
       expect(copy2.nodeId, 'media-nas-copy-2');
 
       final longBase = 'a' * 60;
-      final longProfile = AgentProfile(
-        id: 'p_long',
-        name: 'Long Node',
-        nodeId: longBase,
-      );
+      final longProfile = AgentProfile(id: 'p_long', name: 'Long Node', nodeId: longBase);
       h.state.addProfile(longProfile);
       final longCopy = h.state.duplicateProfile(longProfile);
       expect(longCopy.nodeId.length, lessThanOrEqualTo(63));
@@ -347,11 +326,7 @@ void main() {
       final h = await _buildHarness(baseDir: tempDir);
       addTearDown(h.state.dispose);
 
-      final profile = AgentProfile(
-        id: 'agent_del',
-        name: 'Delete Me',
-        nodeId: 'delete-me',
-      );
+      final profile = AgentProfile(id: 'agent_del', name: 'Delete Me', nodeId: 'delete-me');
       h.state.addProfile(profile);
 
       final dataDir = h.repo.agentDataDir(profile.id)!;
@@ -361,10 +336,7 @@ void main() {
       final gate = Completer<bool>();
       h.supervisor.stopAgentGate = gate;
 
-      final firstDelete = h.state.deleteProfile(
-        profile.id,
-        deleteIdentityFiles: true,
-      );
+      final firstDelete = h.state.deleteProfile(profile.id, deleteIdentityFiles: true);
       final secondDelete = h.state.deleteProfile(profile.id);
       expect(await h.state.startAgent(profile), isFalse);
 
@@ -435,8 +407,7 @@ void main() {
       expect(
         h.state.profiles.every(
           (e) =>
-              e.stunServers.length == 1 &&
-              e.stunServers.first == 'stun:stun.cloudflare.com:3478',
+              e.stunServers.length == 1 && e.stunServers.first == 'stun:stun.cloudflare.com:3478',
         ),
         isTrue,
       );
@@ -480,8 +451,7 @@ void main() {
       expect(await h.state.reconcileSharesFromStateFile(profile), 0);
 
       final stateFile = File(p.join(tempDir.path, 'agent_state.json'));
-      final futureUnix =
-          now.add(const Duration(hours: 4)).millisecondsSinceEpoch ~/ 1000;
+      final futureUnix = now.add(const Duration(hours: 4)).millisecondsSinceEpoch ~/ 1000;
       await stateFile.writeAsString(
         jsonEncode({
           'revoked': {'jti-ext': futureUnix},
@@ -563,9 +533,7 @@ void main() {
       h.state.signalConfig.signalSecret = '';
 
       final base = h.state.profiles.first;
-      h.state.updateProfile(
-        base.copyWith(signalUrl: 'wss://signal.example.com/ws'),
-      );
+      h.state.updateProfile(base.copyWith(signalUrl: 'wss://signal.example.com/ws'));
       expect(h.state.shouldShowFirstRunWizard, isFalse);
 
       h.state.updateProfile(base.copyWith(signalUrl: 'ws://127.0.0.1:8888/ws'));
@@ -575,46 +543,38 @@ void main() {
       expect(h.state.shouldShowFirstRunWizard, isFalse);
     });
 
-    test(
-      'setStartOnBoot toggles Linux autostart entry cleanly without residue',
-      () async {
-        final home = Platform.environment['HOME'] ?? '';
-        final autostartDir = Directory(p.join(home, '.config', 'autostart'));
-        final desktopFile = File(
-          p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'),
-        );
-        final dirExisted = await autostartDir.exists();
-        final prevContent = await desktopFile.exists()
-            ? await desktopFile.readAsString()
-            : null;
-        addTearDown(() async {
-          if (prevContent != null) {
-            await desktopFile.writeAsString(prevContent);
-          } else if (await desktopFile.exists()) {
-            await desktopFile.delete();
+    test('setStartOnBoot toggles Linux autostart entry cleanly without residue', () async {
+      final home = Platform.environment['HOME'] ?? '';
+      final autostartDir = Directory(p.join(home, '.config', 'autostart'));
+      final desktopFile = File(p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'));
+      final dirExisted = await autostartDir.exists();
+      final prevContent = await desktopFile.exists() ? await desktopFile.readAsString() : null;
+      addTearDown(() async {
+        if (prevContent != null) {
+          await desktopFile.writeAsString(prevContent);
+        } else if (await desktopFile.exists()) {
+          await desktopFile.delete();
+        }
+        if (!dirExisted && await autostartDir.exists()) {
+          final entries = await autostartDir.list().toList();
+          if (entries.isEmpty) {
+            await autostartDir.delete();
           }
-          if (!dirExisted && await autostartDir.exists()) {
-            final entries = await autostartDir.list().toList();
-            if (entries.isEmpty) {
-              await autostartDir.delete();
-            }
-          }
-        });
+        }
+      });
 
-        final h = await _buildHarness();
-        addTearDown(h.state.dispose);
+      final h = await _buildHarness();
+      addTearDown(h.state.dispose);
 
-        expect(h.state.startOnBoot, isFalse);
-        expect(await h.state.setStartOnBoot(true), isTrue);
-        expect(h.state.startOnBoot, isTrue);
-        expect(await desktopFile.exists(), isTrue);
+      expect(h.state.startOnBoot, isFalse);
+      expect(await h.state.setStartOnBoot(true), isTrue);
+      expect(h.state.startOnBoot, isTrue);
+      expect(await desktopFile.exists(), isTrue);
 
-        expect(await h.state.setStartOnBoot(false), isTrue);
-        expect(h.state.startOnBoot, isFalse);
-        expect(await desktopFile.exists(), isFalse);
-      },
-      skip: !Platform.isLinux,
-    );
+      expect(await h.state.setStartOnBoot(false), isTrue);
+      expect(h.state.startOnBoot, isFalse);
+      expect(await desktopFile.exists(), isFalse);
+    }, skip: !Platform.isLinux);
   });
 
   group('AppState export, import and unreadable config reset', () {
@@ -626,10 +586,7 @@ void main() {
 
       final profile = h.state.profiles.first;
       h.state.updateProfile(
-        profile.copyWith(
-          name: 'Export Node',
-          accessSecret: 'visitor-pass-1234',
-        ),
+        profile.copyWith(name: 'Export Node', accessSecret: 'visitor-pass-1234'),
       );
       h.state.signalConfig.signalSecret = 'signal-secret-0123456789';
       h.state.syncSignalConfig();
@@ -661,10 +618,7 @@ void main() {
 
       // Active processes block import via beforeApply.
       h.supervisor.forceActiveProcesses = true;
-      await expectLater(
-        () => h.state.importConfigFile(allJsonPath),
-        throwsA(isA<StateError>()),
-      );
+      await expectLater(() => h.state.importConfigFile(allJsonPath), throwsA(isA<StateError>()));
       h.supervisor.forceActiveProcesses = false;
 
       // Full import applies signal revision bump and locale reload.
@@ -673,11 +627,7 @@ void main() {
         jsonEncode({
           'version': 3,
           'agents': [
-            AgentProfile(
-              id: 'imported_1',
-              name: 'Imported Node',
-              nodeId: 'imported-node',
-            ).toJson(),
+            AgentProfile(id: 'imported_1', name: 'Imported Node', nodeId: 'imported-node').toJson(),
           ],
           'signal': SignalServerConfig(addr: '127.0.0.1:9999').toJson(),
           'settings': AppSettings(locale: 'en').toJson(),
@@ -717,10 +667,7 @@ void main() {
       expect(h.state.signalConfigRevision, revBefore + 1);
       expect(h.state.profiles, isNotEmpty);
       final files = await tempDir.list().map((e) => p.basename(e.path)).toList();
-      expect(
-        files.any((name) => name.contains('.unreadable-')),
-        isTrue,
-      );
+      expect(files.any((name) => name.contains('.unreadable-')), isTrue);
     });
   });
 }

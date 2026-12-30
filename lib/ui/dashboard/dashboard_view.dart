@@ -93,12 +93,9 @@ class DashboardView extends StatelessWidget {
       children: [
         Text(
           i18n.t('dashboard_title'),
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
         ),
-        if (public.isNotEmpty ||
-            (signalRunning && signal.allowAnonymousAgents)) ...[
+        if (public.isNotEmpty || (signalRunning && signal.allowAnonymousAgents)) ...[
           const SizedBox(height: 12),
           Card(
             color: colorScheme.tertiaryContainer,
@@ -108,9 +105,7 @@ class DashboardView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (public.isNotEmpty)
-                    Text(
-                      i18n.pick('允许公开访问的节点：$public', 'Public nodes: $public'),
-                    ),
+                    Text(i18n.pick('允许公开访问的节点：$public', 'Public nodes: $public')),
                   if (signalRunning && signal.allowAnonymousAgents)
                     Text(
                       i18n.pick(
@@ -145,25 +140,13 @@ class DashboardView extends StatelessWidget {
           animation: state.metricsNotifier,
           builder: (context, _) {
             final samples = [
-              for (final profile in running)
-                state.metricsService.getLatest(profile.id),
+              for (final profile in running) state.metricsService.getLatest(profile.id),
             ].whereType<MetricsSnapshot>().toList();
-            final hasAllSamples =
-                samples.isNotEmpty && samples.length == running.length;
-            final sessions = samples.fold(
-              0,
-              (sum, sample) => sum + sample.activeSessions,
-            );
-            final streams = samples.fold(
-              0,
-              (sum, sample) => sum + sample.activeStreams,
-            );
+            final hasAllSamples = samples.isNotEmpty && samples.length == running.length;
+            final sessions = samples.fold(0, (sum, sample) => sum + sample.activeSessions);
+            final streams = samples.fold(0, (sum, sample) => sum + sample.activeStreams);
             final registered = running
-                .where(
-                  (profile) =>
-                      state.metricsService.getSignalingRegistered(profile.id) ==
-                      true,
-                )
+                .where((profile) => state.metricsService.getSignalingRegistered(profile.id) == true)
                 .length;
             return _MetricCards(
               cards: [
@@ -206,9 +189,7 @@ class DashboardView extends StatelessWidget {
           AnimatedBuilder(
             animation: state.metricsNotifier,
             builder: (context, _) {
-              final sample = signalRunning
-                  ? state.metricsService.latestSignalMetrics
-                  : null;
+              final sample = signalRunning ? state.metricsService.latestSignalMetrics : null;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -226,25 +207,19 @@ class DashboardView extends StatelessWidget {
                       ),
                       _MetricCard(
                         label: i18n.pick('累计信令消息', 'Signaling messages'),
-                        value:
-                            sample?.signalingMessagesTotal.toString() ??
-                            missing,
+                        value: sample?.signalingMessagesTotal.toString() ?? missing,
                         icon: Icons.swap_horiz_rounded,
                       ),
                       _MetricCard(
                         label: i18n.pick('累计限流拒绝', 'Rate-limited requests'),
-                        value:
-                            sample?.ratelimitRejectedTotal.toString() ??
-                            missing,
+                        value: sample?.ratelimitRejectedTotal.toString() ?? missing,
                         icon: Icons.speed_rounded,
                       ),
                     ],
                   ),
                   if (sample != null && sample.totalAgentRejections > 0) ...[
                     const SizedBox(height: 10),
-                    _AgentRejectionsBar(
-                      rejections: sample.agentRejectionsByCode,
-                    ),
+                    _AgentRejectionsBar(rejections: sample.agentRejectionsByCode),
                   ],
                 ],
               );
@@ -258,18 +233,11 @@ class DashboardView extends StatelessWidget {
                   '在信令设置中指定指标监听地址即可查看信令指标。',
                   'Set a metrics listen address in signaling settings to see these metrics.',
                 ),
-                style: TextStyle(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 12.5,
-                ),
+                style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12.5),
               ),
             ),
           const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: localSignalSwitch,
-          ),
+          Card(margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias, child: localSignalSwitch),
         ] else
           Card(
             margin: EdgeInsets.zero,
@@ -278,34 +246,18 @@ class DashboardView extends StatelessWidget {
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               child: ExpansionTile(
                 initiallyExpanded: false,
-                tilePadding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 4,
-                ),
-                leading: const Icon(
-                  Icons.dns_outlined,
-                  size: 20,
-                  color: Color(0xFF6366F1),
-                ),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                leading: const Icon(Icons.dns_outlined, size: 20, color: Color(0xFF6366F1)),
                 title: Text(
-                  i18n.pick(
-                    '本地信令服务（未启用）',
-                    'Local Signaling Server (Inactive)',
-                  ),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                  ),
+                  i18n.pick('本地信令服务（未启用）', 'Local Signaling Server (Inactive)'),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                 ),
                 subtitle: Text(
                   i18n.pick(
                     '仅供拥有公网服务器/域名的自建用户或本机回环体验使用；普通 Agent 用户无需开启',
                     'Only for self-hosting on a public server/domain or local loopback testing; regular Agent users can leave this off',
                   ),
-                  style: TextStyle(
-                    color: colorScheme.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
                 ),
                 children: [
                   const Divider(height: 1),
@@ -356,9 +308,7 @@ class _QuickStartCard extends StatelessWidget {
       color: colorScheme.primaryContainer.withValues(alpha: 0.35),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: colorScheme.primary.withValues(alpha: 0.25),
-        ),
+        side: BorderSide(color: colorScheme.primary.withValues(alpha: 0.25)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(18),
@@ -367,11 +317,7 @@ class _QuickStartCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.rocket_launch_rounded,
-                  size: 18,
-                  color: colorScheme.primary,
-                ),
+                Icon(Icons.rocket_launch_rounded, size: 18, color: colorScheme.primary),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -379,9 +325,8 @@ class _QuickStartCard extends StatelessWidget {
                       '开始分享本机服务或文件（Agent 模式）',
                       'Start Sharing a Local Service or Folder (Agent Mode)',
                     ),
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -408,25 +353,15 @@ class _QuickStartCard extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: onOpenConfigGenerator,
                   icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                  label: Text(
-                    i18n.pick('没有信令？查看自建配置生成器', 'No Signal Server? Config Generator'),
-                  ),
+                  label: Text(i18n.pick('没有信令？查看自建配置生成器', 'No Signal Server? Config Generator')),
                 ),
                 TextButton.icon(
-                  onPressed: needsLocalSecret
-                      ? onLocalLoopbackInit
-                      : onOpenSignal,
+                  onPressed: needsLocalSecret ? onLocalLoopbackInit : onOpenSignal,
                   icon: const Icon(Icons.science_outlined, size: 15),
                   label: Text(
                     needsLocalSecret
-                        ? i18n.pick(
-                            '仅本机回环体验（初始化测试密钥）',
-                            'Local Loopback Demo Only (Init Secret)',
-                          )
-                        : i18n.pick(
-                            '仅本机回环体验 / 自建信令设置',
-                            'Local Demo / Self-Hosted Signal',
-                          ),
+                        ? i18n.pick('仅本机回环体验（初始化测试密钥）', 'Local Loopback Demo Only (Init Secret)')
+                        : i18n.pick('仅本机回环体验 / 自建信令设置', 'Local Demo / Self-Hosted Signal'),
                   ),
                 ),
               ],
@@ -443,11 +378,7 @@ class _SectionHeader extends StatelessWidget {
   final String action;
   final VoidCallback onPressed;
 
-  const _SectionHeader({
-    required this.title,
-    required this.action,
-    required this.onPressed,
-  });
+  const _SectionHeader({required this.title, required this.action, required this.onPressed});
 
   @override
   Widget build(BuildContext context) => Row(
@@ -455,9 +386,7 @@ class _SectionHeader extends StatelessWidget {
       Expanded(
         child: Text(
           title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.bold,
-          ),
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
         ),
       ),
       TextButton.icon(
@@ -494,11 +423,7 @@ class _MetricCards extends StatelessWidget {
               children: [
                 for (var j = 0; j < columns; j++) ...[
                   if (j > 0) const SizedBox(width: gap),
-                  Expanded(
-                    child: j < slice.length
-                        ? slice[j]
-                        : const SizedBox.shrink(),
-                  ),
+                  Expanded(child: j < slice.length ? slice[j] : const SizedBox.shrink()),
                 ],
               ],
             ),
@@ -552,11 +477,7 @@ class _AgentRejectionsBar extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 i18n.pick('Agent 注册拒绝明细:', 'Agent registration rejections:'),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: cs.error,
-                ),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: cs.error),
               ),
             ],
           ),
@@ -569,11 +490,7 @@ class _AgentRejectionsBar extends StatelessWidget {
               ),
               child: Text(
                 '${_labelForCode(entry.key, i18n)}: ${entry.value}',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: cs.error,
-                ),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: cs.error),
               ),
             ),
         ],
@@ -587,11 +504,7 @@ class _MetricCard extends StatelessWidget {
   final String value;
   final IconData icon;
 
-  const _MetricCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-  });
+  const _MetricCard({required this.label, required this.value, required this.icon});
 
   @override
   Widget build(BuildContext context) {
@@ -621,18 +534,16 @@ class _MetricCard extends StatelessWidget {
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                 ],
               ),

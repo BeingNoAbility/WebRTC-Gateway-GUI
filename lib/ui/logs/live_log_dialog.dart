@@ -1,7 +1,9 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+
 import '../../core/i18n.dart';
 import '../../core/log_line_parser.dart';
 import '../../state/app_state.dart';
@@ -11,12 +13,7 @@ class LiveLogDialog extends StatefulWidget {
   final String? profileId;
   final bool isSignal;
 
-  const LiveLogDialog({
-    super.key,
-    required this.title,
-    this.profileId,
-    this.isSignal = false,
-  });
+  const LiveLogDialog({super.key, required this.title, this.profileId, this.isSignal = false});
 
   static void show(
     BuildContext context, {
@@ -28,11 +25,7 @@ class LiveLogDialog extends StatefulWidget {
       showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (context) => LiveLogDialog(
-          title: title,
-          profileId: profileId,
-          isSignal: isSignal,
-        ),
+        builder: (context) => LiveLogDialog(title: title, profileId: profileId, isSignal: isSignal),
       ),
     );
   }
@@ -82,9 +75,7 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
           builder: (context, _) {
             final runtime = (widget.isSignal || widget.profileId == '__signal__')
                 ? state.supervisor.getSignalState()
-                : (widget.profileId != null
-                    ? state.getRuntimeState(widget.profileId!)
-                    : null);
+                : (widget.profileId != null ? state.getRuntimeState(widget.profileId!) : null);
             final logs = runtime?.recentLogs ?? const <String>[];
             final logVersion = runtime?.logVersion ?? 0;
 
@@ -97,45 +88,32 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
               _lastLogVersion = logVersion;
               _lastQuery = query;
               if (_autoScroll) {
-                WidgetsBinding.instance
-                    .addPostFrameCallback((_) => _scrollToBottom());
+                WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
               }
             }
 
             return Column(
               children: [
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest
                         .withValues(alpha: 0.5),
                     border: Border(
-                      bottom: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
+                      bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        widget.isSignal
-                            ? Icons.dns_rounded
-                            : Icons.terminal_rounded,
-                        color: widget.isSignal
-                            ? Colors.purpleAccent
-                            : Colors.blueAccent,
+                        widget.isSignal ? Icons.dns_rounded : Icons.terminal_rounded,
+                        color: widget.isSignal ? Colors.purpleAccent : Colors.blueAccent,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           widget.title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -148,14 +126,9 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                           decoration: InputDecoration(
                             hintText: i18n.t('logs_filter_hint'),
                             isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                             prefixIcon: const Icon(Icons.search, size: 16),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                           ),
                           onChanged: (_) => setState(() {}),
                         ),
@@ -163,20 +136,15 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                       const SizedBox(width: 8),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          foregroundColor:
-                              _autoScroll ? Colors.green : Colors.orangeAccent,
+                          foregroundColor: _autoScroll ? Colors.green : Colors.orangeAccent,
                           side: BorderSide(
                             color: _autoScroll
                                 ? Colors.green.withValues(alpha: 0.5)
                                 : Colors.orangeAccent,
                           ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         ),
-                        onPressed: () =>
-                            setState(() => _autoScroll = !_autoScroll),
+                        onPressed: () => setState(() => _autoScroll = !_autoScroll),
                         icon: Icon(
                           _autoScroll
                               ? Icons.pause_circle_outline_rounded
@@ -184,13 +152,8 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                           size: 16,
                         ),
                         label: Text(
-                          _autoScroll
-                              ? i18n.t('logs_pause_scroll')
-                              : i18n.t('logs_resume_scroll'),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          _autoScroll ? i18n.t('logs_pause_scroll') : i18n.t('logs_resume_scroll'),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -200,11 +163,7 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                             : i18n.pick('复制筛选后日志', 'Copy Filtered Logs'),
                         icon: const Icon(Icons.copy_all_rounded, size: 20),
                         onPressed: () {
-                          unawaited(
-                            Clipboard.setData(
-                              ClipboardData(text: displayLogs.join('\n')),
-                            ),
-                          );
+                          unawaited(Clipboard.setData(ClipboardData(text: displayLogs.join('\n'))));
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
@@ -244,8 +203,7 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                 if (!_autoScroll)
                   Container(
                     width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
+                    padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 16),
                     color: Colors.orange.withValues(alpha: 0.15),
                     child: Row(
                       children: [
@@ -313,17 +271,12 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                                 final line = displayLogs[index];
                                 final level = LogLineParser.detectLevel(line);
                                 final textColor = switch (level) {
-                                  ParsedLogLevel.error =>
-                                    const Color(0xFFF87171),
-                                  ParsedLogLevel.warn =>
-                                    const Color(0xFFFBBF24),
-                                  ParsedLogLevel.debug =>
-                                    const Color(0xFF60A5FA),
-                                  ParsedLogLevel.info =>
-                                    const Color(0xFF34D399),
+                                  ParsedLogLevel.error => const Color(0xFFF87171),
+                                  ParsedLogLevel.warn => const Color(0xFFFBBF24),
+                                  ParsedLogLevel.debug => const Color(0xFF60A5FA),
+                                  ParsedLogLevel.info => const Color(0xFF34D399),
                                   ParsedLogLevel.unknown =>
-                                    (line.contains('listening') ||
-                                            line.contains('ready'))
+                                    (line.contains('listening') || line.contains('ready'))
                                         ? const Color(0xFF34D399)
                                         : const Color(0xFFCCCCCC),
                                 };
@@ -331,24 +284,16 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                                 return InkWell(
                                   borderRadius: BorderRadius.circular(6),
                                   onTap: () {
-                                    unawaited(
-                                      Clipboard.setData(
-                                        ClipboardData(text: line),
-                                      ),
-                                    );
+                                    unawaited(Clipboard.setData(ClipboardData(text: line)));
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
-                                        content: Text(
-                                          i18n.pick('已复制该行日志', 'Copied log line'),
-                                        ),
+                                        content: Text(i18n.pick('已复制该行日志', 'Copied log line')),
                                         duration: const Duration(seconds: 1),
                                       ),
                                     );
                                   },
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 2.0,
-                                    ),
+                                    padding: const EdgeInsets.symmetric(vertical: 2.0),
                                     child: Text(
                                       line,
                                       style: TextStyle(

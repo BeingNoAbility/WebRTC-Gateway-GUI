@@ -32,11 +32,8 @@ class GatewayShareService {
         'Invalid Portal URL for this node (upstream v5.0.1+ requires a pure http(s) origin).',
       );
     }
-    if (lifetime < const Duration(seconds: 1) ||
-        lifetime > const Duration(days: 365)) {
-      throw const FormatException(
-        'Share lifetime must be between 1 second and 365 days.',
-      );
+    if (lifetime < const Duration(seconds: 1) || lifetime > const Duration(days: 365)) {
+      throw const FormatException('Share lifetime must be between 1 second and 365 days.');
     }
     final pathError = GatewayValidators.validateCapPathPrefix(path);
     if (pathError != null) {
@@ -47,19 +44,13 @@ class GatewayShareService {
       '${lifetime.inSeconds}s',
       if (path.isNotEmpty) ...['-mint-path', path],
       if (readOnly) '-mint-readonly',
-      if (maxConnections != null) ...[
-        '-mint-max-conns',
-        maxConnections.toString(),
-      ],
+      if (maxConnections != null) ...['-mint-max-conns', maxConnections.toString()],
     ]);
     if (result.exitCode != 0) {
       final rawStderr = result.stderr as String;
       final detail =
-          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ??
-          rawStderr.trim();
-      throw StateError(
-        detail.isNotEmpty ? detail : 'The core rejected the sharing options.',
-      );
+          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ?? rawStderr.trim();
+      throw StateError(detail.isNotEmpty ? detail : 'The core rejected the sharing options.');
     }
     final share = parseShare(profile, (result.stdout as String).trim());
     return CapabilityShare._(
@@ -75,11 +66,8 @@ class GatewayShareService {
     if (result.exitCode != 0) {
       final rawStderr = result.stderr as String;
       final detail =
-          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ??
-          rawStderr.trim();
-      throw StateError(
-        detail.isNotEmpty ? detail : 'The core could not revoke the share.',
-      );
+          LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ?? rawStderr.trim();
+      throw StateError(detail.isNotEmpty ? detail : 'The core could not revoke the share.');
     }
   }
 
@@ -106,8 +94,7 @@ class GatewayShareService {
     }
     final fragment = _rawFragment(coreUrl);
     final prefix = '${profile.nodeId.trim().toLowerCase()}?pk=';
-    if (!fragment.startsWith(prefix) ||
-        !_pinPattern.hasMatch(fragment.substring(prefix.length))) {
+    if (!fragment.startsWith(prefix) || !_pinPattern.hasMatch(fragment.substring(prefix.length))) {
       return null;
     }
     return _replaceFragment(portal, fragment);
@@ -127,10 +114,7 @@ class GatewayShareService {
     if (url.length > 8192 || url.contains(RegExp(r'\s'))) throw invalidLink;
     final uri = Uri.tryParse(url);
     final portal = _portalUri(profile);
-    if (uri == null ||
-        portal == null ||
-        !_matchesPortalOrigin(portal, uri) ||
-        !uri.hasFragment) {
+    if (uri == null || portal == null || !_matchesPortalOrigin(portal, uri) || !uri.hasFragment) {
       throw invalidLink;
     }
 
@@ -150,9 +134,7 @@ class GatewayShareService {
           !RegExp(r'^[A-Za-z0-9_-]{86}$').hasMatch(token[1])) {
         throw invalidLink;
       }
-      final payload = jsonDecode(
-        utf8.decode(base64Url.decode(base64Url.normalize(token[0]))),
-      );
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(token[0]))));
       if (payload is! Map<String, dynamic> || payload['node'] != node) {
         throw invalidLink;
       }
@@ -165,11 +147,7 @@ class GatewayShareService {
           expiration > 8640000000000) {
         throw invalidLink;
       }
-      return CapabilityShare._(
-        url,
-        id,
-        DateTime.fromMillisecondsSinceEpoch(expiration * 1000),
-      );
+      return CapabilityShare._(url, id, DateTime.fromMillisecondsSinceEpoch(expiration * 1000));
     } on FormatException {
       throw invalidLink;
     }

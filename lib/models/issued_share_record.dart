@@ -28,20 +28,19 @@ class IssuedShareRecord {
   bool get isExpired => DateTime.now().isAfter(expiresAt);
   bool get isActive => !revoked && !isExpired;
 
-  IssuedShareRecord copyWith({bool? revoked, String? note}) =>
-      IssuedShareRecord(
-        id: id,
-        profileId: profileId,
-        nodeId: nodeId,
-        url: url,
-        note: note ?? this.note,
-        pathScope: pathScope,
-        readOnly: readOnly,
-        maxConnections: maxConnections,
-        createdAt: createdAt,
-        expiresAt: expiresAt,
-        revoked: revoked ?? this.revoked,
-      );
+  IssuedShareRecord copyWith({bool? revoked, String? note}) => IssuedShareRecord(
+    id: id,
+    profileId: profileId,
+    nodeId: nodeId,
+    url: url,
+    note: note ?? this.note,
+    pathScope: pathScope,
+    readOnly: readOnly,
+    maxConnections: maxConnections,
+    createdAt: createdAt,
+    expiresAt: expiresAt,
+    revoked: revoked ?? this.revoked,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -59,10 +58,8 @@ class IssuedShareRecord {
 
   factory IssuedShareRecord.fromJson(Map<String, dynamic> json) {
     final created =
-        DateTime.tryParse(json['created_at'] as String? ?? '') ??
-        DateTime.now().toUtc();
-    final expires =
-        DateTime.tryParse(json['expires_at'] as String? ?? '') ?? created;
+        DateTime.tryParse(json['created_at'] as String? ?? '') ?? DateTime.now().toUtc();
+    final expires = DateTime.tryParse(json['expires_at'] as String? ?? '') ?? created;
     return IssuedShareRecord(
       id: json['id'] as String? ?? '',
       profileId: json['profile_id'] as String? ?? '',

@@ -30,8 +30,7 @@ class SettingsReleaseCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
     final latestTag = latestGuiTag;
-    final hasUpdate =
-        latestTag != null && UpdateService.isNewerVersion(latestTag);
+    final hasUpdate = latestTag != null && UpdateService.isNewerVersion(latestTag);
 
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -43,17 +42,11 @@ class SettingsReleaseCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.system_update_rounded,
-                  color: Colors.blueAccent,
-                ),
+                const Icon(Icons.system_update_rounded, color: Colors.blueAccent),
                 const SizedBox(width: 8),
                 Text(
                   i18n.pick('发布版本', 'Releases'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -75,9 +68,7 @@ class SettingsReleaseCard extends StatelessWidget {
                   width: 220,
                   child: DropdownButton<String>(
                     isExpanded: true,
-                    value: UpdateService.presetMirrors.contains(
-                      mirrorController.text.trim(),
-                    )
+                    value: UpdateService.presetMirrors.contains(mirrorController.text.trim())
                         ? mirrorController.text.trim()
                         : null,
                     hint: Text(i18n.pick('选择公共代理预设', 'Mirror preset')),
@@ -115,13 +106,8 @@ class SettingsReleaseCard extends StatelessWidget {
                         '留空则仅直连，例如 https://ghproxy.net/',
                         'Leave empty for direct-only, e.g. https://ghproxy.net/',
                       ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onChanged: onMirrorChanged,
                     onSubmitted: onMirrorChanged,
@@ -152,22 +138,14 @@ class SettingsReleaseCard extends StatelessWidget {
                   if (latestTag != null) ...[
                     Chip(
                       avatar: Icon(
-                        hasUpdate
-                            ? Icons.new_releases_rounded
-                            : Icons.check_circle_rounded,
+                        hasUpdate ? Icons.new_releases_rounded : Icons.check_circle_rounded,
                         size: 15,
                         color: hasUpdate ? Colors.orange : Colors.green,
                       ),
                       label: Text(
                         hasUpdate
-                            ? i18n.pick(
-                                '有新版本可用: $latestTag',
-                                'Update available: $latestTag',
-                              )
-                            : i18n.pick(
-                                '已是最新 ($latestTag)',
-                                'Up to date ($latestTag)',
-                              ),
+                            ? i18n.pick('有新版本可用: $latestTag', 'Update available: $latestTag')
+                            : i18n.pick('已是最新 ($latestTag)', 'Up to date ($latestTag)'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -177,9 +155,7 @@ class SettingsReleaseCard extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                     FilledButton.tonal(
-                      onPressed: () => onOpenReleasePage(
-                        UpdateService.guiReleasePage(latestTag),
-                      ),
+                      onPressed: () => onOpenReleasePage(UpdateService.guiReleasePage(latestTag)),
                       child: Text(i18n.pick('GUI 发布页', 'GUI Release Page')),
                     ),
                   ],
@@ -222,14 +198,10 @@ class SettingsReleaseCard extends StatelessWidget {
                       ),
                       OutlinedButton.icon(
                         onPressed: () => onOpenReleasePage(
-                          UpdateService.coreReleasePage(
-                            BinaryManager.supportedReleaseTag,
-                          ),
+                          UpdateService.coreReleasePage(BinaryManager.supportedReleaseTag),
                         ),
                         icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                        label: Text(
-                          i18n.pick('官方核心发布页', 'Official Core Release'),
-                        ),
+                        label: Text(i18n.pick('官方核心发布页', 'Official Core Release')),
                       ),
                     ],
                   ),

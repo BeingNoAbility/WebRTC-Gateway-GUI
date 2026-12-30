@@ -69,6 +69,5 @@ class AgentRuntimeState {
     logVersion++;
   }
 
-  Duration? get uptime =>
-      startTime != null ? DateTime.now().difference(startTime!) : null;
+  Duration? get uptime => startTime != null ? DateTime.now().difference(startTime!) : null;
 }

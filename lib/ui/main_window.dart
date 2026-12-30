@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
+
 import '../core/i18n.dart';
 import '../core/ui_scale.dart';
 import '../models/app_settings.dart';
@@ -66,17 +68,12 @@ class _MainWindowState extends State<MainWindow> {
         barrierDismissible: false,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 const Icon(Icons.help_outline_rounded, color: Colors.blueAccent),
                 const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    i18n.pick('关闭 WebRTC Gateway', 'Close WebRTC Gateway'),
-                  ),
-                ),
+                Flexible(child: Text(i18n.pick('关闭 WebRTC Gateway', 'Close WebRTC Gateway'))),
               ],
             ),
             content: ConstrainedBox(
@@ -129,8 +126,7 @@ class _MainWindowState extends State<MainWindow> {
                       style: const TextStyle(fontSize: 13),
                     ),
                     value: remember,
-                    onChanged: (val) =>
-                        setDialogState(() => remember = val ?? false),
+                    onChanged: (val) => setDialogState(() => remember = val ?? false),
                   ),
                 ],
               ),
@@ -181,45 +177,52 @@ class _MainWindowState extends State<MainWindow> {
 
   @override
   Widget build(BuildContext context) {
-    final nav = context.select<
-        AppState,
-        ({
-          int tabIndex,
-          int runningCount,
-          bool signalRunning,
-          String locale,
-          String? loadError,
-          bool writeDisabled,
-        })>(
-      (s) => (
-        tabIndex: s.selectedTabIndex,
-        runningCount: s.runningCount,
-        signalRunning: s.isSignalRunning(),
-        locale: AppI18n().currentLocale,
-        loadError: s.configRepo.lastLoadError,
-        writeDisabled: s.isConfigWriteDisabled,
-      ),
-    );
+    final nav = context
+        .select<
+          AppState,
+          ({
+            int tabIndex,
+            int runningCount,
+            bool signalRunning,
+            String locale,
+            String? loadError,
+            bool writeDisabled,
+          })
+        >(
+          (s) => (
+            tabIndex: s.selectedTabIndex,
+            runningCount: s.runningCount,
+            signalRunning: s.isSignalRunning(),
+            locale: AppI18n().currentLocale,
+            loadError: s.configRepo.lastLoadError,
+            writeDisabled: s.isConfigWriteDisabled,
+          ),
+        );
     final state = context.read<AppState>();
     final uiScale = UiScaleTheme.of(context);
 
     final useMeta = Platform.isMacOS;
     return CallbackShortcuts(
       bindings: {
-        SingleActivator(LogicalKeyboardKey.digit1, control: !useMeta, meta: useMeta): () => state.setTabIndex(0),
-        SingleActivator(LogicalKeyboardKey.digit2, control: !useMeta, meta: useMeta): () => state.setTabIndex(1),
-        SingleActivator(LogicalKeyboardKey.digit3, control: !useMeta, meta: useMeta): () => state.setTabIndex(2),
-        SingleActivator(LogicalKeyboardKey.digit4, control: !useMeta, meta: useMeta): () => state.setTabIndex(3),
-        SingleActivator(LogicalKeyboardKey.digit5, control: !useMeta, meta: useMeta): () => state.setTabIndex(4),
-        SingleActivator(LogicalKeyboardKey.digit6, control: !useMeta, meta: useMeta): () => state.setTabIndex(5),
+        SingleActivator(LogicalKeyboardKey.digit1, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(0),
+        SingleActivator(LogicalKeyboardKey.digit2, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(1),
+        SingleActivator(LogicalKeyboardKey.digit3, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(2),
+        SingleActivator(LogicalKeyboardKey.digit4, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(3),
+        SingleActivator(LogicalKeyboardKey.digit5, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(4),
+        SingleActivator(LogicalKeyboardKey.digit6, control: !useMeta, meta: useMeta): () =>
+            state.setTabIndex(5),
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
           body: LayoutBuilder(
             builder: (context, constraints) {
-              final compact =
-                  constraints.maxWidth < (760 * uiScale.clamp(1.0, 1.35));
+              final compact = constraints.maxWidth < (760 * uiScale.clamp(1.0, 1.35));
               return Row(
                 children: [
                   _DesktopSidebar(
@@ -243,11 +246,7 @@ class _MainWindowState extends State<MainWindow> {
                             showSettingsButton: nav.tabIndex != 5,
                             onGoToSettings: () => state.setTabIndex(5),
                           ),
-                        Expanded(
-                          child: _SmoothTabStack(
-                            selectedIndex: nav.tabIndex,
-                          ),
-                        ),
+                        Expanded(child: _SmoothTabStack(selectedIndex: nav.tabIndex)),
                       ],
                     ),
                   ),
@@ -286,14 +285,8 @@ class _ConfigLoadErrorBanner extends StatelessWidget {
       children: [
         Text(
           writeDisabled
-              ? i18n.pick(
-                  '配置文件加载失败（已进入只读保护）',
-                  'Configuration Load Failed (Read-Only Protection)',
-                )
-              : i18n.pick(
-                  '配置文件加载异常',
-                  'Configuration Load Warning',
-                ),
+              ? i18n.pick('配置文件加载失败（已进入只读保护）', 'Configuration Load Failed (Read-Only Protection)')
+              : i18n.pick('配置文件加载异常', 'Configuration Load Warning'),
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -307,10 +300,7 @@ class _ConfigLoadErrorBanner extends StatelessWidget {
           message,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            color: colorScheme.onErrorContainer,
-          ),
+          style: TextStyle(fontSize: 12, color: colorScheme.onErrorContainer),
         ),
       ],
     );
@@ -331,17 +321,12 @@ class _ConfigLoadErrorBanner extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: colorScheme.error.withValues(alpha: 0.35),
-            ),
-          ),
+          border: Border(bottom: BorderSide(color: colorScheme.error.withValues(alpha: 0.35))),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final stackAction =
-                showSettingsButton &&
-                constraints.maxWidth < (520 * uiScale.clamp(1.0, 1.6));
+                showSettingsButton && constraints.maxWidth < (520 * uiScale.clamp(1.0, 1.6));
             final infoRow = Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -488,13 +473,9 @@ class _DesktopSidebar extends StatelessWidget {
         curve: Curves.easeOutCubic,
         width: sidebarWidth,
         decoration: BoxDecoration(
-          color: isDark
-              ? colorScheme.surfaceContainerLow
-              : colorScheme.surfaceContainerLowest,
+          color: isDark ? colorScheme.surfaceContainerLow : colorScheme.surfaceContainerLowest,
           border: Border(
-            right: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.55),
-            ),
+            right: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.55)),
           ),
         ),
         child: Column(
@@ -513,11 +494,7 @@ class _DesktopSidebar extends StatelessWidget {
                     )
                   : Row(
                       children: [
-                        Image.asset(
-                          'assets/icons/logo.png',
-                          width: logoSize,
-                          height: logoSize,
-                        ),
+                        Image.asset('assets/icons/logo.png', width: logoSize, height: logoSize),
                         const SizedBox(width: 12),
                         const Expanded(
                           child: Column(
@@ -604,10 +581,7 @@ class _DesktopSidebar extends StatelessWidget {
                           width: double.infinity,
                           child: FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
@@ -621,10 +595,7 @@ class _DesktopSidebar extends StatelessWidget {
                               i18n.pick('配置向导', 'Setup Wizard'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),
                         ),
@@ -633,16 +604,12 @@ class _DesktopSidebar extends StatelessWidget {
                           width: double.infinity,
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               side: BorderSide(
-                                color: colorScheme.outlineVariant
-                                    .withValues(alpha: 0.7),
+                                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
                               ),
                             ),
                             onPressed: onToggleLocale,
@@ -654,10 +621,7 @@ class _DesktopSidebar extends StatelessWidget {
                               locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                             ),
                           ),
                         ),
@@ -745,9 +709,7 @@ class _SidebarNavItem extends StatelessWidget {
                         height: selected ? 18 : 0,
                         margin: const EdgeInsets.only(right: 10),
                         decoration: BoxDecoration(
-                          color: selected
-                              ? entry.activeColor
-                              : Colors.transparent,
+                          color: selected ? entry.activeColor : Colors.transparent,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -760,11 +722,8 @@ class _SidebarNavItem extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13.5,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w500,
-                            color: selected
-                                ? colorScheme.onSurface
-                                : unselectedColor,
+                            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                            color: selected ? colorScheme.onSurface : unselectedColor,
                           ),
                         ),
                       ),
@@ -788,8 +747,7 @@ class _SmoothTabStack extends StatefulWidget {
   State<_SmoothTabStack> createState() => _SmoothTabStackState();
 }
 
-class _SmoothTabStackState extends State<_SmoothTabStack>
-    with SingleTickerProviderStateMixin {
+class _SmoothTabStackState extends State<_SmoothTabStack> with SingleTickerProviderStateMixin {
   static const int _tabCount = 6;
   final List<Widget?> _cachedPages = List<Widget?>.filled(_tabCount, null);
 
@@ -825,10 +783,7 @@ class _SmoothTabStackState extends State<_SmoothTabStack>
       duration: const Duration(milliseconds: 140),
       value: 1.0,
     );
-    final curved = CurvedAnimation(
-      parent: _transitionCtrl,
-      curve: Curves.easeOutCubic,
-    );
+    final curved = CurvedAnimation(parent: _transitionCtrl, curve: Curves.easeOutCubic);
     _fadeAnimation = Tween<double>(begin: 0.65, end: 1.0).animate(curved);
     _slideAnimation = Tween<Offset>(
       begin: const Offset(0, 0.014),
@@ -875,9 +830,7 @@ class _SmoothTabStackState extends State<_SmoothTabStack>
                     enabled: widget.selectedIndex == i,
                     child: ExcludeSemantics(
                       excluding: widget.selectedIndex != i,
-                      child: RepaintBoundary(
-                        child: _cachedPages[i],
-                      ),
+                      child: RepaintBoundary(child: _cachedPages[i]),
                     ),
                   ),
                 ),

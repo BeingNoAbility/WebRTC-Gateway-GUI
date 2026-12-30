@@ -75,11 +75,7 @@ class StunLatencyResult {
   final int latencyMs;
   final bool available;
 
-  const StunLatencyResult({
-    required this.server,
-    required this.latencyMs,
-    required this.available,
-  });
+  const StunLatencyResult({required this.server, required this.latencyMs, required this.available});
 }
 
 class StunMappedAddress {
@@ -95,10 +91,7 @@ class StunResponseParsed {
   final StunMappedAddress? mappedAddress;
   final StunMappedAddress? otherAddress;
 
-  const StunResponseParsed({
-    this.mappedAddress,
-    this.otherAddress,
-  });
+  const StunResponseParsed({this.mappedAddress, this.otherAddress});
 }
 
 class StunPacketResult {
@@ -108,17 +101,12 @@ class StunPacketResult {
   const StunPacketResult(this.packet, this.transactionId);
 }
 
-
 class SignalProbeResult {
   final bool reachable;
   final int? latencyMs;
   final String detail;
 
-  const SignalProbeResult({
-    required this.reachable,
-    this.latencyMs,
-    required this.detail,
-  });
+  const SignalProbeResult({required this.reachable, this.latencyMs, required this.detail});
 }
 
 class NatDetectionDetail {
@@ -185,11 +173,7 @@ class DiagnosticService {
         type: InternetAddressType.IPv4,
       ).timeout(const Duration(seconds: 2));
       if (addresses.isEmpty) {
-        return StunLatencyResult(
-          server: serverHostAndPort,
-          latencyMs: -1,
-          available: false,
-        );
+        return StunLatencyResult(server: serverHostAndPort, latencyMs: -1, available: false);
       }
 
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -200,8 +184,7 @@ class DiagnosticService {
       sub = socket.listen((event) {
         if (event == RawSocketEvent.read) {
           final datagram = socket?.receive();
-          if (datagram != null &&
-              parseBindingResponse(datagram.data, req.transactionId) != null) {
+          if (datagram != null && parseBindingResponse(datagram.data, req.transactionId) != null) {
             sw.stop();
             if (!completer.isCompleted) {
               completer.complete(sw.elapsedMilliseconds);
@@ -224,11 +207,7 @@ class DiagnosticService {
         available: latency >= 0,
       );
     } catch (_) {
-      return StunLatencyResult(
-        server: serverHostAndPort,
-        latencyMs: -1,
-        available: false,
-      );
+      return StunLatencyResult(server: serverHostAndPort, latencyMs: -1, available: false);
     } finally {
       await sub?.cancel();
       socket?.close();
@@ -236,9 +215,7 @@ class DiagnosticService {
   }
 
   /// Pings all default STUN servers concurrently and sorts them by lowest latency.
-  Future<List<StunLatencyResult>> rankStunServers([
-    List<String>? candidates,
-  ]) async {
+  Future<List<StunLatencyResult>> rankStunServers([List<String>? candidates]) async {
     final list = candidates ?? defaultStunServers;
     final results = await Future.wait(list.map(pingStunServer));
 
@@ -261,12 +238,16 @@ class DiagnosticService {
   }) async {
     var hasGlobalIPv6 = false;
     try {
-      final v6Ifaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv6,
-      );
+      final v6Ifaces = await NetworkInterface.list(type: InternetAddressType.IPv6);
       hasGlobalIPv6 = v6Ifaces
           .expand((i) => i.addresses)
-          .any((a) => !a.isLoopback && !a.isLinkLocal && !a.address.startsWith('fc') && !a.address.startsWith('fd'));
+          .any(
+            (a) =>
+                !a.isLoopback &&
+                !a.isLinkLocal &&
+                !a.address.startsWith('fc') &&
+                !a.address.startsWith('fd'),
+          );
     } catch (_) {}
 
     RawDatagramSocket? socket;
@@ -291,7 +272,7 @@ class DiagnosticService {
       });
 
       Future<({StunResponseParsed? parsed, InternetAddress? serverIp, int serverPort})>
-          probeBinding(
+      probeBinding(
         String host,
         int port, {
         bool changeIP = false,
@@ -307,18 +288,12 @@ class DiagnosticService {
             return (parsed: null, serverIp: null, serverPort: port);
           }
           final targetAddress = addresses.first;
-          final req = buildBindingRequest(
-            changeIP: changeIP,
-            changePort: changePort,
-          );
+          final req = buildBindingRequest(changeIP: changeIP, changePort: changePort);
           pendingTxId = req.transactionId;
           activeCompleter = Completer<Datagram?>();
           socket?.send(req.packet, targetAddress, port);
 
-          final dg = await activeCompleter!.future.timeout(
-            timeout,
-            onTimeout: () => null,
-          );
+          final dg = await activeCompleter!.future.timeout(timeout, onTimeout: () => null);
           pendingTxId = null;
           if (dg == null) {
             return (parsed: null, serverIp: targetAddress, serverPort: port);
@@ -370,18 +345,13 @@ class DiagnosticService {
       }
 
       if (mappings.isEmpty) {
-        return NatDetectionDetail(
-          type: NatType.blocked,
-          hasGlobalIPv6: hasGlobalIPv6,
-        );
+        return NatDetectionDetail(type: NatType.blocked, hasGlobalIPv6: hasGlobalIPv6);
       }
 
       final first = mappings.first;
 
       try {
-        final interfaces = await NetworkInterface.list(
-          type: InternetAddressType.IPv4,
-        );
+        final interfaces = await NetworkInterface.list(type: InternetAddressType.IPv4);
         final localIps = interfaces
             .expand((i) => i.addresses)
             .where((a) => !a.isLoopback)
@@ -459,10 +429,7 @@ class DiagnosticService {
         hasGlobalIPv6: hasGlobalIPv6,
       );
     } catch (_) {
-      return NatDetectionDetail(
-        type: NatType.unknown,
-        hasGlobalIPv6: hasGlobalIPv6,
-      );
+      return NatDetectionDetail(type: NatType.unknown, hasGlobalIPv6: hasGlobalIPv6);
     } finally {
       await sub?.cancel();
       socket?.close();
@@ -475,10 +442,9 @@ class DiagnosticService {
     bool changePort = false,
     Uint8List? fixedTransactionId,
   }) {
-    final txId = fixedTransactionId ??
-        Uint8List.fromList(
-          List<int>.generate(12, (_) => _random.nextInt(256)),
-        );
+    final txId =
+        fixedTransactionId ??
+        Uint8List.fromList(List<int>.generate(12, (_) => _random.nextInt(256)));
     final hasChangeAttr = changeIP || changePort;
     final packet = Uint8List(hasChangeAttr ? 28 : 20);
 
@@ -522,17 +488,11 @@ class DiagnosticService {
   }
 
   /// Parses STUN Binding Response (0x0101), verifying Magic Cookie and Transaction ID.
-  static StunResponseParsed? parseBindingResponse(
-    List<int> bytes,
-    List<int> expectedTxId,
-  ) {
+  static StunResponseParsed? parseBindingResponse(List<int> bytes, List<int> expectedTxId) {
     if (bytes.length < 20) return null;
     final msgType = (bytes[0] << 8) | bytes[1];
     if (msgType != 0x0101) return null;
-    if (bytes[4] != 0x21 ||
-        bytes[5] != 0x12 ||
-        bytes[6] != 0xa4 ||
-        bytes[7] != 0x42) {
+    if (bytes[4] != 0x21 || bytes[5] != 0x12 || bytes[6] != 0xa4 || bytes[7] != 0x42) {
       return null;
     }
     if (!matchesTransactionId(bytes, expectedTxId)) return null;
@@ -560,9 +520,7 @@ class DiagnosticService {
         final ip3 = bytes[offset + 6] ^ 0xa4;
         final ip4 = bytes[offset + 7] ^ 0x42;
         xorMapped = StunMappedAddress('$ip1.$ip2.$ip3.$ip4', port);
-      } else if (attrType == 0x0001 &&
-          attrLen >= 8 &&
-          bytes[offset + 1] == 0x01) {
+      } else if (attrType == 0x0001 && attrLen >= 8 && bytes[offset + 1] == 0x01) {
         final port = (bytes[offset + 2] << 8) | bytes[offset + 3];
         mapped = StunMappedAddress(
           '${bytes[offset + 4]}.${bytes[offset + 5]}.${bytes[offset + 6]}.${bytes[offset + 7]}',
@@ -583,10 +541,7 @@ class DiagnosticService {
 
     final effectiveMapped = xorMapped ?? mapped;
     if (effectiveMapped == null) return null;
-    return StunResponseParsed(
-      mappedAddress: effectiveMapped,
-      otherAddress: otherAddr,
-    );
+    return StunResponseParsed(mappedAddress: effectiveMapped, otherAddress: otherAddr);
   }
 
   /// Verifies DNS + TCP/TLS reachability for a ws:// or wss:// signaling URL.
@@ -609,19 +564,11 @@ class DiagnosticService {
     final sw = Stopwatch()..start();
     try {
       if (useTls) {
-        final socket = await SecureSocket.connect(
-          uri.host,
-          port,
-          timeout: timeout,
-        );
+        final socket = await SecureSocket.connect(uri.host, port, timeout: timeout);
         sw.stop();
         socket.destroy();
       } else {
-        final socket = await Socket.connect(
-          uri.host,
-          port,
-          timeout: timeout,
-        );
+        final socket = await Socket.connect(uri.host, port, timeout: timeout);
         sw.stop();
         socket.destroy();
       }
@@ -636,20 +583,14 @@ class DiagnosticService {
         detail: 'Timed out connecting to ${uri.host}:$port',
       );
     } on HandshakeException catch (e) {
-      return SignalProbeResult(
-        reachable: false,
-        detail: 'TLS handshake failed: ${e.message}',
-      );
+      return SignalProbeResult(reachable: false, detail: 'TLS handshake failed: ${e.message}');
     } on SocketException catch (e) {
       return SignalProbeResult(
         reachable: false,
         detail: e.message.isNotEmpty ? e.message : 'Connection refused',
       );
     } catch (e) {
-      return SignalProbeResult(
-        reachable: false,
-        detail: e.toString(),
-      );
+      return SignalProbeResult(reachable: false, detail: e.toString());
     }
   }
 
@@ -661,9 +602,7 @@ class DiagnosticService {
   }) async {
     final trimmed = rawUrl.trim();
     final uri = Uri.tryParse(trimmed);
-    if (uri == null ||
-        uri.host.isEmpty ||
-        (uri.scheme != 'http' && uri.scheme != 'https')) {
+    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return const TargetProbeResult(
         reachable: false,
         detail: 'Invalid URL (expected http:// or https://)',
@@ -681,10 +620,7 @@ class DiagnosticService {
       req.followRedirects = false;
       final resp = await req.close().timeout(timeout);
       sw.stop();
-      await resp.drain<void>().timeout(
-        const Duration(milliseconds: 300),
-        onTimeout: () {},
-      );
+      await resp.drain<void>().timeout(const Duration(milliseconds: 300), onTimeout: () {});
       return TargetProbeResult(
         reachable: true,
         statusCode: resp.statusCode,
@@ -734,10 +670,8 @@ class DiagnosticService {
     if (host.startsWith('[') && host.endsWith(']')) {
       host = host.substring(1, host.length - 1);
     }
-    final port = int.tryParse(match.group(3) ?? '') ??
-        (scheme == 'turns' ? 5349 : 3478);
-    final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp'))
-        .toLowerCase();
+    final port = int.tryParse(match.group(3) ?? '') ?? (scheme == 'turns' ? 5349 : 3478);
+    final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp')).toLowerCase();
 
     if (scheme == 'turn' && transport == 'udp') {
       final stunRes = await pingStunServer('$host:$port');
@@ -766,15 +700,9 @@ class DiagnosticService {
         detail: '$host:$port ${scheme == 'turns' ? 'TLS' : 'TCP'} (${sw.elapsedMilliseconds} ms)',
       );
     } on TimeoutException {
-      return SignalProbeResult(
-        reachable: false,
-        detail: 'Timed out connecting to $host:$port',
-      );
+      return SignalProbeResult(reachable: false, detail: 'Timed out connecting to $host:$port');
     } on HandshakeException catch (e) {
-      return SignalProbeResult(
-        reachable: false,
-        detail: 'TLS handshake failed: ${e.message}',
-      );
+      return SignalProbeResult(reachable: false, detail: 'TLS handshake failed: ${e.message}');
     } on SocketException catch (e) {
       return SignalProbeResult(
         reachable: false,

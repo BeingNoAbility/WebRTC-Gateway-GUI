@@ -158,17 +158,12 @@ class AgentProfile {
     upstreamHost: upstreamHost ?? this.upstreamHost,
     logLevel: logLevel ?? this.logLevel,
     logFormat: logFormat ?? this.logFormat,
-    customBinaryPath: clearCustomBinaryPath
-        ? null
-        : customBinaryPath ?? this.customBinaryPath,
+    customBinaryPath: clearCustomBinaryPath ? null : customBinaryPath ?? this.customBinaryPath,
     autoStart: autoStart ?? this.autoStart,
     autoRestart: autoRestart ?? this.autoRestart,
   );
 
-  Map<String, dynamic> toJson({
-    bool includeSecrets = true,
-    bool? includeLocalPaths,
-  }) {
+  Map<String, dynamic> toJson({bool includeSecrets = true, bool? includeLocalPaths}) {
     final emitLocalPaths = includeLocalPaths ?? includeSecrets;
     return {
       'id': id,
@@ -214,9 +209,7 @@ class AgentProfile {
 
   factory AgentProfile.fromUpstreamMap(Map<String, dynamic> map) {
     String optionalStr(String key, [String? altKey]) {
-      final raw = map.containsKey(key)
-          ? map[key]
-          : (altKey != null ? map[altKey] : null);
+      final raw = map.containsKey(key) ? map[key] : (altKey != null ? map[altKey] : null);
       if (raw == null) return '';
       if (raw is! String) {
         throw FormatException('$key must be a string.');
@@ -247,37 +240,27 @@ class AgentProfile {
     final ephemeral = optionalBool('ephemeral_identity');
     final identityKey = optionalStr('identity_key').trim();
     if (ephemeral && identityKey.isNotEmpty) {
-      throw const FormatException(
-        'ephemeral_identity and identity_key are mutually exclusive.',
-      );
+      throw const FormatException('ephemeral_identity and identity_key are mutually exclusive.');
     }
     if (map.containsKey('max_streams') && map['max_streams'] != null) {
       final ms = map['max_streams'];
       if (ms is! int || ms < 1 || ms > 16384) {
-        throw const FormatException(
-          'max_streams must be an integer between 1 and 16384.',
-        );
+        throw const FormatException('max_streams must be an integer between 1 and 16384.');
       }
     }
     String? validatedLogLevel;
     if (map.containsKey('log_level') && map['log_level'] != null) {
       final rawLevel = map['log_level'];
-      if (rawLevel is! String ||
-          GatewayValidators.validateLogLevel(rawLevel) != null) {
-        throw const FormatException(
-          'Invalid log_level (expected debug, info, warn, or error).',
-        );
+      if (rawLevel is! String || GatewayValidators.validateLogLevel(rawLevel) != null) {
+        throw const FormatException('Invalid log_level (expected debug, info, warn, or error).');
       }
       validatedLogLevel = GatewayValidators.normalizeLogLevel(rawLevel);
     }
     String? validatedLogFormat;
     if (map.containsKey('log_format') && map['log_format'] != null) {
       final rawFormat = map['log_format'];
-      if (rawFormat is! String ||
-          GatewayValidators.validateLogFormat(rawFormat) != null) {
-        throw const FormatException(
-          'Invalid log_format (expected text or json).',
-        );
+      if (rawFormat is! String || GatewayValidators.validateLogFormat(rawFormat) != null) {
+        throw const FormatException('Invalid log_format (expected text or json).');
       }
       validatedLogFormat = GatewayValidators.normalizeLogFormat(rawFormat);
     }
@@ -332,11 +315,7 @@ class AgentProfile {
       }
       final stunErr = GatewayValidators.validateStunServers(stunCsv);
       if (stunErr != null) throw FormatException(stunErr);
-      normalizedStun = stunCsv
-          .split(',')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      normalizedStun = stunCsv.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     }
     return AgentProfile.fromJson({
       ...map,
@@ -365,13 +344,10 @@ class AgentProfile {
     final mode = json['mode'] as String? ?? 'target';
     final accessSecret = json['access_secret'] as String? ?? '';
     final wasSignedOnly =
-        accessSecret.isEmpty &&
-        ((json['sign_link'] as String?)?.trim().isNotEmpty ?? false);
+        accessSecret.isEmpty && ((json['sign_link'] as String?)?.trim().isNotEmpty ?? false);
     final ephemeral = json['ephemeral_identity'] as bool? ?? false;
     return AgentProfile(
-      id:
-          json['id'] as String? ??
-          'agent_${DateTime.now().microsecondsSinceEpoch}',
+      id: json['id'] as String? ?? 'agent_${DateTime.now().microsecondsSinceEpoch}',
       name: json['name'] as String? ?? 'Agent',
       nodeId: json['node_id'] as String? ?? 'homeserver',
       mode: TunnelMode.values.byName(mode),
@@ -431,21 +407,17 @@ class AgentProfile {
         TunnelMode.dir => dirPath,
         TunnelMode.file => filePath,
       },
-      if (includeSecrets && signalSecret.isNotEmpty)
-        'signal_secret': signalSecret,
-      if (includeSecrets && accessSecret.isNotEmpty)
-        'access_secret': accessSecret,
+      if (includeSecrets && signalSecret.isNotEmpty) 'signal_secret': signalSecret,
+      if (includeSecrets && accessSecret.isNotEmpty) 'access_secret': accessSecret,
       if (allowPublic && accessSecret.isEmpty) 'allow_public': true,
       if (forceRekey) 'force_rekey': true,
       if (ephemeralIdentity) 'ephemeral_identity': true,
-      if (!ephemeralIdentity && identityKey.isNotEmpty)
-        'identity_key': identityKey,
+      if (!ephemeralIdentity && identityKey.isNotEmpty) 'identity_key': identityKey,
       if (stateFile.isNotEmpty) 'state_file': stateFile,
       if (allowInsecureSignal) 'allow_insecure_signal': true,
       if (mode == TunnelMode.target) ...{
         if (insecureTarget) 'insecure_target': true,
-        if (proxy.isNotEmpty && (includeSecrets || !hasProxyCredentials))
-          'proxy_url': proxy,
+        if (proxy.isNotEmpty && (includeSecrets || !hasProxyCredentials)) 'proxy_url': proxy,
         if (sni.isNotEmpty) 'sni': sni,
         if (upstreamHost.isNotEmpty) 'upstream_host': upstreamHost,
       } else ...{
@@ -467,9 +439,7 @@ class AgentProfile {
       if (logLevel != 'info') 'log_level': logLevel,
       if (logFormat != 'text') 'log_format': logFormat,
     };
-    return fields.entries
-        .map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n')
-        .join();
+    return fields.entries.map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n').join();
   }
 
   String get resolvedPortalBaseUrl {
@@ -479,9 +449,7 @@ class AgentProfile {
     }
 
     final signal = Uri.tryParse(signalUrl.trim());
-    final scheme = signal?.scheme == 'wss' || signal?.scheme == 'https'
-        ? 'https'
-        : 'http';
+    final scheme = signal?.scheme == 'wss' || signal?.scheme == 'https' ? 'https' : 'http';
     final host = switch (signal?.host) {
       null || '' || '0.0.0.0' || '::' => '127.0.0.1',
       final host => host,
@@ -504,12 +472,7 @@ class AgentProfile {
         portal.hasFragment) {
       return '';
     }
-    return portal
-        .replace(
-          path: '/',
-          fragment: nodeId.trim().toLowerCase(),
-        )
-        .toString();
+    return portal.replace(path: '/', fragment: nodeId.trim().toLowerCase()).toString();
   }
 
   /// Fail-closed check for credentials embedded in [proxy].

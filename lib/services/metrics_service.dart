@@ -26,8 +26,7 @@ class SignalMetricsSnapshot {
     this.buildVersion,
   }) : agentRejectionsByCode = Map.unmodifiable(agentRejectionsByCode);
 
-  int get totalAgentRejections =>
-      agentRejectionsByCode.values.fold(0, (a, b) => a + b);
+  int get totalAgentRejections => agentRejectionsByCode.values.fold(0, (a, b) => a + b);
 }
 
 class _PromSample {
@@ -51,8 +50,7 @@ class MetricsService {
   static const _requestTimeout = Duration(milliseconds: 1500);
 
   MetricsService({http.Client? httpClient})
-    : _httpClient =
-          httpClient ?? IOClient(HttpClient()..findProxy = (_) => 'DIRECT');
+    : _httpClient = httpClient ?? IOClient(HttpClient()..findProxy = (_) => 'DIRECT');
 
   List<MetricsSnapshot> getHistory(String profileId) =>
       List.unmodifiable(_history[profileId] ?? const []);
@@ -66,9 +64,7 @@ class MetricsService {
 
   bool? getSignalingRegistered(String profileId) {
     final health = _agentHealth[profileId];
-    return health != null && _isFresh(health.timestamp)
-        ? health.registered
-        : null;
+    return health != null && _isFresh(health.timestamp) ? health.registered : null;
   }
 
   SignalMetricsSnapshot? get latestSignalMetrics {
@@ -76,8 +72,7 @@ class MetricsService {
     return snapshot != null && _isFresh(snapshot.timestamp) ? snapshot : null;
   }
 
-  static bool _isFresh(DateTime timestamp) =>
-      DateTime.now().difference(timestamp) <= _maxSampleAge;
+  static bool _isFresh(DateTime timestamp) => DateTime.now().difference(timestamp) <= _maxSampleAge;
 
   static MetricsSnapshot? parseAgentMetrics(String body) {
     final parsed = _parsePrometheusText(body);
@@ -132,10 +127,7 @@ class MetricsService {
     final clients = values['webrtc_gateway_active_clients'];
     final messages = values['webrtc_gateway_signaling_messages_total'];
     final rejections = values['webrtc_gateway_ratelimit_rejected_total'];
-    if (nodes == null ||
-        clients == null ||
-        messages == null ||
-        rejections == null) {
+    if (nodes == null || clients == null || messages == null || rejections == null) {
       return null;
     }
 
@@ -166,11 +158,7 @@ class MetricsService {
     );
   }
 
-  Future<MetricsSnapshot?> pollMetrics(
-    String profileId,
-    int port, {
-    String? expectedNodeId,
-  }) async {
+  Future<MetricsSnapshot?> pollMetrics(String profileId, int port, {String? expectedNodeId}) async {
     if (_agentPorts[profileId] != port) {
       clearProfile(profileId);
       _agentPorts[profileId] = port;
@@ -182,8 +170,7 @@ class MetricsService {
         : _readAgentHealth(Uri.http(host, '/healthz'), expectedNodeId);
     try {
       final response = await _fetch(Uri.http(host, '/metrics'));
-      if (response.statusCode != HttpStatus.ok ||
-          !identical(_history[profileId], history)) {
+      if (response.statusCode != HttpStatus.ok || !identical(_history[profileId], history)) {
         return null;
       }
       final snapshot = parseAgentMetrics(response.body);
@@ -211,13 +198,9 @@ class MetricsService {
       if (metricsAddr.isEmpty && metricsUri == null) return null;
       final url =
           metricsUri ??
-          Uri.http(
-            SignalServerConfig.normalizeLoopbackHostPort(metricsAddr),
-            '/metrics',
-          );
+          Uri.http(SignalServerConfig.normalizeLoopbackHostPort(metricsAddr), '/metrics');
       final response = await _fetch(url);
-      if (response.statusCode != HttpStatus.ok ||
-          generation != _signalGeneration) {
+      if (response.statusCode != HttpStatus.ok || generation != _signalGeneration) {
         return null;
       }
       final snapshot = parseSignalMetrics(response.body);
@@ -253,14 +236,12 @@ class MetricsService {
 
   Future<http.Response> _fetch(Uri url) {
     final request = http.Request('GET', url)..followRedirects = false;
-    return _httpClient
-        .send(request)
-        .then(http.Response.fromStream)
-        .timeout(_requestTimeout);
+    return _httpClient.send(request).then(http.Response.fromStream).timeout(_requestTimeout);
   }
 
-  static ({Map<String, int> unlabeled, List<_PromSample> labeled})
-  _parsePrometheusText(String body) {
+  static ({Map<String, int> unlabeled, List<_PromSample> labeled}) _parsePrometheusText(
+    String body,
+  ) {
     final unlabeled = <String, int>{};
     final labeled = <_PromSample>[];
 
@@ -283,10 +264,7 @@ class MetricsService {
     var i = 0;
 
     bool isNameStart(int c) =>
-        (c >= 0x41 && c <= 0x5A) ||
-        (c >= 0x61 && c <= 0x7A) ||
-        c == 0x5F ||
-        c == 0x3A;
+        (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c == 0x5F || c == 0x3A;
     bool isNameChar(int c) => isNameStart(c) || (c >= 0x30 && c <= 0x39);
     bool isWs(int c) => c == 0x20 || c == 0x09;
 
@@ -297,13 +275,13 @@ class MetricsService {
     final name = line.substring(0, i);
 
     final labels = <String, String>{};
-    if (i < len && line.codeUnitAt(i) == 0x7B /* { */) {
+    if (i < len && line.codeUnitAt(i) == 0x7B /* { */ ) {
       i++; // skip '{'
       while (i < len) {
         while (i < len && (isWs(line.codeUnitAt(i)) || line.codeUnitAt(i) == 0x2C)) {
           i++;
         }
-        if (i < len && line.codeUnitAt(i) == 0x7D /* } */) {
+        if (i < len && line.codeUnitAt(i) == 0x7D /* } */ ) {
           i++; // skip '}'
           break;
         }
@@ -316,12 +294,12 @@ class MetricsService {
         while (i < len && isWs(line.codeUnitAt(i))) {
           i++;
         }
-        if (i >= len || line.codeUnitAt(i) != 0x3D /* = */) return null;
+        if (i >= len || line.codeUnitAt(i) != 0x3D /* = */ ) return null;
         i++; // skip '='
         while (i < len && isWs(line.codeUnitAt(i))) {
           i++;
         }
-        if (i >= len || line.codeUnitAt(i) != 0x22 /* " */) return null;
+        if (i >= len || line.codeUnitAt(i) != 0x22 /* " */ ) return null;
         i++; // skip opening '"'
 
         // Single-pass Prometheus label value unescaper (\\, \", \n).
@@ -329,7 +307,7 @@ class MetricsService {
         var closed = false;
         while (i < len) {
           final ch = line.codeUnitAt(i);
-          if (ch == 0x5C /* \ */) {
+          if (ch == 0x5C /* \ */ ) {
             if (i + 1 >= len) return null;
             final next = line.codeUnitAt(i + 1);
             switch (next) {
@@ -347,7 +325,7 @@ class MetricsService {
             i += 2;
             continue;
           }
-          if (ch == 0x22 /* " */) {
+          if (ch == 0x22 /* " */ ) {
             i++; // skip closing '"'
             closed = true;
             break;

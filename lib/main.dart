@@ -49,8 +49,7 @@ void main(List<String> args) async {
     diagnosticService: diagnosticService,
   );
 
-  final desktopService = DesktopService(appState)
-    ..onBeforeExit = singleInstance.release;
+  final desktopService = DesktopService(appState)..onBeforeExit = singleInstance.release;
   await desktopService.init(startMinimized: startMinimized);
 
   unawaited(appState.runAutoStarts());
@@ -98,9 +97,7 @@ class WebRTCGatewayApp extends StatelessWidget {
       fontFamily: 'MiSans',
       fontFamilyFallback: _fontFallbacks,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: isDark
-          ? const Color(0xFF0F172A)
-          : const Color(0xFFF6F8FB),
+      scaffoldBackgroundColor: isDark ? const Color(0xFF0F172A) : const Color(0xFFF6F8FB),
       cardTheme: CardThemeData(
         color: isDark ? const Color(0xFF1E293B) : Colors.white,
         elevation: 0,
@@ -108,9 +105,7 @@ class WebRTCGatewayApp extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(
-              alpha: isDark ? 0.45 : 0.65,
-            ),
+            color: colorScheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
           ),
         ),
       ),
@@ -120,29 +115,24 @@ class WebRTCGatewayApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appearance = context.select<
-        AppState,
-        ({
-          AppThemePreference themePref,
-          bool autoDpi,
-          double customDpiScale,
-          String locale,
-        })>(
-      (s) => (
-        themePref: s.themePreference,
-        autoDpi: s.autoDpi,
-        customDpiScale: s.customDpiScale,
-        locale: AppI18n().currentLocale,
-      ),
-    );
+    final appearance = context
+        .select<
+          AppState,
+          ({AppThemePreference themePref, bool autoDpi, double customDpiScale, String locale})
+        >(
+          (s) => (
+            themePref: s.themePreference,
+            autoDpi: s.autoDpi,
+            customDpiScale: s.customDpiScale,
+            locale: AppI18n().currentLocale,
+          ),
+        );
     final uiScale = appearance.autoDpi ? 1.0 : appearance.customDpiScale;
 
     return MaterialApp(
       title: 'WebRTC Gateway',
       debugShowCheckedModeBanner: false,
-      locale: appearance.locale == 'en'
-          ? const Locale('en', 'US')
-          : const Locale('zh', 'CN'),
+      locale: appearance.locale == 'en' ? const Locale('en', 'US') : const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: _buildTheme(Brightness.light, uiScale),
@@ -150,15 +140,8 @@ class WebRTCGatewayApp extends StatelessWidget {
       themeMode: _resolveThemeMode(appearance.themePref),
       builder: (context, child) {
         final display = context
-            .select<
-              AppState,
-              ({double fontScale, bool autoDpi, double customDpiScale})
-            >(
-              (s) => (
-                fontScale: s.fontScale,
-                autoDpi: s.autoDpi,
-                customDpiScale: s.customDpiScale,
-              ),
+            .select<AppState, ({double fontScale, bool autoDpi, double customDpiScale})>(
+              (s) => (fontScale: s.fontScale, autoDpi: s.autoDpi, customDpiScale: s.customDpiScale),
             );
         final mediaQuery = MediaQuery.of(context);
         final effectiveTextScale = computeEffectiveTextScale(
@@ -172,9 +155,7 @@ class WebRTCGatewayApp extends StatelessWidget {
         // while typography, control density, icons, and responsive layouts
         // adapt via ThemeData + UiScaleTheme + TextScaler.
         return MediaQuery(
-          data: mediaQuery.copyWith(
-            textScaler: TextScaler.linear(effectiveTextScale),
-          ),
+          data: mediaQuery.copyWith(textScaler: TextScaler.linear(effectiveTextScale)),
           child: child ?? const SizedBox(),
         );
       },

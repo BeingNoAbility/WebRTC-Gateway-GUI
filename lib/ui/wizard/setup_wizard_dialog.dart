@@ -187,10 +187,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       _probeResult = null;
       _errorText = null;
     });
-    final res = await context
-        .read<AppState>()
-        .diagnosticService
-        .probeSignalEndpoint(_signalUrlCtrl.text);
+    final res = await context.read<AppState>().diagnosticService.probeSignalEndpoint(
+      _signalUrlCtrl.text,
+    );
     if (mounted) {
       setState(() {
         _probingSignal = false;
@@ -206,10 +205,10 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       _targetProbeResult = null;
       _errorText = null;
     });
-    final res = await context
-        .read<AppState>()
-        .diagnosticService
-        .probeLocalTarget(_targetCtrl.text, allowSelfSigned: true);
+    final res = await context.read<AppState>().diagnosticService.probeLocalTarget(
+      _targetCtrl.text,
+      allowSelfSigned: true,
+    );
     if (mounted) {
       setState(() {
         _probingTarget = false;
@@ -288,9 +287,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       }
       if (_agentMode == TunnelMode.target) {
         final uri = Uri.tryParse(target);
-        if (uri == null ||
-            (uri.scheme != 'http' && uri.scheme != 'https') ||
-            uri.host.isEmpty) {
+        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
           setState(() {
             _errorText = i18n.pick(
               '目标地址须为合法的 http:// 或 https:// 地址。',
@@ -329,10 +326,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         });
         return false;
       }
-      final portalErr = GatewayValidators.validatePortalUrl(
-        _portalUrlCtrl.text,
-        i18n: i18n,
-      );
+      final portalErr = GatewayValidators.validatePortalUrl(_portalUrlCtrl.text, i18n: i18n);
       if (portalErr != null) {
         setState(() => _errorText = portalErr);
         return false;
@@ -557,8 +551,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!_checkingCore &&
-                        (!_agentCoreReady || !_signalCoreReady))
+                    if (!_checkingCore && (!_agentCoreReady || !_signalCoreReady))
                       WizardCoreMissingBanner(
                         agentReady: _agentCoreReady,
                         signalReady: _signalCoreReady,
@@ -572,29 +565,19 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                     if (_errorText != null) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 14),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
                           color: cs.errorContainer.withValues(alpha: 0.7),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              Icons.error_outline_rounded,
-                              size: 18,
-                              color: cs.onErrorContainer,
-                            ),
+                            Icon(Icons.error_outline_rounded, size: 18, color: cs.onErrorContainer),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 _errorText!,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: cs.onErrorContainer,
-                                ),
+                                style: TextStyle(fontSize: 13, color: cs.onErrorContainer),
                               ),
                             ),
                           ],
@@ -644,9 +627,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(
-              _track == _WizardTrack.signal
-                  ? Icons.dns_rounded
-                  : Icons.auto_fix_high_rounded,
+              _track == _WizardTrack.signal ? Icons.dns_rounded : Icons.auto_fix_high_rounded,
               color: cs.primary,
               size: 20,
             ),
@@ -656,21 +637,11 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(
                   badge,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: cs.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: TextStyle(fontSize: 12.5, color: cs.primary, fontWeight: FontWeight.w600),
                 ),
               ],
             ),
@@ -716,8 +687,14 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         'Deploy a signaling coordinator on a public server with Portal + Sandbox origin isolation.',
       ),
       bullets: [
-        i18n.pick('完整配置 Portal + Sandbox 隔离与强接入密钥', 'Configures Portal + Sandbox isolation & strong secret'),
-        i18n.pick('附带与上游 v5.1.0 对齐的 Caddy / Nginx 反代模板', 'Includes upstream v5.1.0 aligned Caddy / Nginx templates'),
+        i18n.pick(
+          '完整配置 Portal + Sandbox 隔离与强接入密钥',
+          'Configures Portal + Sandbox isolation & strong secret',
+        ),
+        i18n.pick(
+          '附带与上游 v5.1.0 对齐的 Caddy / Nginx 反代模板',
+          'Includes upstream v5.1.0 aligned Caddy / Nginx templates',
+        ),
       ],
       onTap: () => setState(() {
         _track = _WizardTrack.signal;
@@ -806,11 +783,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 _agentMode = sel.first;
                 _errorText = null;
                 _targetProbeResult = null;
-                if (_agentMode == TunnelMode.target &&
-                    !_targetCtrl.text.startsWith('http')) {
+                if (_agentMode == TunnelMode.target && !_targetCtrl.text.startsWith('http')) {
                   _targetCtrl.text = 'http://127.0.0.1:8080';
-                } else if (_agentMode != TunnelMode.target &&
-                    _targetCtrl.text.startsWith('http')) {
+                } else if (_agentMode != TunnelMode.target && _targetCtrl.text.startsWith('http')) {
                   _targetCtrl.clear();
                 }
               });
@@ -887,19 +862,12 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                   ('Ollama (11434)', 'http://127.0.0.1:11434'),
                   ('ComfyUI (8188)', 'http://127.0.0.1:8188'),
                   ('Jellyfin (8096)', 'http://127.0.0.1:8096'),
-                  (
-                    i18n.pick('群晖 NAS (5000)', 'Synology NAS (5000)'),
-                    'http://127.0.0.1:5000',
-                  ),
-                  (
-                    i18n.pick('前端 Dev (3000)', 'Frontend Dev (3000)'),
-                    'http://127.0.0.1:3000',
-                  ),
+                  (i18n.pick('群晖 NAS (5000)', 'Synology NAS (5000)'), 'http://127.0.0.1:5000'),
+                  (i18n.pick('前端 Dev (3000)', 'Frontend Dev (3000)'), 'http://127.0.0.1:3000'),
                 ])
                   ActionChip(
                     label: Text(preset.$1, style: const TextStyle(fontSize: 12)),
-                    onPressed: () =>
-                        setState(() => _targetCtrl.text = preset.$2),
+                    onPressed: () => setState(() => _targetCtrl.text = preset.$2),
                   ),
               ],
             ),
@@ -946,9 +914,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => unawaited(
-                  DesktopService.openExternalUrl(_configGeneratorUrl),
-                ),
+                onPressed: () => unawaited(DesktopService.openExternalUrl(_configGeneratorUrl)),
                 icon: const Icon(Icons.open_in_new_rounded, size: 15),
                 label: Text(
                   i18n.pick('官方配置生成器', 'Config Generator'),
@@ -1030,9 +996,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               ),
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
-                onPressed: () => setState(
-                  () => _obscureAgentSignalSecret = !_obscureAgentSignalSecret,
-                ),
+                onPressed: () =>
+                    setState(() => _obscureAgentSignalSecret = !_obscureAgentSignalSecret),
                 icon: Icon(
                   _obscureAgentSignalSecret
                       ? Icons.visibility_outlined
@@ -1058,14 +1023,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           obscureText: _obscureAccessSecret,
           enabled: !_allowPublic,
           decoration: InputDecoration(
-            labelText: i18n.pick(
-              '访客访问密码（强烈建议设置）',
-              'Visitor Access Password (Recommended)',
-            ),
-            hintText: i18n.pick(
-              '访客打开链接时需输入此密码',
-              'Visitors must enter this password to connect',
-            ),
+            labelText: i18n.pick('访客访问密码（强烈建议设置）', 'Visitor Access Password (Recommended)'),
+            hintText: i18n.pick('访客打开链接时需输入此密码', 'Visitors must enter this password to connect'),
             border: const OutlineInputBorder(),
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1081,9 +1040,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                     icon: const Icon(Icons.casino_outlined, size: 19),
                   ),
                 IconButton(
-                  onPressed: () => setState(
-                    () => _obscureAccessSecret = !_obscureAccessSecret,
-                  ),
+                  onPressed: () => setState(() => _obscureAccessSecret = !_obscureAccessSecret),
                   icon: Icon(
                     _obscureAccessSecret
                         ? Icons.visibility_outlined
@@ -1121,10 +1078,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           value: _agentAutoRestart,
           onChanged: (v) => setState(() => _agentAutoRestart = v ?? false),
           title: Text(
-            i18n.pick(
-              '异常退出自动退避重启（最多 5 次）',
-              'Auto-restart on crash with backoff (up to 5x)',
-            ),
+            i18n.pick('异常退出自动退避重启（最多 5 次）', 'Auto-restart on crash with backoff (up to 5x)'),
             style: const TextStyle(fontSize: 13.5),
           ),
           subtitle: Text(
@@ -1209,10 +1163,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           TextField(
             controller: _signalSandboxOriginCtrl,
             decoration: InputDecoration(
-              labelText: i18n.pick(
-                '隔离沙箱来源 (-sandbox-origin)',
-                'Sandbox Origin (-sandbox-origin)',
-              ),
+              labelText: i18n.pick('隔离沙箱来源 (-sandbox-origin)', 'Sandbox Origin (-sandbox-origin)'),
               hintText: switch (_sandboxTier) {
                 _SandboxTier.tier1Wildcard => 'https://*.sandbox.example.net',
                 _SandboxTier.tier2SameSite => 'https://*.sbx.example.com',
@@ -1274,25 +1225,16 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                 children: [
                   IconButton(
                     tooltip: i18n.pick('重新生成', 'Regenerate'),
-                    onPressed: () => setState(
-                      () => _signalSecretCtrl.text = generateSecureSecret(),
-                    ),
+                    onPressed: () =>
+                        setState(() => _signalSecretCtrl.text = generateSecureSecret()),
                     icon: const Icon(Icons.refresh_rounded),
                   ),
                   IconButton(
                     tooltip: i18n.pick('复制密钥', 'Copy secret'),
                     onPressed: () {
-                      unawaited(
-                        Clipboard.setData(
-                          ClipboardData(text: _signalSecretCtrl.text),
-                        ),
-                      );
+                      unawaited(Clipboard.setData(ClipboardData(text: _signalSecretCtrl.text)));
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            i18n.pick('已复制信令密钥', 'Signal secret copied'),
-                          ),
-                        ),
+                        SnackBar(content: Text(i18n.pick('已复制信令密钥', 'Signal secret copied'))),
                       );
                     },
                     icon: const Icon(Icons.copy_rounded),
@@ -1307,10 +1249,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
             value: _signalAutoStart,
             onChanged: (v) => setState(() => _signalAutoStart = v ?? false),
             title: Text(
-              i18n.pick(
-                '随软件启动自动运行本地信令服务',
-                'Auto-start local signaling server on launch',
-              ),
+              i18n.pick('随软件启动自动运行本地信令服务', 'Auto-start local signaling server on launch'),
               style: const TextStyle(fontSize: 13.5),
             ),
           ),
@@ -1367,9 +1306,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               onPressed: () {
                 unawaited(Clipboard.setData(ClipboardData(text: snippet)));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(i18n.pick('已复制反代配置片段', 'Proxy snippet copied')),
-                  ),
+                  SnackBar(content: Text(i18n.pick('已复制反代配置片段', 'Proxy snippet copied'))),
                 );
               },
               icon: const Icon(Icons.copy_rounded, size: 16),
@@ -1388,11 +1325,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           ),
           child: SelectableText(
             snippet,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 12,
-              height: 1.45,
-            ),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.45),
           ),
         ),
       ],
@@ -1406,10 +1339,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
         child: Row(
           children: [
             Text(
-              i18n.pick(
-                '随时可在左下角「配置向导」重新打开',
-                'Reopen anytime from "Setup Wizard" in the sidebar',
-              ),
+              i18n.pick('随时可在左下角「配置向导」重新打开', 'Reopen anytime from "Setup Wizard" in the sidebar'),
               style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
             ),
             const Spacer(),
@@ -1439,11 +1369,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
                     }
                   }),
             icon: const Icon(Icons.arrow_back_rounded, size: 16),
-            label: Text(
-              _step == 0
-                  ? i18n.pick('重选场景', 'Change Role')
-                  : i18n.pick('上一步', 'Back'),
-            ),
+            label: Text(_step == 0 ? i18n.pick('重选场景', 'Change Role') : i18n.pick('上一步', 'Back')),
           ),
           const Spacer(),
           if (!isLast)
@@ -1467,8 +1393,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               onPressed: _submitting
                   ? null
                   : () => _track == _WizardTrack.agent
-                      ? unawaited(_finishAgent(startNow: false))
-                      : unawaited(_finishSignal(startNow: false)),
+                        ? unawaited(_finishAgent(startNow: false))
+                        : unawaited(_finishSignal(startNow: false)),
               child: Text(i18n.pick('仅保存配置', 'Save Only')),
             ),
             const SizedBox(width: 10),
@@ -1476,8 +1402,8 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
               onPressed: _submitting
                   ? null
                   : () => _track == _WizardTrack.agent
-                      ? unawaited(_finishAgent(startNow: true))
-                      : unawaited(_finishSignal(startNow: true)),
+                        ? unawaited(_finishAgent(startNow: true))
+                        : unawaited(_finishSignal(startNow: true)),
               icon: const Icon(Icons.rocket_launch_rounded, size: 16),
               label: Text(
                 _track == _WizardTrack.agent

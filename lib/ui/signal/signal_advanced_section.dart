@@ -81,10 +81,7 @@ class SignalAdvancedSection extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
-          color: Theme.of(context)
-              .colorScheme
-              .outlineVariant
-              .withValues(alpha: 0.6),
+          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6),
         ),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -94,11 +91,7 @@ class SignalAdvancedSection extends StatelessWidget {
           initiallyExpanded: false,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           childrenPadding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-          leading: const Icon(
-            Icons.tune_rounded,
-            size: 18,
-            color: Color(0xFF6366F1),
-          ),
+          leading: const Icon(Icons.tune_rounded, size: 18, color: Color(0xFF6366F1)),
           title: Text(
             i18n.pick(
               '高级配置（TLS 证书、鉴权、双域隔离、反代与限流）',
@@ -111,10 +104,7 @@ class SignalAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('TLS / HTTPS 证书', 'TLS & HTTPS'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 8),
@@ -175,10 +165,7 @@ class SignalAdvancedSection extends StatelessWidget {
                       controller: tlsKeyCtrl,
                       enabled: !busy,
                       decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          'TLS 私钥 PEM 路径 (-tls-key)',
-                          'TLS Key PEM (-tls-key)',
-                        ),
+                        labelText: i18n.pick('TLS 私钥 PEM 路径 (-tls-key)', 'TLS Key PEM (-tls-key)'),
                         hintText: r'/etc/webrtc-gateway/certs/privkey.pem',
                         border: const OutlineInputBorder(),
                       ),
@@ -206,10 +193,7 @@ class SignalAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('安全鉴权、双源隔离、反代与限流', 'Security, Origins & Limits'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 8),
@@ -309,10 +293,7 @@ class SignalAdvancedSection extends StatelessWidget {
                 value: allowForceRekey,
                 underline: const SizedBox(),
                 items: [
-                  DropdownMenuItem<bool?>(
-                    value: null,
-                    child: Text(i18n.pick('自动 (Auto)', 'Auto')),
-                  ),
+                  DropdownMenuItem<bool?>(value: null, child: Text(i18n.pick('自动 (Auto)', 'Auto'))),
                   DropdownMenuItem<bool?>(
                     value: true,
                     child: Text(i18n.pick('允许 (true)', 'Allow (true)')),
@@ -334,15 +315,11 @@ class SignalAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: allowAnonymousAgents,
-              onChanged: busy
-                  ? null
-                  : (v) => onAllowAnonymousAgentsChanged(v ?? false),
+              onChanged: busy ? null : (v) => onAllowAnonymousAgentsChanged(v ?? false),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(
-                i18n.pick('本机开发模式 (-dev)', 'Loopback development mode (-dev)'),
-              ),
+              title: Text(i18n.pick('本机开发模式 (-dev)', 'Loopback development mode (-dev)')),
               subtitle: Text(
                 i18n.pick(
                   '使用 localhost 和 *.localhost，仅监听回环地址。',
@@ -350,9 +327,8 @@ class SignalAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: dev,
-              onChanged: busy ||
-                      portalOriginCtrl.text.isNotEmpty ||
-                      sandboxOriginCtrl.text.isNotEmpty
+              onChanged:
+                  busy || portalOriginCtrl.text.isNotEmpty || sandboxOriginCtrl.text.isNotEmpty
                   ? null
                   : (v) => onDevChanged(v ?? false),
             ),
@@ -374,10 +350,7 @@ class SignalAdvancedSection extends StatelessWidget {
                     final hasP = (v ?? '').trim().isNotEmpty;
                     final hasS = sandboxOriginCtrl.text.trim().isNotEmpty;
                     if (hasP != hasS) {
-                      return i18n.pick(
-                        '需与 Sandbox 来源成对配置',
-                        'Must be paired with Sandbox origin',
-                      );
+                      return i18n.pick('需与 Sandbox 来源成对配置', 'Must be paired with Sandbox origin');
                     }
                     return GatewayValidators.validateSignalOrigin(
                       v,
@@ -403,10 +376,7 @@ class SignalAdvancedSection extends StatelessWidget {
                     final hasS = (v ?? '').trim().isNotEmpty;
                     final hasP = portalOriginCtrl.text.trim().isNotEmpty;
                     if (hasP != hasS) {
-                      return i18n.pick(
-                        '需与 Portal 来源成对配置',
-                        'Must be paired with Portal origin',
-                      );
+                      return i18n.pick('需与 Portal 来源成对配置', 'Must be paired with Portal origin');
                     }
                     final originErr = GatewayValidators.validateSignalOrigin(
                       v,
@@ -446,9 +416,7 @@ class SignalAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: allowSameSiteSandbox,
-              onChanged: busy || dev
-                  ? null
-                  : (v) => onAllowSameSiteSandboxChanged(v ?? false),
+              onChanged: busy || dev ? null : (v) => onAllowSameSiteSandboxChanged(v ?? false),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -459,15 +427,10 @@ class SignalAdvancedSection extends StatelessWidget {
                 ),
               ),
               subtitle: Text(
-                i18n.pick(
-                  '仅限开发/测试环境使用，生产环境切勿开启',
-                  'Dev/testing only; do not enable in production',
-                ),
+                i18n.pick('仅限开发/测试环境使用，生产环境切勿开启', 'Dev/testing only; do not enable in production'),
               ),
               value: allowAllOrigins,
-              onChanged: busy
-                  ? null
-                  : (v) => onAllowAllOriginsChanged(v ?? false),
+              onChanged: busy ? null : (v) => onAllowAllOriginsChanged(v ?? false),
             ),
             const SizedBox(height: 12),
             AdaptiveFieldRow(
@@ -558,19 +521,14 @@ class SignalAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('日志输出（v5.1+ 核心生效）', 'Logging (v5.1+ core)'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 4),
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text(
-                i18n.pick('日志级别 (-log-level)', 'Log Level (-log-level)'),
-              ),
+              title: Text(i18n.pick('日志级别 (-log-level)', 'Log Level (-log-level)')),
               subtitle: Text(
                 i18n.pick(
                   '仅对 v5.1+ 核心生效，v5.0.x 核心自动忽略',
@@ -596,9 +554,7 @@ class SignalAdvancedSection extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: Text(
-                i18n.pick('日志格式 (-log-format)', 'Log Format (-log-format)'),
-              ),
+              title: Text(i18n.pick('日志格式 (-log-format)', 'Log Format (-log-format)')),
               subtitle: Text(
                 i18n.pick(
                   'text 便于阅读，json 便于机器检索（仅 v5.1+ 核心生效）',

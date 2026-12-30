@@ -136,9 +136,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
 
     state.applyBestStunServers(available);
     final runningCount = state.runningCount;
-    final restartHintZh = runningCount > 0
-        ? '（当前有 $runningCount 个运行中节点，重启后生效）'
-        : '';
+    final restartHintZh = runningCount > 0 ? '（当前有 $runningCount 个运行中节点，重启后生效）' : '';
     final restartHintEn = runningCount > 0
         ? ' ($runningCount running node(s) require restart to take effect)'
         : '';
@@ -215,9 +213,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
 
           // 1. NAT Type Diagnostic Card
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -235,27 +231,19 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.security_rounded,
-                              color: Colors.blueAccent,
-                            ),
+                            const Icon(Icons.security_rounded, color: Colors.blueAccent),
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
                                 i18n.t('diag_nat_title'),
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                               ),
                             ),
                           ],
                         ),
                         FilledButton.icon(
-                          onPressed: _detectingNat
-                              ? null
-                              : () => unawaited(_runNatDetection(diag)),
+                          onPressed: _detectingNat ? null : () => unawaited(_runNatDetection(diag)),
                           icon: _detectingNat
                               ? const SizedBox(
                                   width: 14,
@@ -281,9 +269,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                     decoration: BoxDecoration(
                       color: bannerColor.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: bannerColor.withValues(alpha: 0.3),
-                      ),
+                      border: Border.all(color: bannerColor.withValues(alpha: 0.3)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,10 +292,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Text(
-                                    bannerHint,
-                                    style: TextStyle(color: muted, fontSize: 12),
-                                  ),
+                                  Text(bannerHint, style: TextStyle(color: muted, fontSize: 12)),
                                 ],
                               ),
                             ),
@@ -323,31 +306,20 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                             children: [
                               if (_natDetail!.mappedAddress case final mapped?)
                                 ActionChip(
-                                  avatar: const Icon(
-                                    Icons.public_rounded,
-                                    size: 15,
-                                  ),
+                                  avatar: const Icon(Icons.public_rounded, size: 15),
                                   label: Text(
-                                    i18n.pick(
-                                      '公网映射: $mapped',
-                                      'Mapped: $mapped',
-                                    ),
+                                    i18n.pick('公网映射: $mapped', 'Mapped: $mapped'),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       fontFamily: 'Consolas',
-                                      fontFamilyFallback: [
-                                        'Courier New',
-                                        'monospace',
-                                      ],
+                                      fontFamilyFallback: ['Courier New', 'monospace'],
                                     ),
                                   ),
                                   tooltip: i18n.pick('点击复制公网映射地址', 'Click to copy'),
                                   visualDensity: VisualDensity.compact,
                                   onPressed: () {
                                     unawaited(
-                                      Clipboard.setData(
-                                        ClipboardData(text: mapped.toString()),
-                                      ),
+                                      Clipboard.setData(ClipboardData(text: mapped.toString())),
                                     );
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
@@ -366,10 +338,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                 Chip(
                                   avatar: const Icon(Icons.dns_outlined, size: 14),
                                   label: Text(
-                                    i18n.pick(
-                                      '探测服务器: $server',
-                                      'Probe server: $server',
-                                    ),
+                                    i18n.pick('探测服务器: $server', 'Probe server: $server'),
                                     style: const TextStyle(fontSize: 11.5),
                                   ),
                                   visualDensity: VisualDensity.compact,
@@ -380,9 +349,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                       ? Icons.check_circle_outline
                                       : Icons.remove_circle_outline,
                                   size: 14,
-                                  color: _natDetail!.hasGlobalIPv6
-                                      ? Colors.green
-                                      : muted,
+                                  color: _natDetail!.hasGlobalIPv6 ? Colors.green : muted,
                                 ),
                                 label: Text(
                                   _natDetail!.hasGlobalIPv6
@@ -406,9 +373,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
 
           // 2. Public STUN Server Latency Ranking
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -426,40 +391,27 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              Icons.network_ping_rounded,
-                              color: Colors.teal,
-                            ),
+                            const Icon(Icons.network_ping_rounded, color: Colors.teal),
                             const SizedBox(width: 8),
                             Text(
                               i18n.t('diag_stun_title'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                              ),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                             ),
                           ],
                         ),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (hasReachablePing &&
-                                state.profiles.isNotEmpty) ...[
+                            if (hasReachablePing && state.profiles.isNotEmpty) ...[
                               OutlinedButton.icon(
-                                onPressed: () =>
-                                    _applyBestStunToAll(state, i18n),
-                                icon: const Icon(
-                                  Icons.auto_fix_high_rounded,
-                                  size: 16,
-                                ),
+                                onPressed: () => _applyBestStunToAll(state, i18n),
+                                icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                                 label: Text(i18n.t('diag_apply_stun_btn')),
                               ),
                               const SizedBox(width: 8),
                             ],
                             FilledButton.icon(
-                              onPressed: _pingingStun
-                                  ? null
-                                  : () => unawaited(_runStunPing(diag)),
+                              onPressed: _pingingStun ? null : () => unawaited(_runStunPing(diag)),
                               icon: _pingingStun
                                   ? const SizedBox(
                                       width: 14,
@@ -524,10 +476,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                 item.server,
                                 style: const TextStyle(
                                   fontFamily: 'Consolas',
-                                  fontFamilyFallback: [
-                                    'Courier New',
-                                    'monospace',
-                                  ],
+                                  fontFamilyFallback: ['Courier New', 'monospace'],
                                   fontSize: 13,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -558,9 +507,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
 
           // 3. Signal & TURN Endpoint Reachability Probe Card
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -569,21 +516,12 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.cable_rounded,
-                        color: Color(0xFF6366F1),
-                      ),
+                      const Icon(Icons.cable_rounded, color: Color(0xFF6366F1)),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          i18n.pick(
-                            '信令与 TURN 端点连通性测试',
-                            'Signaling & TURN Endpoint Probe',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          i18n.pick('信令与 TURN 端点连通性测试', 'Signaling & TURN Endpoint Probe'),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -609,10 +547,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   fontFamily: 'Consolas',
-                                  fontFamilyFallback: [
-                                    'Courier New',
-                                    'monospace',
-                                  ],
+                                  fontFamilyFallback: ['Courier New', 'monospace'],
                                 ),
                               ),
                               visualDensity: VisualDensity.compact,
@@ -645,12 +580,9 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                               'wss://signal.example.com/ws/agent 或 turn:relay.example.com:3478?transport=udp',
                               'wss://signal.example.com/ws/agent or turn:relay.example.com:3478?transport=udp',
                             ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                          onSubmitted: (_) =>
-                              unawaited(_runEndpointProbe(diag)),
+                          onSubmitted: (_) => unawaited(_runEndpointProbe(diag)),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -676,18 +608,16 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                     const SizedBox(height: 12),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       decoration: BoxDecoration(
-                        color: (res.reachable ? Colors.green : Colors.redAccent)
-                            .withValues(alpha: 0.08),
+                        color: (res.reachable ? Colors.green : Colors.redAccent).withValues(
+                          alpha: 0.08,
+                        ),
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(
-                          color:
-                              (res.reachable ? Colors.green : Colors.redAccent)
-                                  .withValues(alpha: 0.3),
+                          color: (res.reachable ? Colors.green : Colors.redAccent).withValues(
+                            alpha: 0.3,
+                          ),
                         ),
                       ),
                       child: Row(
@@ -697,18 +627,13 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                                 ? Icons.check_circle_rounded
                                 : Icons.error_outline_rounded,
                             size: 18,
-                            color: res.reachable
-                                ? Colors.green
-                                : Colors.redAccent,
+                            color: res.reachable ? Colors.green : Colors.redAccent,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               res.reachable
-                                  ? i18n.pick(
-                                      '连通正常 · ${res.detail}',
-                                      'Reachable · ${res.detail}',
-                                    )
+                                  ? i18n.pick('连通正常 · ${res.detail}', 'Reachable · ${res.detail}')
                                   : i18n.pick(
                                       '连接失败 · ${res.detail}',
                                       'Unreachable · ${res.detail}',
@@ -716,9 +641,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w500,
-                                color: res.reachable
-                                    ? Colors.green
-                                    : Colors.redAccent,
+                                color: res.reachable ? Colors.green : Colors.redAccent,
                               ),
                             ),
                           ),

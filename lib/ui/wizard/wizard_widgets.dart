@@ -51,41 +51,24 @@ class WizardRoleChoiceCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
                       color: accent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       badge,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: accent,
-                      ),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: accent),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 14),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
               Text(
                 description,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  height: 1.45,
-                  color: cs.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12.5, height: 1.45, color: cs.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
               for (final b in bullets)
@@ -96,12 +79,7 @@ class WizardRoleChoiceCard extends StatelessWidget {
                     children: [
                       Icon(Icons.check_rounded, size: 15, color: accent),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          b,
-                          style: const TextStyle(fontSize: 12, height: 1.35),
-                        ),
-                      ),
+                      Expanded(child: Text(b, style: const TextStyle(fontSize: 12, height: 1.35))),
                     ],
                   ),
                 ),
@@ -129,10 +107,7 @@ class WizardCoreMissingBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = AppI18n();
     final cs = Theme.of(context).colorScheme;
-    final missing = [
-      if (!agentReady) 'agent',
-      if (!signalReady) 'signal',
-    ].join(' / ');
+    final missing = [if (!agentReady) 'agent', if (!signalReady) 'signal'].join(' / ');
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -155,10 +130,7 @@ class WizardCoreMissingBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          TextButton(
-            onPressed: onOpenSettings,
-            child: Text(i18n.pick('前往设置', 'Open Settings')),
-          ),
+          TextButton(onPressed: onOpenSettings, child: Text(i18n.pick('前往设置', 'Open Settings'))),
         ],
       ),
     );
@@ -169,11 +141,7 @@ class WizardProbeStatusBox extends StatelessWidget {
   final bool reachable;
   final String message;
 
-  const WizardProbeStatusBox({
-    super.key,
-    required this.reachable,
-    required this.message,
-  });
+  const WizardProbeStatusBox({super.key, required this.reachable, required this.message});
 
   @override
   Widget build(BuildContext context) {
@@ -189,9 +157,7 @@ class WizardProbeStatusBox extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            reachable
-                ? Icons.check_circle_outline_rounded
-                : Icons.wifi_off_rounded,
+            reachable ? Icons.check_circle_outline_rounded : Icons.wifi_off_rounded,
             size: 17,
             color: reachable ? Colors.green.shade700 : cs.onErrorContainer,
           ),

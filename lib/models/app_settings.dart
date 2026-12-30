@@ -1,14 +1,6 @@
-enum CloseAction {
-  minimizeToTray,
-  exitApp,
-  prompt,
-}
+enum CloseAction { minimizeToTray, exitApp, prompt }
 
-enum AppThemePreference {
-  system,
-  light,
-  dark,
-}
+enum AppThemePreference { system, light, dark }
 
 class AppSettings {
   CloseAction closeAction;
@@ -42,20 +34,20 @@ class AppSettings {
   });
 
   Map<String, dynamic> toJson() => {
-        'close_action': closeAction.name,
-        'start_on_boot': startOnBoot,
-        'locale': locale,
-        'font_scale': fontScale,
-        'auto_dpi': autoDpi,
-        'custom_dpi_scale': customDpiScale,
-        'github_mirror': githubMirror,
-        'theme_mode': themeMode.name,
-        'onboarding_completed': onboardingCompleted,
-        if (windowWidth != null) 'window_width': windowWidth,
-        if (windowHeight != null) 'window_height': windowHeight,
-        if (windowX != null) 'window_x': windowX,
-        if (windowY != null) 'window_y': windowY,
-      };
+    'close_action': closeAction.name,
+    'start_on_boot': startOnBoot,
+    'locale': locale,
+    'font_scale': fontScale,
+    'auto_dpi': autoDpi,
+    'custom_dpi_scale': customDpiScale,
+    'github_mirror': githubMirror,
+    'theme_mode': themeMode.name,
+    'onboarding_completed': onboardingCompleted,
+    if (windowWidth != null) 'window_width': windowWidth,
+    if (windowHeight != null) 'window_height': windowHeight,
+    if (windowX != null) 'window_x': windowX,
+    if (windowY != null) 'window_y': windowY,
+  };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     final width = (json['window_width'] as num?)?.toDouble();

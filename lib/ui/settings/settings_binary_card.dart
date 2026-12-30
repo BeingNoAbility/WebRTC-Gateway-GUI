@@ -49,10 +49,7 @@ class SettingsBinaryCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   i18n.pick('核心可执行程序管理', 'Core Binary Management'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -72,10 +69,7 @@ class SettingsBinaryCard extends StatelessWidget {
               detectedVersion: detectedAgentVersion,
               isValid: agentValid,
               customPath: customAgentPath,
-              defaultLabel: i18n.pick(
-                '默认使用内置核心 (bin/agent)',
-                'Built-in binary (bin/agent)',
-              ),
+              defaultLabel: i18n.pick('默认使用内置核心 (bin/agent)', 'Built-in binary (bin/agent)'),
               resetTooltip: i18n.pick('恢复内置 agent', 'Reset to built-in'),
               onChoose: onChooseAgent,
               onReset: onResetAgent,
@@ -88,10 +82,7 @@ class SettingsBinaryCard extends StatelessWidget {
               detectedVersion: detectedSignalVersion,
               isValid: signalValid,
               customPath: customSignalPath,
-              defaultLabel: i18n.pick(
-                '默认使用内置信令 (bin/signal)',
-                'Built-in binary (bin/signal)',
-              ),
+              defaultLabel: i18n.pick('默认使用内置信令 (bin/signal)', 'Built-in binary (bin/signal)'),
               resetTooltip: i18n.pick('恢复内置 signal', 'Reset to built-in'),
               onChoose: onChooseSignal,
               onReset: onResetSignal,
@@ -150,25 +141,17 @@ class _BinaryEntryBox extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
               ),
               if (detectedVersion != null)
                 Chip(
                   avatar: Icon(
-                    isValid
-                        ? Icons.verified_rounded
-                        : Icons.error_outline_rounded,
+                    isValid ? Icons.verified_rounded : Icons.error_outline_rounded,
                     size: 14,
                     color: isValid ? Colors.green : Colors.redAccent,
                   ),
-                  label: Text(
-                    detectedVersion!,
-                    style: const TextStyle(fontSize: 11),
-                  ),
+                  label: Text(detectedVersion!, style: const TextStyle(fontSize: 11)),
                   visualDensity: VisualDensity.compact,
                 ),
             ],
@@ -178,16 +161,11 @@ class _BinaryEntryBox extends StatelessWidget {
             children: [
               Expanded(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     border: Border.all(color: colorScheme.outlineVariant),
                     borderRadius: BorderRadius.circular(8),
-                    color: colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.3,
-                    ),
+                    color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
                   ),
                   child: Text(
                     customPath ?? defaultLabel,
@@ -211,10 +189,7 @@ class _BinaryEntryBox extends StatelessWidget {
                 const SizedBox(width: 6),
                 IconButton(
                   tooltip: resetTooltip,
-                  icon: const Icon(
-                    Icons.restore_rounded,
-                    color: Colors.orangeAccent,
-                  ),
+                  icon: const Icon(Icons.restore_rounded, color: Colors.orangeAccent),
                   onPressed: onReset,
                 ),
               ],

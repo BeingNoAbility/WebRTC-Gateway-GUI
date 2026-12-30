@@ -133,8 +133,7 @@ class ConfigCryptoService {
   static const int maxCiphertextBase64Length = 14 * 1024 * 1024;
   static const int _maxSmallFieldBase64Length = 64;
 
-  static bool isEncryptedEnvelope(Map<dynamic, dynamic> map) =>
-      map['format'] == envelopeFormat;
+  static bool isEncryptedEnvelope(Map<dynamic, dynamic> map) => map['format'] == envelopeFormat;
 
   static String buildAadString({
     required int memoryKib,
@@ -151,10 +150,7 @@ class ConfigCryptoService {
       return l10n.pick('请输入加密口令', 'Please enter an encryption passphrase.');
     }
     if (passphrase != passphrase.trim()) {
-      return l10n.pick(
-        '口令首尾不能包含空白字符',
-        'Passphrase must not start or end with whitespace.',
-      );
+      return l10n.pick('口令首尾不能包含空白字符', 'Passphrase must not start or end with whitespace.');
     }
     if (passphrase.runes.length < minPassphraseRunes) {
       return l10n.pick(
@@ -171,80 +167,52 @@ class ConfigCryptoService {
     required int parallelism,
   }) {
     if (memoryKib < minMemoryKib || memoryKib > maxMemoryKib) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported Argon2id memory_kib parameter.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported Argon2id memory_kib parameter.');
     }
     if (iterations < minIterations || iterations > maxIterations) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported Argon2id iterations parameter.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported Argon2id iterations parameter.');
     }
     if (parallelism < minParallelism || parallelism > maxParallelism) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported Argon2id parallelism parameter.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported Argon2id parallelism parameter.');
     }
     if (memoryKib * iterations > maxMemoryIterationsProduct) {
-      throw const EncryptedConfigFormatException(
-        'Argon2id cost exceeds safety limit.',
-      );
+      throw const EncryptedConfigFormatException('Argon2id cost exceeds safety limit.');
     }
   }
 
   /// Validates the outer JSON/YAML envelope structure, base64 lengths, decoded
   /// byte lengths, and Argon2id DoS bounds before prompting for a passphrase.
-  static ParsedEncryptedEnvelope parseAndValidateEnvelope(
-    Map<dynamic, dynamic> rawMap,
-  ) {
+  static ParsedEncryptedEnvelope parseAndValidateEnvelope(Map<dynamic, dynamic> rawMap) {
     if (!rawMap.keys.every((k) => k is String)) {
-      throw const EncryptedConfigFormatException(
-        'Encrypted bundle header must use string keys.',
-      );
+      throw const EncryptedConfigFormatException('Encrypted bundle header must use string keys.');
     }
     final map = Map<String, dynamic>.from(rawMap);
     if (map['format'] != envelopeFormat) {
-      throw const EncryptedConfigFormatException(
-        'Unrecognized encrypted bundle format.',
-      );
+      throw const EncryptedConfigFormatException('Unrecognized encrypted bundle format.');
     }
     final version = map['version'];
     if (version is! int || version != envelopeVersion) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported encrypted bundle version.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported encrypted bundle version.');
     }
     if (map['kdf'] != kdfName) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported encrypted bundle KDF.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported encrypted bundle KDF.');
     }
     if (map['cipher'] != cipherName) {
-      throw const EncryptedConfigFormatException(
-        'Unsupported encrypted bundle cipher.',
-      );
+      throw const EncryptedConfigFormatException('Unsupported encrypted bundle cipher.');
     }
 
     final rawKdfParams = map['kdf_params'];
     if (rawKdfParams is! Map || !rawKdfParams.keys.every((k) => k is String)) {
-      throw const EncryptedConfigFormatException(
-        'Missing or invalid kdf_params object.',
-      );
+      throw const EncryptedConfigFormatException('Missing or invalid kdf_params object.');
     }
     final kdfParams = Map<String, dynamic>.from(rawKdfParams);
     final memoryKib = kdfParams['memory_kib'];
     final iterations = kdfParams['iterations'];
     final parallelism = kdfParams['parallelism'];
     if (memoryKib is! int || iterations is! int || parallelism is! int) {
-      throw const EncryptedConfigFormatException(
-        'Argon2id parameters must be integers.',
-      );
+      throw const EncryptedConfigFormatException('Argon2id parameters must be integers.');
     }
-    _validateKdfParams(
-      memoryKib: memoryKib,
-      iterations: iterations,
-      parallelism: parallelism,
-    );
+    _validateKdfParams(memoryKib: memoryKib, iterations: iterations, parallelism: parallelism);
 
     final saltB64 = map['salt'];
     final nonceB64 = map['nonce'];
@@ -264,15 +232,10 @@ class ConfigCryptoService {
         nonceB64.length > _maxSmallFieldBase64Length ||
         macB64.isEmpty ||
         macB64.length > _maxSmallFieldBase64Length) {
-      throw const EncryptedConfigFormatException(
-        'Invalid salt, nonce, or mac field size.',
-      );
+      throw const EncryptedConfigFormatException('Invalid salt, nonce, or mac field size.');
     }
-    if (ciphertextB64.isEmpty ||
-        ciphertextB64.length > maxCiphertextBase64Length) {
-      throw const EncryptedConfigFormatException(
-        'Invalid ciphertext field size.',
-      );
+    if (ciphertextB64.isEmpty || ciphertextB64.length > maxCiphertextBase64Length) {
+      throw const EncryptedConfigFormatException('Invalid ciphertext field size.');
     }
 
     final Uint8List salt;
@@ -285,30 +248,20 @@ class ConfigCryptoService {
       ciphertext = base64Decode(ciphertextB64);
       mac = base64Decode(macB64);
     } on FormatException {
-      throw const EncryptedConfigFormatException(
-        'Invalid base64 encoding in encrypted bundle.',
-      );
+      throw const EncryptedConfigFormatException('Invalid base64 encoding in encrypted bundle.');
     }
 
     if (salt.length != saltLength) {
-      throw const EncryptedConfigFormatException(
-        'Salt must be exactly 16 bytes.',
-      );
+      throw const EncryptedConfigFormatException('Salt must be exactly 16 bytes.');
     }
     if (nonce.length != nonceLength) {
-      throw const EncryptedConfigFormatException(
-        'Nonce must be exactly 12 bytes.',
-      );
+      throw const EncryptedConfigFormatException('Nonce must be exactly 12 bytes.');
     }
     if (mac.length != macLength) {
-      throw const EncryptedConfigFormatException(
-        'MAC must be exactly 16 bytes.',
-      );
+      throw const EncryptedConfigFormatException('MAC must be exactly 16 bytes.');
     }
     if (ciphertext.isEmpty) {
-      throw const EncryptedConfigFormatException(
-        'Ciphertext must not be empty.',
-      );
+      throw const EncryptedConfigFormatException('Ciphertext must not be empty.');
     }
 
     return ParsedEncryptedEnvelope(
@@ -345,17 +298,12 @@ class ConfigCryptoService {
     if (passError != null) {
       throw FormatException(passError);
     }
-    if (bundle.containsKey('protected_secrets') ||
-        isEncryptedEnvelope(bundle)) {
+    if (bundle.containsKey('protected_secrets') || isEncryptedEnvelope(bundle)) {
       throw const EncryptedConfigFormatException(
         'Cannot encrypt a DPAPI-protected or already encrypted payload.',
       );
     }
-    _validateKdfParams(
-      memoryKib: memoryKib,
-      iterations: iterations,
-      parallelism: parallelism,
-    );
+    _validateKdfParams(memoryKib: memoryKib, iterations: iterations, parallelism: parallelism);
 
     final plaintext = utf8.encode(jsonEncode(bundle));
     final salt = _randomBytes(saltLength);
@@ -380,11 +328,7 @@ class ConfigCryptoService {
       'format': envelopeFormat,
       'version': envelopeVersion,
       'kdf': kdfName,
-      'kdf_params': {
-        'memory_kib': memoryKib,
-        'iterations': iterations,
-        'parallelism': parallelism,
-      },
+      'kdf_params': {'memory_kib': memoryKib, 'iterations': iterations, 'parallelism': parallelism},
       'cipher': cipherName,
       'salt': base64Encode(salt),
       'nonce': base64Encode(nonce),
@@ -401,9 +345,7 @@ class ConfigCryptoService {
     String passphrase,
   ) async {
     if (passphrase.isEmpty) {
-      throw const EncryptedConfigAuthException(
-        'Passphrase must not be empty.',
-      );
+      throw const EncryptedConfigAuthException('Passphrase must not be empty.');
     }
 
     final plaintextBytes = await _runDecryptInIsolate((
@@ -422,9 +364,7 @@ class ConfigCryptoService {
       final jsonText = utf8.decode(plaintextBytes);
       decoded = jsonDecode(jsonText);
     } on FormatException {
-      throw const EncryptedConfigFormatException(
-        'Decrypted payload is not valid UTF-8 JSON.',
-      );
+      throw const EncryptedConfigFormatException('Decrypted payload is not valid UTF-8 JSON.');
     } finally {
       plaintextBytes.fillRange(0, plaintextBytes.length, 0);
     }
@@ -458,33 +398,24 @@ class ConfigCryptoService {
   }
 
   /// Parses, validates, and decrypts an `.enc.json` document string.
-  static Future<Map<String, dynamic>> decryptBundleJson(
-    String jsonText,
-    String passphrase,
-  ) {
+  static Future<Map<String, dynamic>> decryptBundleJson(String jsonText, String passphrase) {
     final Object? decoded;
     try {
       decoded = jsonDecode(jsonText);
     } on FormatException {
-      throw const EncryptedConfigFormatException(
-        'Invalid encrypted bundle JSON.',
-      );
+      throw const EncryptedConfigFormatException('Invalid encrypted bundle JSON.');
     }
     if (decoded is! Map) {
-      throw const EncryptedConfigFormatException(
-        'Encrypted bundle root must be a JSON object.',
-      );
+      throw const EncryptedConfigFormatException('Encrypted bundle root must be a JSON object.');
     }
     return decryptBundleMap(decoded, passphrase);
   }
 
-  static Future<_EncryptWorkerOutput> _runEncryptInIsolate(
-    _EncryptWorkerInput input,
-  ) => Isolate.run(() => _encryptWorker(input));
+  static Future<_EncryptWorkerOutput> _runEncryptInIsolate(_EncryptWorkerInput input) =>
+      Isolate.run(() => _encryptWorker(input));
 
-  static Future<Uint8List> _runDecryptInIsolate(
-    _DecryptWorkerInput input,
-  ) => Isolate.run(() => _decryptWorker(input));
+  static Future<Uint8List> _runDecryptInIsolate(_DecryptWorkerInput input) =>
+      Isolate.run(() => _decryptWorker(input));
 }
 
 Future<Uint8List> _deriveArgon2idKeyBytes({
@@ -511,10 +442,7 @@ Future<Uint8List> _deriveArgon2idKeyBytes({
     buffer: scratchBlocks.buffer,
   );
   try {
-    final derived = await state.deriveKeyBytes(
-      password: passwordBytes,
-      nonce: salt,
-    );
+    final derived = await state.deriveKeyBytes(password: passwordBytes, nonce: salt);
     return derived is Uint8List ? derived : Uint8List.fromList(derived);
   } finally {
     scratchBlocks.fillRange(0, scratchBlocks.length, 0);
@@ -534,10 +462,7 @@ Future<_EncryptWorkerOutput> _encryptWorker(_EncryptWorkerInput input) async {
       iterations: input.iterations,
       parallelism: input.parallelism,
     );
-    derivedKeyData = SecretKeyData(
-      rawKeyBytes,
-      overwriteWhenDestroyed: true,
-    );
+    derivedKeyData = SecretKeyData(rawKeyBytes, overwriteWhenDestroyed: true);
     final aad = utf8.encode(
       ConfigCryptoService.buildAadString(
         memoryKib: input.memoryKib,
@@ -552,10 +477,7 @@ Future<_EncryptWorkerOutput> _encryptWorker(_EncryptWorkerInput input) async {
       nonce: input.nonce,
       aad: aad,
     );
-    return (
-      ciphertext: Uint8List.fromList(box.cipherText),
-      mac: Uint8List.fromList(box.mac.bytes),
-    );
+    return (ciphertext: Uint8List.fromList(box.cipherText), mac: Uint8List.fromList(box.mac.bytes));
   } finally {
     input.plaintext.fillRange(0, input.plaintext.length, 0);
     passwordBytes.fillRange(0, passwordBytes.length, 0);
@@ -576,10 +498,7 @@ Future<Uint8List> _decryptWorker(_DecryptWorkerInput input) async {
       iterations: input.iterations,
       parallelism: input.parallelism,
     );
-    derivedKeyData = SecretKeyData(
-      rawKeyBytes,
-      overwriteWhenDestroyed: true,
-    );
+    derivedKeyData = SecretKeyData(rawKeyBytes, overwriteWhenDestroyed: true);
     final aad = utf8.encode(
       ConfigCryptoService.buildAadString(
         memoryKib: input.memoryKib,
@@ -588,25 +507,15 @@ Future<Uint8List> _decryptWorker(_DecryptWorkerInput input) async {
       ),
     );
     final cipher = AesGcm.with256bits();
-    final box = SecretBox(
-      input.ciphertext,
-      nonce: input.nonce,
-      mac: Mac(input.mac),
-    );
-    final clear = await cipher.decrypt(
-      box,
-      secretKey: derivedKeyData,
-      aad: aad,
-    );
+    final box = SecretBox(input.ciphertext, nonce: input.nonce, mac: Mac(input.mac));
+    final clear = await cipher.decrypt(box, secretKey: derivedKeyData, aad: aad);
     final result = Uint8List.fromList(clear);
     if (clear is Uint8List) {
       clear.fillRange(0, clear.length, 0);
     }
     return result;
   } on SecretBoxAuthenticationError {
-    throw const EncryptedConfigAuthException(
-      'Incorrect passphrase or corrupted encrypted bundle.',
-    );
+    throw const EncryptedConfigAuthException('Incorrect passphrase or corrupted encrypted bundle.');
   } finally {
     passwordBytes.fillRange(0, passwordBytes.length, 0);
     derivedKeyData?.destroy();

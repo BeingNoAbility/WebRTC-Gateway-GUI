@@ -13,11 +13,7 @@ class SignalLogPanel extends StatefulWidget {
   final AppState state;
   final AgentRuntimeState runtime;
 
-  const SignalLogPanel({
-    super.key,
-    required this.state,
-    required this.runtime,
-  });
+  const SignalLogPanel({super.key, required this.state, required this.runtime});
 
   @override
   State<SignalLogPanel> createState() => _SignalLogPanelState();
@@ -60,17 +56,11 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.receipt_long_rounded,
-                      color: Color(0xFF6366F1),
-                    ),
+                    const Icon(Icons.receipt_long_rounded, color: Color(0xFF6366F1)),
                     const SizedBox(width: 8),
                     Text(
                       i18n.pick('信令服务实时日志', 'Signal Live Logs'),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                     ),
                     const Spacer(),
                     IconButton(
@@ -83,23 +73,16 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
                             : Icons.play_circle_outline_rounded,
                         color: _autoScroll ? null : Colors.orangeAccent,
                       ),
-                      onPressed: () =>
-                          setState(() => _autoScroll = !_autoScroll),
+                      onPressed: () => setState(() => _autoScroll = !_autoScroll),
                     ),
                     IconButton(
                       tooltip: i18n.pick('复制信令日志', 'Copy Signal Logs'),
                       icon: const Icon(Icons.copy_all_rounded),
                       onPressed: () {
-                        unawaited(
-                          Clipboard.setData(
-                            ClipboardData(text: logs.join('\n')),
-                          ),
-                        );
+                        unawaited(Clipboard.setData(ClipboardData(text: logs.join('\n'))));
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text(
-                              i18n.pick('已复制信令日志到剪贴板', 'Copied to clipboard'),
-                            ),
+                            content: Text(i18n.pick('已复制信令日志到剪贴板', 'Copied to clipboard')),
                             duration: const Duration(seconds: 1),
                           ),
                         );
@@ -160,30 +143,23 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
                                 ParsedLogLevel.warn => const Color(0xFFFBBF24),
                                 ParsedLogLevel.debug => const Color(0xFF60A5FA),
                                 ParsedLogLevel.info || ParsedLogLevel.unknown =>
-                                  (line.contains('listening') ||
-                                          line.contains('registered'))
+                                  (line.contains('listening') || line.contains('registered'))
                                       ? const Color(0xFF38BDF8)
                                       : const Color(0xFFE2E8F0),
                               };
                               return InkWell(
                                 borderRadius: BorderRadius.circular(6),
                                 onTap: () {
-                                  unawaited(
-                                    Clipboard.setData(ClipboardData(text: line)),
-                                  );
+                                  unawaited(Clipboard.setData(ClipboardData(text: line)));
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: Text(
-                                        i18n.pick('已复制该行日志', 'Copied log line'),
-                                      ),
+                                      content: Text(i18n.pick('已复制该行日志', 'Copied log line')),
                                       duration: const Duration(seconds: 1),
                                     ),
                                   );
                                 },
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 1.5,
-                                  ),
+                                  padding: const EdgeInsets.symmetric(vertical: 1.5),
                                   child: Text(
                                     line,
                                     style: TextStyle(

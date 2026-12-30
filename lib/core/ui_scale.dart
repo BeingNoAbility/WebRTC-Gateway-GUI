@@ -17,17 +17,13 @@ class UiScaleTheme extends ThemeExtension<UiScaleTheme> {
   EdgeInsets insetsAll(double value) => EdgeInsets.all(value * scale);
 
   EdgeInsets insetsSymmetric({double horizontal = 0, double vertical = 0}) =>
-      EdgeInsets.symmetric(
-        horizontal: horizontal * scale,
-        vertical: vertical * scale,
-      );
+      EdgeInsets.symmetric(horizontal: horizontal * scale, vertical: vertical * scale);
 
   static double of(BuildContext context) =>
       Theme.of(context).extension<UiScaleTheme>()?.scale ?? 1.0;
 
   @override
-  UiScaleTheme copyWith({double? scale}) =>
-      UiScaleTheme(scale: scale ?? this.scale);
+  UiScaleTheme copyWith({double? scale}) => UiScaleTheme(scale: scale ?? this.scale);
 
   @override
   UiScaleTheme lerp(covariant ThemeExtension<UiScaleTheme>? other, double t) {
@@ -58,10 +54,7 @@ double computeEffectiveTextScale({
 ThemeData applyAdaptiveUiScale(ThemeData base, double uiScale) {
   final s = uiScale.clamp(0.75, 2.0);
   final density = computeAdaptiveVisualDensity(s);
-  final buttonPadding = EdgeInsets.symmetric(
-    horizontal: 16 * s,
-    vertical: 10 * s,
-  );
+  final buttonPadding = EdgeInsets.symmetric(horizontal: 16 * s, vertical: 10 * s);
   final buttonMinSize = Size(64 * s, 40 * s);
 
   return base.copyWith(
@@ -70,28 +63,16 @@ ThemeData applyAdaptiveUiScale(ThemeData base, double uiScale) {
     primaryIconTheme: base.primaryIconTheme.copyWith(size: 24.0 * s),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
       isDense: s < 0.95,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: 12 * s,
-        vertical: 14 * s,
-      ),
+      contentPadding: EdgeInsets.symmetric(horizontal: 12 * s, vertical: 14 * s),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        padding: buttonPadding,
-        minimumSize: buttonMinSize,
-      ),
+      style: FilledButton.styleFrom(padding: buttonPadding, minimumSize: buttonMinSize),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        padding: buttonPadding,
-        minimumSize: buttonMinSize,
-      ),
+      style: OutlinedButton.styleFrom(padding: buttonPadding, minimumSize: buttonMinSize),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        padding: buttonPadding,
-        minimumSize: buttonMinSize,
-      ),
+      style: ElevatedButton.styleFrom(padding: buttonPadding, minimumSize: buttonMinSize),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -100,9 +81,7 @@ ThemeData applyAdaptiveUiScale(ThemeData base, double uiScale) {
       ),
     ),
     listTileTheme: base.listTileTheme.copyWith(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10 * s),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10 * s)),
       horizontalTitleGap: 14 * s,
       minVerticalPadding: 6 * s,
     ),

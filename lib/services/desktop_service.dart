@@ -131,22 +131,9 @@ class DesktopService with TrayListener, WindowListener {
       final exeDir = p.dirname(Platform.resolvedExecutable);
       final candidates = [
         p.join(exeDir, 'app_icon.ico'),
-        p.join(
-          exeDir,
-          'data',
-          'flutter_assets',
-          'assets',
-          'icons',
-          'app_icon.ico',
-        ),
+        p.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'app_icon.ico'),
         p.join(Directory.current.path, 'assets', 'icons', 'app_icon.ico'),
-        p.join(
-          Directory.current.path,
-          'windows',
-          'runner',
-          'resources',
-          'app_icon.ico',
-        ),
+        p.join(Directory.current.path, 'windows', 'runner', 'resources', 'app_icon.ico'),
       ];
       for (final candidate in candidates) {
         if (File(candidate).existsSync()) {
@@ -160,10 +147,7 @@ class DesktopService with TrayListener, WindowListener {
         final tempDir = await getTemporaryDirectory();
         final file = File(p.join(tempDir.path, 'webrtc_gateway_tray.ico'));
         await file.writeAsBytes(
-          byteData.buffer.asUint8List(
-            byteData.offsetInBytes,
-            byteData.lengthInBytes,
-          ),
+          byteData.buffer.asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
         );
         _cachedTrayIconPath = file.path;
         return file.path;
@@ -176,16 +160,13 @@ class DesktopService with TrayListener, WindowListener {
     }
   }
 
-  static ({String tooltip, Menu menu}) _buildTrayContent(
-    _TraySnapshot snapshot,
-  ) {
+  static ({String tooltip, Menu menu}) _buildTrayContent(_TraySnapshot snapshot) {
     final isEnglish = snapshot.locale == 'en';
     String pick(String zh, String en) => isEnglish ? en : zh;
 
     final signalStatus = snapshot.signalStatus;
     final isSignalRunning = signalStatus == ProcessStatus.running;
-    final canStopSignal =
-        isSignalRunning || signalStatus == ProcessStatus.starting;
+    final canStopSignal = isSignalRunning || signalStatus == ProcessStatus.starting;
     final runningNodes = snapshot.runningCount;
     final profilesCount = snapshot.profilesCount;
     final hasStoppableAgents = snapshot.hasStoppableAgents;
@@ -208,10 +189,7 @@ class DesktopService with TrayListener, WindowListener {
       MenuItem.separator(),
       MenuItem(
         key: 'start_all',
-        label: pick(
-          '启动全部穿透节点 ($profilesCount 个)',
-          'Start All Agents ($profilesCount)',
-        ),
+        label: pick('启动全部穿透节点 ($profilesCount 个)', 'Start All Agents ($profilesCount)'),
         disabled: profilesCount == 0 || runningNodes == profilesCount,
       ),
       MenuItem(
@@ -230,18 +208,10 @@ class DesktopService with TrayListener, WindowListener {
     ];
 
     if (isSignalRunning) {
-      menuItems.add(
-        MenuItem(
-          key: 'open_web',
-          label: pick('打开 Web 门户控制台', 'Open Web Portal'),
-        ),
-      );
+      menuItems.add(MenuItem(key: 'open_web', label: pick('打开 Web 门户控制台', 'Open Web Portal')));
     }
 
-    menuItems.addAll([
-      MenuItem.separator(),
-      MenuItem(key: 'exit', label: pick('退出程序', 'Exit')),
-    ]);
+    menuItems.addAll([MenuItem.separator(), MenuItem(key: 'exit', label: pick('退出程序', 'Exit'))]);
 
     return (tooltip: tooltip, menu: Menu(items: menuItems));
   }
@@ -446,8 +416,7 @@ class DesktopService with TrayListener, WindowListener {
       case 'stop_all':
         await appState.stopAllAgents();
       case 'toggle_signal':
-        if (appState.isSignalRunning() ||
-            appState.signalState.status == ProcessStatus.starting) {
+        if (appState.isSignalRunning() || appState.signalState.status == ProcessStatus.starting) {
           await appState.stopSignalServer();
         } else {
           await appState.startSignalServer();

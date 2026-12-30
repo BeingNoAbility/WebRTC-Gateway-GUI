@@ -80,10 +80,7 @@ class AgentAdvancedSection extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         border: Border.all(
-          color: Theme.of(context)
-              .colorScheme
-              .outlineVariant
-              .withValues(alpha: 0.6),
+          color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6),
         ),
         borderRadius: BorderRadius.circular(12),
       ),
@@ -93,11 +90,7 @@ class AgentAdvancedSection extends StatelessWidget {
           initiallyExpanded: false,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           childrenPadding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-          leading: Icon(
-            Icons.tune_rounded,
-            size: 18,
-            color: Theme.of(context).colorScheme.primary,
-          ),
+          leading: Icon(Icons.tune_rounded, size: 18, color: Theme.of(context).colorScheme.primary),
           title: Text(
             i18n.pick(
               '高级配置（节点身份、并发隔离、STUN/TURN 与核心覆盖）',
@@ -122,9 +115,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: allowInsecureSignal,
-              onChanged: readOnly
-                  ? null
-                  : (v) => onAllowInsecureSignalChanged(v ?? false),
+              onChanged: readOnly ? null : (v) => onAllowInsecureSignalChanged(v ?? false),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -142,9 +133,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: forceRekey,
-              onChanged: readOnly
-                  ? null
-                  : (v) => onForceRekeyChanged(v ?? false),
+              onChanged: readOnly ? null : (v) => onForceRekeyChanged(v ?? false),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -162,9 +151,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: ephemeralIdentity,
-              onChanged: readOnly
-                  ? null
-                  : (v) => onEphemeralIdentityChanged(v ?? false),
+              onChanged: readOnly ? null : (v) => onEphemeralIdentityChanged(v ?? false),
             ),
             const SizedBox(height: 8),
             Row(
@@ -195,8 +182,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton(
-                  onPressed:
-                      readOnly || ephemeralIdentity ? null : onPickIdentityKey,
+                  onPressed: readOnly || ephemeralIdentity ? null : onPickIdentityKey,
                   child: Text(i18n.t('common_browse')),
                 ),
               ],
@@ -235,8 +221,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
               ],
             ),
-            if (allowInsecureSignal ||
-                (mode == TunnelMode.target && insecureTarget)) ...[
+            if (allowInsecureSignal || (mode == TunnelMode.target && insecureTarget)) ...[
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.all(10),
@@ -246,11 +231,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.gpp_maybe_outlined,
-                      color: Colors.orange,
-                      size: 18,
-                    ),
+                    const Icon(Icons.gpp_maybe_outlined, color: Colors.orange, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -272,10 +253,7 @@ class AgentAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('并发限制与浏览器隔离', 'Limits & Browser Isolation'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 8),
@@ -314,9 +292,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
               ),
               value: crossOriginIsolated,
-              onChanged: readOnly
-                  ? null
-                  : (v) => onCrossOriginIsolatedChanged(v ?? false),
+              onChanged: readOnly ? null : (v) => onCrossOriginIsolatedChanged(v ?? false),
             ),
             const SizedBox(height: 16),
             const Divider(),
@@ -325,10 +301,7 @@ class AgentAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('网络穿越与 STUN/TURN', 'Network & ICE Traversal'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 6),
@@ -366,8 +339,7 @@ class AgentAdvancedSection extends StatelessWidget {
                 ),
                 border: const OutlineInputBorder(),
               ),
-              validator: (v) =>
-                  GatewayValidators.validateStunServers(v, i18n: i18n),
+              validator: (v) => GatewayValidators.validateStunServers(v, i18n: i18n),
             ),
             const SizedBox(height: 12),
             AdaptiveFieldRow(
@@ -379,15 +351,11 @@ class AgentAdvancedSection extends StatelessWidget {
                   controller: turnUrlCtrl,
                   enabled: !readOnly,
                   decoration: InputDecoration(
-                    labelText: i18n.pick(
-                      'TURN 中继 URL (-turn-url)',
-                      'TURN URL (-turn-url)',
-                    ),
+                    labelText: i18n.pick('TURN 中继 URL (-turn-url)', 'TURN URL (-turn-url)'),
                     hintText: 'turn:relay.example.com:3478?transport=udp',
                     border: const OutlineInputBorder(),
                   ),
-                  validator: (v) =>
-                      GatewayValidators.validateTurnUrl(v, i18n: i18n),
+                  validator: (v) => GatewayValidators.validateTurnUrl(v, i18n: i18n),
                 ),
                 TextFormField(
                   controller: turnUserCtrl,
@@ -397,8 +365,7 @@ class AgentAdvancedSection extends StatelessWidget {
                     border: const OutlineInputBorder(),
                   ),
                   validator: (v) {
-                    if (turnUrlCtrl.text.trim().isNotEmpty &&
-                        (v ?? '').trim().isEmpty) {
+                    if (turnUrlCtrl.text.trim().isNotEmpty && (v ?? '').trim().isEmpty) {
                       return i18n.pick('配置 TURN 时须填写用户名', 'Required with TURN URL');
                     }
                     return null;
@@ -413,9 +380,7 @@ class AgentAdvancedSection extends StatelessWidget {
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        showTurnPass
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
+                        showTurnPass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                         size: 18,
                       ),
                       onPressed: onToggleShowTurnPass,
@@ -438,10 +403,7 @@ class AgentAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('日志输出（v5.1+ 核心生效）', 'Logging (v5.1+ core)'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 4),
@@ -502,10 +464,7 @@ class AgentAdvancedSection extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: Text(
                 i18n.pick('专属核心覆盖', 'Custom Binary Override'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
               ),
             ),
             const SizedBox(height: 8),

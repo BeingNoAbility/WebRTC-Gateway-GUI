@@ -15,11 +15,7 @@ import '../../state/app_state.dart';
 
 enum ConfigExportKind { fullBundle, agentYaml, signalYaml }
 
-enum ConfigExportSecurityMode {
-  sanitized,
-  encryptedBundle,
-  plaintextWithSecrets,
-}
+enum ConfigExportSecurityMode { sanitized, encryptedBundle, plaintextWithSecrets }
 
 class ConfigExportPayload {
   final String fileName;
@@ -35,12 +31,11 @@ class ConfigExportPayload {
   });
 }
 
-typedef ConfigSaveFileCallback =
-    Future<Uri?> Function({
-      required String dialogTitle,
-      required String fileName,
-      required Uint8List bytes,
-    });
+typedef ConfigSaveFileCallback = Future<Uri?> Function({
+  required String dialogTitle,
+  required String fileName,
+  required Uint8List bytes,
+});
 
 typedef ConfigPickFileCallback = Future<String?> Function();
 typedef ConfigChmodCallback = Future<bool> Function(String filePath);
@@ -57,15 +52,9 @@ Future<bool> showConfigExportDialog(
   Argon2idParams kdfParams = Argon2idParams.defaultParams,
 }) async {
   final i18n = AppI18n();
-  if (kind == ConfigExportKind.agentYaml &&
-      fixedProfile == null &&
-      state.profiles.isEmpty) {
+  if (kind == ConfigExportKind.agentYaml && fixedProfile == null && state.profiles.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          i18n.pick('当前暂无穿透节点，请先添加节点', 'No agents available to export.'),
-        ),
-      ),
+      SnackBar(content: Text(i18n.pick('当前暂无穿透节点，请先添加节点', 'No agents available to export.'))),
     );
     return false;
   }
@@ -96,9 +85,7 @@ Future<bool> showConfigExportDialog(
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.redAccent,
-          content: Text(
-            i18n.pick('保存导出文件失败：$error', 'Failed to save exported file: $error'),
-          ),
+          content: Text(i18n.pick('保存导出文件失败：$error', 'Failed to save exported file: $error')),
         ),
       );
     }
@@ -117,8 +104,7 @@ Future<bool> showConfigExportDialog(
   Color? snackColor;
   if (payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets) {
     if (!Platform.isWindows) {
-      final chmodFn =
-          applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
+      final chmodFn = applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
       final chmodOk = filePath != null && await chmodFn(filePath);
       if (!context.mounted) return true;
       if (chmodOk) {
@@ -148,15 +134,11 @@ Future<bool> showConfigExportDialog(
     );
   } else {
     if (!context.mounted) return true;
-    message = i18n.pick(
-      '已成功导出到: $displayPath',
-      'Exported to: $displayPath',
-    );
+    message = i18n.pick('已成功导出到: $displayPath', 'Exported to: $displayPath');
   }
 
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(backgroundColor: snackColor, content: Text(message)),
-  );
+  ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(backgroundColor: snackColor, content: Text(message)));
   return true;
 }
 
@@ -195,9 +177,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     super.initState();
     _selectedProfileId =
         widget.fixedProfile?.id ??
-        (widget.state.profiles.isNotEmpty
-            ? widget.state.profiles.first.id
-            : null);
+        (widget.state.profiles.isNotEmpty ? widget.state.profiles.first.id : null);
   }
 
   @override
@@ -238,11 +218,9 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     }
     return switch (_mode) {
       ConfigExportSecurityMode.sanitized => true,
-      ConfigExportSecurityMode.plaintextWithSecrets =>
-        _acknowledgePlaintextRisk,
+      ConfigExportSecurityMode.plaintextWithSecrets => _acknowledgePlaintextRisk,
       ConfigExportSecurityMode.encryptedBundle =>
-        ConfigCryptoService.validateExportPassphrase(_passphraseCtrl.text) ==
-                null &&
+        ConfigCryptoService.validateExportPassphrase(_passphraseCtrl.text) == null &&
             _confirmCtrl.text == _passphraseCtrl.text,
     };
   }
@@ -250,8 +228,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
   Future<void> _submit() async {
     if (!_canConfirm) return;
     final i18n = AppI18n();
-    final includeSecrets =
-        _mode == ConfigExportSecurityMode.plaintextWithSecrets;
+    final includeSecrets = _mode == ConfigExportSecurityMode.plaintextWithSecrets;
 
     if (_mode == ConfigExportSecurityMode.encryptedBundle) {
       setState(() {
@@ -259,11 +236,10 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
         _deriveError = null;
       });
       try {
-        final jsonText = await widget.state.configRepo
-            .exportEncryptedBundleJson(
-              _passphraseCtrl.text,
-              kdfParams: widget.kdfParams,
-            );
+        final jsonText = await widget.state.configRepo.exportEncryptedBundleJson(
+          _passphraseCtrl.text,
+          kdfParams: widget.kdfParams,
+        );
         if (!mounted) return;
         Navigator.of(context).pop(
           ConfigExportPayload(
@@ -288,19 +264,14 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
 
     switch (widget.kind) {
       case ConfigExportKind.fullBundle:
-        final jsonText = widget.state.configRepo.exportBundleJson(
-          includeSecrets: includeSecrets,
-        );
+        final jsonText = widget.state.configRepo.exportBundleJson(includeSecrets: includeSecrets);
         Navigator.of(context).pop(
           ConfigExportPayload(
             fileName: includeSecrets
                 ? 'webrtc_gateway_full_config.secrets.json'
                 : 'webrtc_gateway_full_config.json',
             dialogTitle: includeSecrets
-                ? i18n.pick(
-                    '导出完整配置（明文含凭据）',
-                    'Export Full Config (Plaintext with Secrets)',
-                  )
+                ? i18n.pick('导出完整配置（明文含凭据）', 'Export Full Config (Plaintext with Secrets)')
                 : i18n.pick('导出配置文件（脱敏）', 'Export Configuration (Sanitized)'),
             bytes: Uint8List.fromList(utf8.encode(jsonText)),
             securityMode: _mode,
@@ -313,34 +284,20 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
           ConfigExportPayload(
             fileName: 'agent.${profile.nodeId}.yaml',
             dialogTitle: includeSecrets
-                ? i18n.pick(
-                    '导出 agent.yaml（明文含凭据）',
-                    'Export agent.yaml (Plaintext with Secrets)',
-                  )
-                : i18n.pick(
-                    '导出源项目 agent.yaml（脱敏）',
-                    'Export agent.yaml (Sanitized)',
-                  ),
+                ? i18n.pick('导出 agent.yaml（明文含凭据）', 'Export agent.yaml (Plaintext with Secrets)')
+                : i18n.pick('导出源项目 agent.yaml（脱敏）', 'Export agent.yaml (Sanitized)'),
             bytes: Uint8List.fromList(utf8.encode(yamlText)),
             securityMode: _mode,
           ),
         );
       case ConfigExportKind.signalYaml:
-        final yamlText = widget.state.signalConfig.toYamlString(
-          includeSecrets: includeSecrets,
-        );
+        final yamlText = widget.state.signalConfig.toYamlString(includeSecrets: includeSecrets);
         Navigator.of(context).pop(
           ConfigExportPayload(
             fileName: 'server.yaml',
             dialogTitle: includeSecrets
-                ? i18n.pick(
-                    '导出 server.yaml（明文含凭据）',
-                    'Export server.yaml (Plaintext with Secrets)',
-                  )
-                : i18n.pick(
-                    '导出源项目 server.yaml（脱敏）',
-                    'Export server.yaml (Sanitized)',
-                  ),
+                ? i18n.pick('导出 server.yaml（明文含凭据）', 'Export server.yaml (Plaintext with Secrets)')
+                : i18n.pick('导出源项目 server.yaml（脱敏）', 'Export server.yaml (Sanitized)'),
             bytes: Uint8List.fromList(utf8.encode(yamlText)),
             securityMode: _mode,
           ),
@@ -355,18 +312,9 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     final muted = colorScheme.onSurfaceVariant;
 
     final title = switch (widget.kind) {
-      ConfigExportKind.fullBundle => i18n.pick(
-        '导出完整配置',
-        'Export Full Configuration',
-      ),
-      ConfigExportKind.agentYaml => i18n.pick(
-        '导出源项目 agent.yaml',
-        'Export agent.yaml',
-      ),
-      ConfigExportKind.signalYaml => i18n.pick(
-        '导出源项目 server.yaml',
-        'Export server.yaml',
-      ),
+      ConfigExportKind.fullBundle => i18n.pick('导出完整配置', 'Export Full Configuration'),
+      ConfigExportKind.agentYaml => i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
+      ConfigExportKind.signalYaml => i18n.pick('导出源项目 server.yaml', 'Export server.yaml'),
     };
 
     return PopScope(
@@ -409,9 +357,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                           ),
                         )
                         .toList(),
-                    onChanged: _isDeriving
-                        ? null
-                        : (id) => setState(() => _selectedProfileId = id),
+                    onChanged: _isDeriving ? null : (id) => setState(() => _selectedProfileId = id),
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -434,8 +380,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                 if (widget.kind == ConfigExportKind.fullBundle) ...[
                   const SizedBox(height: 10),
                   _ExportModeTile(
-                    selected:
-                        _mode == ConfigExportSecurityMode.encryptedBundle,
+                    selected: _mode == ConfigExportSecurityMode.encryptedBundle,
                     enabled: !_isDeriving,
                     icon: Icons.enhanced_encryption_rounded,
                     accentColor: Colors.blueAccent,
@@ -456,15 +401,11 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                 ],
                 const SizedBox(height: 10),
                 _ExportModeTile(
-                  selected:
-                      _mode == ConfigExportSecurityMode.plaintextWithSecrets,
+                  selected: _mode == ConfigExportSecurityMode.plaintextWithSecrets,
                   enabled: !_isDeriving,
                   icon: Icons.warning_amber_rounded,
                   accentColor: Colors.orange.shade800,
-                  title: i18n.pick(
-                    '明文含凭据导出（高风险）',
-                    'Plaintext with Credentials (High Risk)',
-                  ),
+                  title: i18n.pick('明文含凭据导出（高风险）', 'Plaintext with Credentials (High Risk)'),
                   subtitle: i18n.pick(
                     '在导出文件中以可读明文写入密钥与密码（不含分享记录与本机路径），请仅在受信任环境使用。',
                     'Writes secrets and passwords in readable plaintext (omits issued shares and local paths). Use only in trusted environments.',
@@ -499,9 +440,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
                         ),
-                        onPressed: () => setState(
-                          () => _obscurePassphrase = !_obscurePassphrase,
-                        ),
+                        onPressed: () => setState(() => _obscurePassphrase = !_obscurePassphrase),
                       ),
                     ),
                   ),
@@ -526,9 +465,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                               ? Icons.visibility_outlined
                               : Icons.visibility_off_outlined,
                         ),
-                        onPressed: () => setState(
-                          () => _obscureConfirm = !_obscureConfirm,
-                        ),
+                        onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
                       ),
                     ),
                   ),
@@ -547,16 +484,11 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                     color: Colors.orange.withValues(alpha: 0.12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(
-                        color: Colors.orange.withValues(alpha: 0.45),
-                      ),
+                      side: BorderSide(color: Colors.orange.withValues(alpha: 0.45)),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       child: CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
@@ -564,18 +496,13 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                         value: _acknowledgePlaintextRisk,
                         onChanged: _isDeriving
                             ? null
-                            : (val) => setState(
-                                () => _acknowledgePlaintextRisk = val ?? false,
-                              ),
+                            : (val) => setState(() => _acknowledgePlaintextRisk = val ?? false),
                         title: Text(
                           i18n.pick(
                             '我已知晓导出文件包含明文密钥与密码，将自行妥善保管',
                             'I understand the exported file contains plaintext secrets and passwords',
                           ),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                       ),
                     ),
@@ -583,10 +510,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                 ],
                 if (_deriveError != null) ...[
                   const SizedBox(height: 10),
-                  Text(
-                    _deriveError!,
-                    style: TextStyle(color: colorScheme.error, fontSize: 12),
-                  ),
+                  Text(_deriveError!, style: TextStyle(color: colorScheme.error, fontSize: 12)),
                 ],
               ],
             ),
@@ -603,10 +527,7 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                 ? SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: colorScheme.onPrimary,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onPrimary),
                   )
                 : const Icon(Icons.save_alt_rounded, size: 16),
             label: Text(
@@ -644,9 +565,7 @@ class _ExportModeTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Material(
-      color: selected
-          ? accentColor.withValues(alpha: 0.09)
-          : Colors.transparent,
+      color: selected ? accentColor.withValues(alpha: 0.09) : Colors.transparent,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -656,9 +575,7 @@ class _ExportModeTile extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected
-                  ? accentColor.withValues(alpha: 0.75)
-                  : colorScheme.outlineVariant,
+              color: selected ? accentColor.withValues(alpha: 0.75) : colorScheme.outlineVariant,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -681,10 +598,7 @@ class _ExportModeTile extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13.5,
-                      ),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
                     ),
                     const SizedBox(height: 3),
                     Text(
@@ -715,8 +629,7 @@ Future<String?> showDecryptPassphraseDialog(
 }) => showDialog<String>(
   context: context,
   barrierDismissible: false,
-  builder: (ctx) =>
-      _DecryptPassphraseDialog(fileName: fileName, errorText: errorText),
+  builder: (ctx) => _DecryptPassphraseDialog(fileName: fileName, errorText: errorText),
 );
 
 class _DecryptPassphraseDialog extends StatefulWidget {
@@ -726,8 +639,7 @@ class _DecryptPassphraseDialog extends StatefulWidget {
   const _DecryptPassphraseDialog({required this.fileName, this.errorText});
 
   @override
-  State<_DecryptPassphraseDialog> createState() =>
-      _DecryptPassphraseDialogState();
+  State<_DecryptPassphraseDialog> createState() => _DecryptPassphraseDialogState();
 }
 
 class _DecryptPassphraseDialogState extends State<_DecryptPassphraseDialog> {
@@ -756,11 +668,7 @@ class _DecryptPassphraseDialogState extends State<_DecryptPassphraseDialog> {
         children: [
           const Icon(Icons.lock_open_rounded, color: Colors.blueAccent),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              i18n.pick('解密加密迁移包', 'Decrypt Migration Bundle'),
-            ),
-          ),
+          Expanded(child: Text(i18n.pick('解密加密迁移包', 'Decrypt Migration Bundle'))),
         ],
       ),
       content: ConstrainedBox(
@@ -808,13 +716,9 @@ class _DecryptPassphraseDialogState extends State<_DecryptPassphraseDialog> {
                   border: const OutlineInputBorder(),
                   isDense: true,
                   suffixIcon: IconButton(
-                    tooltip: _obscure
-                        ? i18n.pick('显示口令', 'Show')
-                        : i18n.pick('隐藏口令', 'Hide'),
+                    tooltip: _obscure ? i18n.pick('显示口令', 'Show') : i18n.pick('隐藏口令', 'Hide'),
                     icon: Icon(
-                      _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
+                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -918,9 +822,7 @@ Future<Map<String, dynamic>?> importConfigWithDialog(
         if (signalUpdated) parts.add(i18n.pick('信令服务配置', 'signal config'));
         if (settingsUpdated) parts.add(i18n.pick('全局偏好设置', 'app settings'));
 
-        final encryptedSuffix = encrypted
-            ? i18n.pick('（已解密迁移包）', ' (decrypted bundle)')
-            : '';
+        final encryptedSuffix = encrypted ? i18n.pick('（已解密迁移包）', ' (decrypted bundle)') : '';
         final readySuffix = summary['ignored_ready_file'] == true
             ? i18n.pick('（已忽略外部 ready_file）', ' (external ready_file ignored)')
             : '';
@@ -977,9 +879,7 @@ Future<Map<String, dynamic>?> importConfigWithDialog(
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               backgroundColor: Colors.redAccent,
-              content: Text(
-                i18n.pick('导入配置文件失败：$detail', 'Import failed: $detail'),
-              ),
+              content: Text(i18n.pick('导入配置文件失败：$detail', 'Import failed: $detail')),
             ),
           );
         }

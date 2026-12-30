@@ -91,10 +91,8 @@ class _FakeUiSupervisor extends ProcessSupervisor {
   }
 
   @override
-  Future<bool> probeSignalHealth(
-    SignalServerConfig config, [
-    String? activeAddrOverride,
-  ]) => Future<bool>.value(signalHealthOk);
+  Future<bool> probeSignalHealth(SignalServerConfig config, [String? activeAddrOverride]) =>
+      Future<bool>.value(signalHealthOk);
 }
 
 class _FakeDiagnosticService extends DiagnosticService {
@@ -120,21 +118,9 @@ class _FakeDiagnosticService extends DiagnosticService {
     hasGlobalIPv6: true,
   );
   List<StunLatencyResult> stunRanking = const [
-    StunLatencyResult(
-      server: 'stun.cloudflare.com:3478',
-      latencyMs: 18,
-      available: true,
-    ),
-    StunLatencyResult(
-      server: 'stun.qq.com:3478',
-      latencyMs: 180,
-      available: true,
-    ),
-    StunLatencyResult(
-      server: 'stun.miwifi.com:3478',
-      latencyMs: -1,
-      available: false,
-    ),
+    StunLatencyResult(server: 'stun.cloudflare.com:3478', latencyMs: 18, available: true),
+    StunLatencyResult(server: 'stun.qq.com:3478', latencyMs: 180, available: true),
+    StunLatencyResult(server: 'stun.miwifi.com:3478', latencyMs: -1, available: false),
   ];
 
   @override
@@ -157,9 +143,7 @@ class _FakeDiagnosticService extends DiagnosticService {
   }) => Future<SignalProbeResult>.value(turnResult);
 
   @override
-  Future<NatDetectionDetail> detectNatTypeDetailed({
-    void Function(String stage)? onProgress,
-  }) {
+  Future<NatDetectionDetail> detectNatTypeDetailed({void Function(String stage)? onProgress}) {
     onProgress?.call('STUN #1');
     return Future<NatDetectionDetail>.value(natDetail);
   }
@@ -169,11 +153,8 @@ class _FakeDiagnosticService extends DiagnosticService {
       Future<List<StunLatencyResult>>.value(stunRanking);
 }
 
-Future<({
-  AppState state,
-  _FakeUiSupervisor supervisor,
-  _FakeDiagnosticService diag,
-})> _createUiHarness({List<AgentProfile>? extraProfiles}) async {
+Future<({AppState state, _FakeUiSupervisor supervisor, _FakeDiagnosticService diag})>
+_createUiHarness({List<AgentProfile>? extraProfiles}) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final repo = ConfigRepository(inMemory: true);
@@ -197,11 +178,7 @@ Future<({
   return (state: state, supervisor: supervisor, diag: diag);
 }
 
-Future<void> _pumpDesktop(
-  WidgetTester tester,
-  AppState state,
-  Widget child,
-) async {
+Future<void> _pumpDesktop(WidgetTester tester, AppState state, Widget child) async {
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -236,26 +213,19 @@ void main() {
   tearDown(() => AppI18n().setLocale('zh'));
 
   group('SetupWizardDialog choose screen and loopback demo', () {
-    testWidgets('initializes local loopback demo and syncs secret', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('initializes local loopback demo and syncs secret', (WidgetTester tester) async {
       final h = await _createUiHarness();
       addTearDown(h.state.dispose);
       await _openWizardDialog(tester, h.state);
 
       expect(find.text('WebRTC Gateway 配置向导'), findsOneWidget);
-      await tester.tap(
-        find.text('暂无公网信令？点此初始化本机回环体验（仅限本机测试）'),
-      );
+      await tester.tap(find.text('暂无公网信令？点此初始化本机回环体验（仅限本机测试）'));
       await tester.pumpAndSettle();
 
       expect(find.byType(SetupWizardDialog), findsNothing);
       expect(h.state.onboardingCompleted, isTrue);
       expect(h.state.signalConfig.signalSecret, isNotEmpty);
-      expect(
-        h.state.profiles.first.signalSecret,
-        h.state.signalConfig.signalSecret,
-      );
+      expect(h.state.profiles.first.signalSecret, h.state.signalConfig.signalSecret);
     });
 
     testWidgets('missing core banner navigates to settings and skip dismisses', (
@@ -311,10 +281,7 @@ void main() {
       await tester.tap(find.text('测试服务'));
       await tester.pumpAndSettle();
       expect(find.textContaining('本地服务响应正常'), findsOneWidget);
-      h.diag.targetResult = const TargetProbeResult(
-        reachable: false,
-        detail: 'Connection refused',
-      );
+      h.diag.targetResult = const TargetProbeResult(reachable: false, detail: 'Connection refused');
       await tester.tap(find.text('测试服务'));
       await tester.pumpAndSettle();
       expect(find.textContaining('本地服务探测失败'), findsOneWidget);
@@ -332,10 +299,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('http:// 或 https://'), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField).first,
-        'http://127.0.0.1:11434',
-      );
+      await tester.enterText(find.byType(TextField).first, 'http://127.0.0.1:11434');
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(find.text('第 2 步 / 共 3 步'), findsOneWidget);
@@ -345,27 +309,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('WebSocket'), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField).first,
-        'wss://signal.example.com/ws',
-      );
+      await tester.enterText(find.byType(TextField).first, 'wss://signal.example.com/ws');
       await tester.tap(find.text('测试连通性'));
       await tester.pumpAndSettle();
       expect(find.textContaining('信令端点可达'), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField).at(1),
-        'https://portal.example.com',
-      );
+      await tester.enterText(find.byType(TextField).at(1), 'https://portal.example.com');
       await tester.enterText(find.byType(TextField).at(2), 'short');
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField).at(2),
-        'cluster-secret-0123456789',
-      );
+      await tester.enterText(find.byType(TextField).at(2), 'cluster-secret-0123456789');
       await tester.tap(find.byIcon(Icons.visibility_outlined));
       await tester.pumpAndSettle();
       await tester.tap(find.text('下一步'));
@@ -401,15 +356,12 @@ void main() {
     testWidgets('walks all 3 Signal steps across tiers, templates and save', (
       WidgetTester tester,
     ) async {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.setData') return null;
         return null;
       });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
 
       final h = await _createUiHarness();
       addTearDown(h.state.dispose);
@@ -420,10 +372,7 @@ void main() {
       expect(find.text('部署公网信令（Signal）'), findsOneWidget);
 
       // Step 0: test sandbox tiers, auto-suggest and validation errors.
-      await tester.enterText(
-        find.byType(TextField).at(1),
-        'https://portal.example.com',
-      );
+      await tester.enterText(find.byType(TextField).at(1), 'https://portal.example.com');
       await tester.tap(find.text('双域无泛域 (Tier 2)'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('单域泛域 (Tier 2)'));
@@ -432,18 +381,12 @@ void main() {
       await tester.pumpAndSettle();
 
       // Trigger scheme mismatch error then fix.
-      await tester.enterText(
-        find.byType(TextField).at(2),
-        'http://*.sbx.example.com',
-      );
+      await tester.enterText(find.byType(TextField).at(2), 'http://*.sbx.example.com');
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(find.textContaining('相同协议'), findsOneWidget);
 
-      await tester.enterText(
-        find.byType(TextField).at(2),
-        'https://*.sbx.example.com',
-      );
+      await tester.enterText(find.byType(TextField).at(2), 'https://*.sbx.example.com');
       await tester.tap(find.text('下一步'));
       await tester.pumpAndSettle();
       expect(find.text('第 2 步 / 共 3 步'), findsOneWidget);
@@ -610,10 +553,7 @@ void main() {
 
       await tester.tap(find.text(AppI18n().t('diag_apply_stun_btn')));
       await tester.pumpAndSettle();
-      expect(
-        h.state.profiles.first.stunServers,
-        contains('stun:stun.cloudflare.com:3478'),
-      );
+      expect(h.state.profiles.first.stunServers, contains('stun:stun.cloudflare.com:3478'));
 
       // Probe both ws(s):// signaling and turn: relay presets.
       final turnChip = find.text('turn:relay.example.com:3478?transport=udp');

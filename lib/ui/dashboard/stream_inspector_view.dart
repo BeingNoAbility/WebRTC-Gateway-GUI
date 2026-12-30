@@ -13,11 +13,7 @@ import '../share/share_dialog.dart';
 class StreamInspectorView extends StatelessWidget {
   const StreamInspectorView({super.key});
 
-  Future<void> _restart(
-    BuildContext context,
-    AppState state,
-    AgentProfile profile,
-  ) async {
+  Future<void> _restart(BuildContext context, AppState state, AgentProfile profile) async {
     final i18n = AppI18n();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -50,10 +46,7 @@ class StreamInspectorView extends StatelessWidget {
         content: Text(
           started
               ? i18n.pick('Agent 进程已启动。', 'Agent process started.')
-              : i18n.pick(
-                  'Agent 启动失败，请查看日志。',
-                  'Agent failed to start. Check the logs.',
-                ),
+              : i18n.pick('Agent 启动失败，请查看日志。', 'Agent failed to start. Check the logs.'),
         ),
       ),
     );
@@ -76,26 +69,21 @@ class StreamInspectorView extends StatelessWidget {
             children: [
               Text(
                 i18n.t('stream_inspector_title'),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
               if (running.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     i18n.t('stream_no_active'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ),
               for (final profile in running) ...[
                 const Divider(height: 24),
                 _AgentTelemetry(
-                  profile:
-                      state.supervisor.activeAgentProfile(profile.id) ??
-                      profile,
+                  profile: state.supervisor.activeAgentProfile(profile.id) ?? profile,
                   onShare: () => ShareDialog.show(context, profile),
                   onLogs: () => LiveLogDialog.show(
                     context,
@@ -154,15 +142,14 @@ class _AgentTelemetry extends StatelessWidget {
           children: [
             Text(
               '${profile.name} (${profile.nodeId})',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: (registered == true ? Colors.green : colorScheme.primary)
-                    .withValues(alpha: 0.12),
+                color: (registered == true ? Colors.green : colorScheme.primary).withValues(
+                  alpha: 0.12,
+                ),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
@@ -215,10 +202,7 @@ class _AgentTelemetry extends StatelessWidget {
                 ),
               ),
               Text(
-                i18n.pick(
-                  '活跃流 ${sample.activeStreams}',
-                  'Active streams ${sample.activeStreams}',
-                ),
+                i18n.pick('活跃流 ${sample.activeStreams}', 'Active streams ${sample.activeStreams}'),
               ),
               Text(
                 i18n.pick(
@@ -252,10 +236,7 @@ class _AgentTelemetry extends StatelessWidget {
                     'Signaling reconnects ${sample.signalingReconnectsTotal}',
                   ),
                   style: sample.signalingReconnectsTotal! > 0
-                      ? TextStyle(
-                          color: Colors.amber.shade800,
-                          fontWeight: FontWeight.w600,
-                        )
+                      ? TextStyle(color: Colors.amber.shade800, fontWeight: FontWeight.w600)
                       : null,
                 ),
               if (sample.iceFailedTotal != null)
@@ -265,10 +246,7 @@ class _AgentTelemetry extends StatelessWidget {
                     'ICE failed ${sample.iceFailedTotal}',
                   ),
                   style: sample.iceFailedTotal! > 0
-                      ? TextStyle(
-                          color: colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        )
+                      ? TextStyle(color: colorScheme.error, fontWeight: FontWeight.w600)
                       : null,
                 ),
               if (sample.upstreamErrorsTotal != null)
@@ -278,10 +256,7 @@ class _AgentTelemetry extends StatelessWidget {
                     'Upstream errors ${sample.upstreamErrorsTotal}',
                   ),
                   style: sample.upstreamErrorsTotal! > 0
-                      ? TextStyle(
-                          color: colorScheme.error,
-                          fontWeight: FontWeight.w600,
-                        )
+                      ? TextStyle(color: colorScheme.error, fontWeight: FontWeight.w600)
                       : null,
                 ),
             ],

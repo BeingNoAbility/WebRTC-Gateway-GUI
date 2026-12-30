@@ -39,29 +39,20 @@ class ReverseProxyTemplates {
     required String sandboxOrigin,
     required String listenAddr,
   }) {
-    final portal = _extractHostPort(
-      portalOrigin,
-      fallbackHost: 'portal.example.com',
-    );
-    final sandbox = _extractHostPort(
-      sandboxOrigin,
-      fallbackHost: '*.sandbox.example.net',
-    );
+    final portal = _extractHostPort(portalOrigin, fallbackHost: 'portal.example.com');
+    final sandbox = _extractHostPort(sandboxOrigin, fallbackHost: '*.sandbox.example.net');
     final isWildcard = sandbox.host.startsWith('*.');
     final upstream = _normalizeUpstream(listenAddr);
     final customPortalPort = portal.port.isNotEmpty && portal.port != '443';
     final customSandboxPort = sandbox.port.isNotEmpty && sandbox.port != '443';
     final hasNon443 = customPortalPort || customSandboxPort;
-    final portalAddr = customPortalPort
-        ? 'https://${portal.host}:${portal.port}'
-        : portal.host;
+    final portalAddr = customPortalPort ? 'https://${portal.host}:${portal.port}' : portal.host;
     final sandboxAddr = customSandboxPort
         ? 'https://${sandbox.host}:${sandbox.port}'
         : sandbox.host;
 
     final lines = <String>[
-      if (portal.port == '80' || sandbox.port == '80')
-        '# WARNING: Avoid custom HTTPS port :80 with Caddy; use :443 or a non-80 port (e.g. :8443).',
+      if (portal.port == '80' || sandbox.port == '80') '# WARNING: Avoid custom HTTPS port :80 with Caddy; use :443 or a non-80 port (e.g. :8443).',
       '$portalAddr, $sandboxAddr {',
     ];
     if (isWildcard) {
@@ -84,10 +75,7 @@ class ReverseProxyTemplates {
         '        # header_up Host {http.request.hostport}',
       ]);
     }
-    lines.addAll([
-      '    }',
-      '}',
-    ]);
+    lines.addAll(['    }', '}']);
     return lines.join('\n');
   }
 
@@ -98,14 +86,8 @@ class ReverseProxyTemplates {
     required String listenAddr,
     bool separateCerts = true,
   }) {
-    final portal = _extractHostPort(
-      portalOrigin,
-      fallbackHost: 'portal.example.com',
-    );
-    final sandbox = _extractHostPort(
-      sandboxOrigin,
-      fallbackHost: '*.sandbox.example.net',
-    );
+    final portal = _extractHostPort(portalOrigin, fallbackHost: 'portal.example.com');
+    final sandbox = _extractHostPort(sandboxOrigin, fallbackHost: '*.sandbox.example.net');
     final upstream = _normalizeUpstream(listenAddr);
     final listenPort = portal.port.isNotEmpty ? portal.port : '443';
     final sandboxListenPort = sandbox.port.isNotEmpty ? sandbox.port : '443';

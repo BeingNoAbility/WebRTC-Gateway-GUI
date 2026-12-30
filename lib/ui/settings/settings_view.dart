@@ -68,10 +68,12 @@ class _SettingsViewState extends State<SettingsView> {
       setState(() {
         _agentValid = agentInfo.isValid;
         _signalValid = signalInfo.isValid;
-        _detectedAgentVersion = agentInfo.error ??
+        _detectedAgentVersion =
+            agentInfo.error ??
             agentInfo.version ??
             i18n.pick('未检测到可用程序', 'No valid binary detected');
-        _detectedSignalVersion = signalInfo.error ??
+        _detectedSignalVersion =
+            signalInfo.error ??
             signalInfo.version ??
             i18n.pick('未检测到可用程序', 'No valid binary detected');
       });
@@ -124,9 +126,7 @@ class _SettingsViewState extends State<SettingsView> {
           backgroundColor: Colors.redAccent,
           content: Text(
             i18n.pick(
-              val
-                  ? '无法启用开机自启动，请检查操作系统权限或启动项设置'
-                  : '无法关闭开机自启动，请检查系统启动项权限',
+              val ? '无法启用开机自启动，请检查操作系统权限或启动项设置' : '无法关闭开机自启动，请检查系统启动项权限',
               val
                   ? 'Failed to enable launch at startup. Check OS permissions or login items.'
                   : 'Failed to disable launch at startup. Check OS login item permissions.',
@@ -140,9 +140,7 @@ class _SettingsViewState extends State<SettingsView> {
   Future<void> _checkGuiUpdate() async {
     final i18n = AppI18n();
     setState(() => _isCheckingGui = true);
-    final tag = await UpdateService.fetchLatestGuiTag(
-      mirrorPrefix: _mirrorCtrl.text,
-    );
+    final tag = await UpdateService.fetchLatestGuiTag(mirrorPrefix: _mirrorCtrl.text);
     if (mounted) {
       setState(() {
         _isCheckingGui = false;
@@ -173,38 +171,23 @@ class _SettingsViewState extends State<SettingsView> {
     final opened = await DesktopService.openExternalUrl(url);
     if (opened || !mounted) return;
     final i18n = AppI18n();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(i18n.pick('无法打开发布页', 'Could not open release page')),
-      ),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(i18n.pick('无法打开发布页', 'Could not open release page'))));
   }
 
   Future<void> _exportAllConfig() async {
     final state = context.read<AppState>();
-    await showConfigExportDialog(
-      context,
-      state: state,
-      kind: ConfigExportKind.fullBundle,
-    );
+    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.fullBundle);
   }
 
   Future<void> _exportUpstreamAgentYaml() async {
     final state = context.read<AppState>();
-    await showConfigExportDialog(
-      context,
-      state: state,
-      kind: ConfigExportKind.agentYaml,
-    );
+    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.agentYaml);
   }
 
   Future<void> _exportUpstreamSignalYaml() async {
     final state = context.read<AppState>();
-    await showConfigExportDialog(
-      context,
-      state: state,
-      kind: ConfigExportKind.signalYaml,
-    );
+    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.signalYaml);
   }
 
   Future<void> _importAnyConfig() async {
@@ -243,11 +226,7 @@ class _SettingsViewState extends State<SettingsView> {
           children: [
             Icon(Icons.restore_rounded, color: Theme.of(ctx).colorScheme.error),
             const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                i18n.pick('保留备份并重置配置', 'Backup & Reset Configuration'),
-              ),
-            ),
+            Expanded(child: Text(i18n.pick('保留备份并重置配置', 'Backup & Reset Configuration'))),
           ],
         ),
         content: ConstrainedBox(
@@ -308,9 +287,7 @@ class _SettingsViewState extends State<SettingsView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.redAccent,
-          content: Text(
-            i18n.pick('重置配置失败：$error', 'Failed to reset configuration: $error'),
-          ),
+          content: Text(i18n.pick('重置配置失败：$error', 'Failed to reset configuration: $error')),
         ),
       );
     }
@@ -339,9 +316,7 @@ class _SettingsViewState extends State<SettingsView> {
 
           // 1. System & Window Behavior Card
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -350,18 +325,12 @@ class _SettingsViewState extends State<SettingsView> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.desktop_windows_rounded,
-                        color: Colors.blueAccent,
-                      ),
+                      const Icon(Icons.desktop_windows_rounded, color: Colors.blueAccent),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           i18n.pick('桌面与系统行为', 'System & Desktop Behavior'),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
@@ -370,13 +339,8 @@ class _SettingsViewState extends State<SettingsView> {
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.power_settings_new_rounded,
-                      color: Colors.blueAccent,
-                    ),
-                    title: Text(
-                      i18n.pick('开机静默自启动', 'Launch Minimized at Startup'),
-                    ),
+                    leading: const Icon(Icons.power_settings_new_rounded, color: Colors.blueAccent),
+                    title: Text(i18n.pick('开机静默自启动', 'Launch Minimized at Startup')),
                     subtitle: Text(
                       i18n.pick(
                         '系统登录时自动启动并缩入托盘，配合节点的“随软件启动”即可实现后台无感穿透',
@@ -392,26 +356,17 @@ class _SettingsViewState extends State<SettingsView> {
                         : Switch(
                             value: state.startOnBoot,
                             activeThumbColor: Colors.blueAccent,
-                            onChanged: (val) =>
-                                unawaited(_toggleAutostart(state, val)),
+                            onChanged: (val) => unawaited(_toggleAutostart(state, val)),
                           ),
                   ),
                   const Divider(height: 20),
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.close_fullscreen_rounded,
-                      color: Colors.blueAccent,
-                    ),
-                    title: Text(
-                      i18n.pick('点击主窗口关闭按钮时', 'On Window Close'),
-                    ),
+                    leading: const Icon(Icons.close_fullscreen_rounded, color: Colors.blueAccent),
+                    title: Text(i18n.pick('点击主窗口关闭按钮时', 'On Window Close')),
                     subtitle: Text(
-                      i18n.pick(
-                        '配置点击右上角 "X" 按钮时的默认行为',
-                        'Action when clicking the close button',
-                      ),
+                      i18n.pick('配置点击右上角 "X" 按钮时的默认行为', 'Action when clicking the close button'),
                     ),
                     trailing: DropdownButton<CloseAction>(
                       value: state.closeAction,
@@ -439,16 +394,10 @@ class _SettingsViewState extends State<SettingsView> {
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.palette_outlined,
-                      color: Colors.blueAccent,
-                    ),
+                    leading: const Icon(Icons.palette_outlined, color: Colors.blueAccent),
                     title: Text(i18n.t('settings_theme_label')),
                     subtitle: Text(
-                      i18n.pick(
-                        '支持浅色、深色模式或跟随系统外观',
-                        'Choose Light, Dark, or System appearance',
-                      ),
+                      i18n.pick('支持浅色、深色模式或跟随系统外观', 'Choose Light, Dark, or System appearance'),
                     ),
                     trailing: DropdownButton<AppThemePreference>(
                       value: state.themePreference,
@@ -476,10 +425,7 @@ class _SettingsViewState extends State<SettingsView> {
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(
-                      Icons.folder_special_rounded,
-                      color: Colors.green,
-                    ),
+                    leading: const Icon(Icons.folder_special_rounded, color: Colors.green),
                     title: Text(i18n.pick('存储模式', 'Storage Mode')),
                     subtitle: Text(
                       isPortable
@@ -494,12 +440,9 @@ class _SettingsViewState extends State<SettingsView> {
                       style: const TextStyle(fontSize: 12),
                     ),
                     trailing: Chip(
-                      backgroundColor: (isPortable ? Colors.green : muted)
-                          .withValues(alpha: 0.12),
+                      backgroundColor: (isPortable ? Colors.green : muted).withValues(alpha: 0.12),
                       label: Text(
-                        isPortable
-                            ? i18n.pick('便携免安装', 'Portable')
-                            : i18n.pick('标准目录', 'Standard'),
+                        isPortable ? i18n.pick('便携免安装', 'Portable') : i18n.pick('标准目录', 'Standard'),
                         style: TextStyle(
                           color: isPortable ? Colors.green : muted,
                           fontSize: 11,
@@ -514,23 +457,16 @@ class _SettingsViewState extends State<SettingsView> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: colorScheme.errorContainer.withValues(
-                          alpha: 0.45,
-                        ),
+                        color: colorScheme.errorContainer.withValues(alpha: 0.45),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: colorScheme.error.withValues(alpha: 0.4),
-                        ),
+                        border: Border.all(color: colorScheme.error.withValues(alpha: 0.4)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                color: colorScheme.error,
-                              ),
+                              Icon(Icons.error_outline_rounded, color: colorScheme.error),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
@@ -539,10 +475,7 @@ class _SettingsViewState extends State<SettingsView> {
                                           '读取配置失败（已暂停写入以保护原文件）',
                                           'Configuration load failed (saving disabled to protect file)',
                                         )
-                                      : i18n.pick(
-                                          '读取配置失败',
-                                          'Configuration load failed',
-                                        ),
+                                      : i18n.pick('读取配置失败', 'Configuration load failed'),
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     color: colorScheme.error,
@@ -552,10 +485,7 @@ class _SettingsViewState extends State<SettingsView> {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            loadError,
-                            style: const TextStyle(fontSize: 12.5, height: 1.4),
-                          ),
+                          Text(loadError, style: const TextStyle(fontSize: 12.5, height: 1.4)),
                           if (state.isConfigWriteDisabled) ...[
                             const SizedBox(height: 12),
                             Wrap(
@@ -563,38 +493,20 @@ class _SettingsViewState extends State<SettingsView> {
                               runSpacing: 8,
                               children: [
                                 FilledButton.tonalIcon(
-                                  onPressed: () =>
-                                      unawaited(_importAnyConfig()),
-                                  icon: const Icon(
-                                    Icons.file_open_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    i18n.pick('导入备份恢复', 'Import Backup'),
-                                  ),
+                                  onPressed: () => unawaited(_importAnyConfig()),
+                                  icon: const Icon(Icons.file_open_rounded, size: 16),
+                                  label: Text(i18n.pick('导入备份恢复', 'Import Backup')),
                                 ),
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: colorScheme.error,
                                     side: BorderSide(
-                                      color: colorScheme.error.withValues(
-                                        alpha: 0.6,
-                                      ),
+                                      color: colorScheme.error.withValues(alpha: 0.6),
                                     ),
                                   ),
-                                  onPressed: () => unawaited(
-                                    _confirmResetUnreadableConfig(state),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.restore_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    i18n.pick(
-                                      '保留备份并重置配置',
-                                      'Backup & Reset Config',
-                                    ),
-                                  ),
+                                  onPressed: () => unawaited(_confirmResetUnreadableConfig(state)),
+                                  icon: const Icon(Icons.restore_rounded, size: 16),
+                                  label: Text(i18n.pick('保留备份并重置配置', 'Backup & Reset Config')),
                                 ),
                               ],
                             ),
@@ -606,13 +518,8 @@ class _SettingsViewState extends State<SettingsView> {
                   if (saveError != null)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.error_outline,
-                        color: colorScheme.error,
-                      ),
-                      title: Text(
-                        i18n.pick('保存配置失败', 'Configuration save failed'),
-                      ),
+                      leading: Icon(Icons.error_outline, color: colorScheme.error),
+                      title: Text(i18n.pick('保存配置失败', 'Configuration save failed')),
                       subtitle: Text(saveError),
                     ),
                 ],
@@ -623,9 +530,7 @@ class _SettingsViewState extends State<SettingsView> {
 
           // 2. Display & Font Scaling Card
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -634,18 +539,12 @@ class _SettingsViewState extends State<SettingsView> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.format_size_rounded,
-                        color: Colors.indigoAccent,
-                      ),
+                      const Icon(Icons.format_size_rounded, color: Colors.indigoAccent),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           i18n.pick('界面缩放与字体显示', 'Display & Font Scaling'),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -675,9 +574,7 @@ class _SettingsViewState extends State<SettingsView> {
 
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      i18n.pick('自动跟随系统 DPI 缩放', 'Follow OS DPI Scaling'),
-                    ),
+                    title: Text(i18n.pick('自动跟随系统 DPI 缩放', 'Follow OS DPI Scaling')),
                     subtitle: Text(
                       i18n.pick(
                         '开启后遵循系统原生 Per-Monitor DPI；关闭后按自定义倍率自适应调整字体、控件密度与响应式布局',
@@ -694,10 +591,7 @@ class _SettingsViewState extends State<SettingsView> {
                   if (!state.autoDpi) ...[
                     const SizedBox(height: 8),
                     _AdaptiveSliderRow(
-                      label: i18n.pick(
-                        '自定义界面自适应倍率:',
-                        'Custom Adaptive UI Scale:',
-                      ),
+                      label: i18n.pick('自定义界面自适应倍率:', 'Custom Adaptive UI Scale:'),
                       valueText: '${(state.customDpiScale * 100).round()}%',
                       accentColor: Colors.indigoAccent,
                       slider: Slider(
@@ -761,9 +655,7 @@ class _SettingsViewState extends State<SettingsView> {
 
           // 4. Backup / Restore Card
           Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             elevation: 0,
             child: Padding(
               padding: const EdgeInsets.all(20.0),
@@ -772,26 +664,18 @@ class _SettingsViewState extends State<SettingsView> {
                 children: [
                   Row(
                     children: [
-                      const Icon(
-                        Icons.backup_rounded,
-                        color: Colors.blueAccent,
-                      ),
+                      const Icon(Icons.backup_rounded, color: Colors.blueAccent),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           i18n.pick('配置导入与导出', 'Import & Export Configuration'),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _CredentialProtectionStatusBox(
-                    mode: state.credentialStorageMode,
-                  ),
+                  _CredentialProtectionStatusBox(mode: state.credentialStorageMode),
                   const SizedBox(height: 12),
                   Text(
                     i18n.pick(
@@ -818,28 +702,18 @@ class _SettingsViewState extends State<SettingsView> {
                       FilledButton.tonalIcon(
                         onPressed: () => unawaited(_exportUpstreamAgentYaml()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(
-                          i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml'),
-                        ),
+                        label: Text(i18n.pick('导出源项目 agent.yaml', 'Export agent.yaml')),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => unawaited(_exportUpstreamSignalYaml()),
                         icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: Text(
-                          i18n.pick(
-                            '导出源项目 server.yaml',
-                            'Export server.yaml',
-                          ),
-                        ),
+                        label: Text(i18n.pick('导出源项目 server.yaml', 'Export server.yaml')),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => unawaited(_importAnyConfig()),
                         icon: const Icon(Icons.file_open_rounded, size: 16),
                         label: Text(
-                          i18n.pick(
-                            '导入配置 (.yaml / .yml / .json)',
-                            'Import (.yaml / .json)',
-                          ),
+                          i18n.pick('导入配置 (.yaml / .yml / .json)', 'Import (.yaml / .json)'),
                         ),
                       ),
                     ],
@@ -894,17 +768,11 @@ class _AdaptiveSliderRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Flexible(
-                    child: Text(
-                      label,
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
+                    child: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
                   ),
                   Text(
                     valueText,
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: accentColor,
-                    ),
+                    style: TextStyle(fontWeight: FontWeight.bold, color: accentColor),
                   ),
                 ],
               ),
@@ -916,10 +784,7 @@ class _AdaptiveSliderRow extends StatelessWidget {
           children: [
             Flexible(
               flex: 2,
-              child: Text(
-                label,
-                style: const TextStyle(fontWeight: FontWeight.w500),
-              ),
+              child: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
             ),
             const SizedBox(width: 12),
             Expanded(flex: 5, child: slider),
@@ -928,10 +793,7 @@ class _AdaptiveSliderRow extends StatelessWidget {
               constraints: const BoxConstraints(minWidth: 52),
               child: Text(
                 valueText,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: accentColor,
-                ),
+                style: TextStyle(fontWeight: FontWeight.bold, color: accentColor),
                 textAlign: TextAlign.end,
               ),
             ),
@@ -953,36 +815,35 @@ class _CredentialProtectionStatusBox extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
 
-    final (IconData icon, Color accent, String badge, String detail) =
-        switch (mode) {
-          CredentialStorageMode.windowsDpapi => (
-            Icons.verified_user_rounded,
-            Colors.green,
-            i18n.pick('Windows DPAPI（本机用户加密）', 'Windows DPAPI (Encrypted)'),
-            i18n.pick(
-              '本地凭据（集群密钥、访问密码、TURN/代理认证及分享记录）已使用当前 Windows 用户 DPAPI 信封保护；直接复制配置文件到其他设备或用户将无法解密。',
-              'Local secrets (cluster secret, visitor passwords, TURN/proxy credentials, and issued shares) are encrypted with your Windows DPAPI user envelope and cannot be decrypted on another machine or account.',
-            ),
-          ),
-          CredentialStorageMode.portablePlaintext => (
-            Icons.folder_open_rounded,
-            Colors.orange.shade800,
-            i18n.pick('便携模式（明文）', 'Portable Mode (Plaintext)'),
-            i18n.pick(
-              '便携模式以明文 JSON 存储配置以保持跨目录可移动性（macOS / Linux 同步应用 0600 权限）；跨设备迁移或异地备份建议使用口令加密迁移包（.enc.json）。',
-              'Portable mode stores config as plaintext JSON to stay movable across directories (0600 permissions applied on macOS/Linux). Use an encrypted migration bundle (.enc.json) for backups.',
-            ),
-          ),
-          CredentialStorageMode.posixFilePermissions => (
-            Icons.lock_outline_rounded,
-            Colors.blueAccent,
-            i18n.pick('POSIX 0600 文件权限', 'POSIX 0600 File Permissions'),
-            i18n.pick(
-              '本地配置文件保存在当前用户应用数据目录并收紧为 0600 权限（仅当前系统用户可读写）；跨设备迁移请优先使用口令加密迁移包（.enc.json）。',
-              'Local configuration is stored in the user application support directory with 0600 permissions (owner read/write only). Prefer encrypted migration bundles (.enc.json) when transferring across devices.',
-            ),
-          ),
-        };
+    final (IconData icon, Color accent, String badge, String detail) = switch (mode) {
+      CredentialStorageMode.windowsDpapi => (
+        Icons.verified_user_rounded,
+        Colors.green,
+        i18n.pick('Windows DPAPI（本机用户加密）', 'Windows DPAPI (Encrypted)'),
+        i18n.pick(
+          '本地凭据（集群密钥、访问密码、TURN/代理认证及分享记录）已使用当前 Windows 用户 DPAPI 信封保护；直接复制配置文件到其他设备或用户将无法解密。',
+          'Local secrets (cluster secret, visitor passwords, TURN/proxy credentials, and issued shares) are encrypted with your Windows DPAPI user envelope and cannot be decrypted on another machine or account.',
+        ),
+      ),
+      CredentialStorageMode.portablePlaintext => (
+        Icons.folder_open_rounded,
+        Colors.orange.shade800,
+        i18n.pick('便携模式（明文）', 'Portable Mode (Plaintext)'),
+        i18n.pick(
+          '便携模式以明文 JSON 存储配置以保持跨目录可移动性（macOS / Linux 同步应用 0600 权限）；跨设备迁移或异地备份建议使用口令加密迁移包（.enc.json）。',
+          'Portable mode stores config as plaintext JSON to stay movable across directories (0600 permissions applied on macOS/Linux). Use an encrypted migration bundle (.enc.json) for backups.',
+        ),
+      ),
+      CredentialStorageMode.posixFilePermissions => (
+        Icons.lock_outline_rounded,
+        Colors.blueAccent,
+        i18n.pick('POSIX 0600 文件权限', 'POSIX 0600 File Permissions'),
+        i18n.pick(
+          '本地配置文件保存在当前用户应用数据目录并收紧为 0600 权限（仅当前系统用户可读写）；跨设备迁移请优先使用口令加密迁移包（.enc.json）。',
+          'Local configuration is stored in the user application support directory with 0600 permissions (owner read/write only). Prefer encrypted migration bundles (.enc.json) when transferring across devices.',
+        ),
+      ),
+    };
 
     return Container(
       width: double.infinity,
@@ -1003,10 +864,7 @@ class _CredentialProtectionStatusBox extends StatelessWidget {
               Icon(icon, size: 18, color: accent),
               Text(
                 i18n.pick('本机凭据落盘保护：', 'Local Credential Protection:'),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1016,11 +874,7 @@ class _CredentialProtectionStatusBox extends StatelessWidget {
                 ),
                 child: Text(
                   badge,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(color: accent, fontSize: 11.5, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
@@ -1033,11 +887,7 @@ class _CredentialProtectionStatusBox extends StatelessWidget {
               '边界说明：各节点托管的 Ed25519 身份私钥由上游核心独立落盘并受操作系统用户权限保护，不包含在 GUI 配置导出包内。',
               'Boundary: Managed Ed25519 identity private keys are stored separately by the core binary under OS user permissions and are not included in GUI config exports.',
             ),
-            style: TextStyle(
-              color: muted.withValues(alpha: 0.9),
-              fontSize: 11.5,
-              height: 1.35,
-            ),
+            style: TextStyle(color: muted.withValues(alpha: 0.9), fontSize: 11.5, height: 1.35),
           ),
         ],
       ),

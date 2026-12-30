@@ -39,40 +39,32 @@ webrtc_agent_build_info{version="v5.1.0"} 1
 
 void main() {
   group('Version 5 observability', () {
-    test(
-      'parses upstream counters and gauges with their original meanings',
-      () {
-        final snapshot = MetricsService.parseAgentMetrics(agentMetrics)!;
-        expect(snapshot.activeSessions, 3);
-        expect(snapshot.activeStreams, 14);
-        expect(snapshot.authSuccessTotal, 40);
-        expect(snapshot.authFailureTotal, 2);
-        expect(snapshot.streamsServedTotal, 114);
-        expect(snapshot.muxInboundBytes, 2048);
-        expect(snapshot.hasTrafficCounters, isFalse);
-        expect(snapshot.txBytesTotal, isNull);
-        expect(snapshot.buildVersion, isNull);
-        expect(
-          MetricsService.parseAgentMetrics('webrtc_agent_active_sessions 0'),
-          isNull,
-        );
-      },
-    );
+    test('parses upstream counters and gauges with their original meanings', () {
+      final snapshot = MetricsService.parseAgentMetrics(agentMetrics)!;
+      expect(snapshot.activeSessions, 3);
+      expect(snapshot.activeStreams, 14);
+      expect(snapshot.authSuccessTotal, 40);
+      expect(snapshot.authFailureTotal, 2);
+      expect(snapshot.streamsServedTotal, 114);
+      expect(snapshot.muxInboundBytes, 2048);
+      expect(snapshot.hasTrafficCounters, isFalse);
+      expect(snapshot.txBytesTotal, isNull);
+      expect(snapshot.buildVersion, isNull);
+      expect(MetricsService.parseAgentMetrics('webrtc_agent_active_sessions 0'), isNull);
+    });
 
-    test(
-      'parses v5.1 extended Agent & Signal Prometheus metrics including labeled samples and escapes',
-      () {
-        final agentSnap = MetricsService.parseAgentMetrics(agentMetricsV51)!;
-        expect(agentSnap.hasTrafficCounters, isTrue);
-        expect(agentSnap.txBytesTotal, 524288);
-        expect(agentSnap.rxBytesTotal, 1048576);
-        expect(agentSnap.signalingConnected, 1);
-        expect(agentSnap.signalingReconnectsTotal, 2);
-        expect(agentSnap.iceFailedTotal, 1);
-        expect(agentSnap.upstreamErrorsTotal, 3);
-        expect(agentSnap.buildVersion, 'v5.1.0');
+    test('parses v5.1 extended Agent & Signal Prometheus metrics including labeled samples and escapes', () {
+      final agentSnap = MetricsService.parseAgentMetrics(agentMetricsV51)!;
+      expect(agentSnap.hasTrafficCounters, isTrue);
+      expect(agentSnap.txBytesTotal, 524288);
+      expect(agentSnap.rxBytesTotal, 1048576);
+      expect(agentSnap.signalingConnected, 1);
+      expect(agentSnap.signalingReconnectsTotal, 2);
+      expect(agentSnap.iceFailedTotal, 1);
+      expect(agentSnap.upstreamErrorsTotal, 3);
+      expect(agentSnap.buildVersion, 'v5.1.0');
 
-        const signalBody = r'''
+      const signalBody = r'''
 webrtc_gateway_registered_nodes 2
 webrtc_gateway_active_clients 5
 webrtc_gateway_signaling_messages_total 42
@@ -85,17 +77,16 @@ webrtc_gateway_agent_rejections_total{code="capacity"} 0
 webrtc_gateway_agent_rejections_total{code="protocol_error"} 2
 webrtc_gateway_build_info{version="v5.1.0\\n\"test\""} 1
 ''';
-        final sigSnap = MetricsService.parseSignalMetrics(signalBody)!;
-        expect(sigSnap.registeredNodes, 2);
-        expect(sigSnap.activeClients, 5);
-        expect(sigSnap.totalAgentRejections, 7);
-        expect(sigSnap.agentRejectionsByCode['auth_failed'], 4);
-        expect(sigSnap.agentRejectionsByCode['key_mismatch'], 1);
-        expect(sigSnap.agentRejectionsByCode['protocol_error'], 2);
-        // Single-pass unescaping must turn \\n into literal \n, NOT a newline.
-        expect(sigSnap.buildVersion, r'v5.1.0\n"test"');
-      },
-    );
+      final sigSnap = MetricsService.parseSignalMetrics(signalBody)!;
+      expect(sigSnap.registeredNodes, 2);
+      expect(sigSnap.activeClients, 5);
+      expect(sigSnap.totalAgentRejections, 7);
+      expect(sigSnap.agentRejectionsByCode['auth_failed'], 4);
+      expect(sigSnap.agentRejectionsByCode['key_mismatch'], 1);
+      expect(sigSnap.agentRejectionsByCode['protocol_error'], 2);
+      // Single-pass unescaping must turn \\n into literal \n, NOT a newline.
+      expect(sigSnap.buildVersion, r'v5.1.0\n"test"');
+    });
 
     test('tracks registration independently of the metrics endpoint', () async {
       var registered = false;
@@ -131,9 +122,7 @@ webrtc_gateway_build_info{version="v5.1.0\\n\"test\""} 1
 
     test('clearing a process discards an in-flight result', () async {
       final response = Completer<http.Response>();
-      final service = MetricsService(
-        httpClient: MockClient((_) => response.future),
-      );
+      final service = MetricsService(httpClient: MockClient((_) => response.future));
       addTearDown(service.dispose);
 
       final pending = service.pollMetrics('profile', 9091);
@@ -158,10 +147,7 @@ webrtc_gateway_ratelimit_rejected_total 4
       );
       addTearDown(service.dispose);
 
-      expect(
-        await service.pollSignalMetrics(SignalServerConfig(metricsAddr: '')),
-        isNull,
-      );
+      expect(await service.pollSignalMetrics(SignalServerConfig(metricsAddr: '')), isNull);
       expect(requests, isEmpty);
       final metrics = await service.pollSignalMetrics(
         SignalServerConfig(metricsAddr: '127.0.0.1:9090', tlsAuto: true),
@@ -181,15 +167,9 @@ webrtc_gateway_ratelimit_rejected_total 4
     );
     const jti = 'cap-0HlNBQDgSjJaRqQt';
     final payload = base64Url
-        .encode(
-          utf8.encode(
-            jsonEncode({'v': 7, 'node': 'nas', 'jti': jti, 'exp': 1800000000}),
-          ),
-        )
+        .encode(utf8.encode(jsonEncode({'v': 7, 'node': 'nas', 'jti': jti, 'exp': 1800000000})))
         .replaceAll('=', '');
-    final signature = base64Url
-        .encode(List<int>.filled(64, 1))
-        .replaceAll('=', '');
+    final signature = base64Url.encode(List<int>.filled(64, 1)).replaceAll('=', '');
     final coreLink =
         'https://portal.example.com/#nas?pk=1qfrCuKIGT80vTePo19iGg&cap=$payload.$signature';
     final subpathPortal = AgentProfile(
@@ -200,48 +180,34 @@ webrtc_gateway_ratelimit_rejected_total 4
       portalUrl: 'https://portal.example.com/index.html',
     );
 
-    test(
-      'mints through the core and passes the returned identifier for revoke',
-      () async {
-        final commands = <List<String>>[];
-        final service = GatewayShareService((commandProfile, command) async {
-          expect(commandProfile, same(profile));
-          commands.add(command);
-          return ProcessResult(1, 0, '$coreLink\n', '');
-        });
+    test('mints through the core and passes the returned identifier for revoke', () async {
+      final commands = <List<String>>[];
+      final service = GatewayShareService((commandProfile, command) async {
+        expect(commandProfile, same(profile));
+        commands.add(command);
+        return ProcessResult(1, 0, '$coreLink\n', '');
+      });
 
-        final share = await service.mint(
-          profile,
-          lifetime: const Duration(hours: 1),
-          path: '/public',
-          readOnly: true,
-          maxConnections: 2,
-        );
-        expect(share.url, coreLink);
-        expect(share.id, jti);
-        expect(share.expiresAt.millisecondsSinceEpoch, 1800000000000);
-        await service.revoke(profile, share);
-        expect(commands, [
-          [
-            '-mint-link',
-            '3600s',
-            '-mint-path',
-            '/public',
-            '-mint-readonly',
-            '-mint-max-conns',
-            '2',
-          ],
-          ['-revoke-cap', jti],
-        ]);
-      },
-    );
+      final share = await service.mint(
+        profile,
+        lifetime: const Duration(hours: 1),
+        path: '/public',
+        readOnly: true,
+        maxConnections: 2,
+      );
+      expect(share.url, coreLink);
+      expect(share.id, jti);
+      expect(share.expiresAt.millisecondsSinceEpoch, 1800000000000);
+      await service.revoke(profile, share);
+      expect(commands, [
+        ['-mint-link', '3600s', '-mint-path', '/public', '-mint-readonly', '-mint-max-conns', '2'],
+        ['-revoke-cap', jti],
+      ]);
+    });
 
     test('rejects links for another node or portal', () {
       expect(
-        () => GatewayShareService.parseShare(
-          profile,
-          coreLink.replaceFirst('#nas', '#other'),
-        ),
+        () => GatewayShareService.parseShare(profile, coreLink.replaceFirst('#nas', '#other')),
         throwsFormatException,
       );
       expect(
@@ -253,60 +219,47 @@ webrtc_gateway_ratelimit_rejected_total 4
       );
     });
 
-    test('rejects subpath portalUrl, invalid lifetime, and invalid path prefix per upstream v5.0.2', () async {
-      final service = GatewayShareService((_, _) async {
-        return ProcessResult(1, 0, '$coreLink\n', '');
-      });
-      await expectLater(
-        service.mint(subpathPortal, lifetime: const Duration(hours: 1)),
-        throwsFormatException,
-      );
-      await expectLater(
-        service.mint(profile, lifetime: Duration.zero),
-        throwsFormatException,
-      );
-      await expectLater(
-        service.mint(profile, lifetime: const Duration(days: 366)),
-        throwsFormatException,
-      );
-      await expectLater(
-        service.mint(
-          profile,
-          lifetime: const Duration(hours: 1),
-          path: '/a/../secret',
-        ),
-        throwsFormatException,
-      );
-    });
-
-    test('accepts only an origin-and-node matching core pin and builds offline pinned URL from pkHash', () {
-      const pin = 'https://portal.example.com/#nas?pk=1qfrCuKIGT80vTePo19iGg';
-      expect(GatewayShareService.pinnedAccessUrl(profile, pin), pin);
-      expect(
-        GatewayShareService.extractPkHash(pin),
-        '1qfrCuKIGT80vTePo19iGg',
-      );
-      expect(
-        GatewayShareService.pinnedUrlFromPkHash(
-          profile,
-          '1qfrCuKIGT80vTePo19iGg',
-        ),
-        pin,
-      );
-      for (final invalid in [
-        pin.replaceFirst('#nas', '#other'),
-        pin.replaceFirst('https:', 'http:'),
-        pin.replaceFirst('.com/', '.com:8443/'),
-        pin.replaceFirst('.com/', '.com/elsewhere/'),
-        pin.replaceFirst('.com/', '.other/'),
-        '$pin&cap=unexpected',
-      ]) {
-        expect(
-          GatewayShareService.pinnedAccessUrl(profile, invalid),
-          isNull,
+    test(
+      'rejects subpath portalUrl, invalid lifetime, and invalid path prefix per upstream v5.0.2',
+      () async {
+        final service = GatewayShareService((_, _) async {
+          return ProcessResult(1, 0, '$coreLink\n', '');
+        });
+        await expectLater(
+          service.mint(subpathPortal, lifetime: const Duration(hours: 1)),
+          throwsFormatException,
         );
-      }
-    });
+        await expectLater(service.mint(profile, lifetime: Duration.zero), throwsFormatException);
+        await expectLater(
+          service.mint(profile, lifetime: const Duration(days: 366)),
+          throwsFormatException,
+        );
+        await expectLater(
+          service.mint(profile, lifetime: const Duration(hours: 1), path: '/a/../secret'),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test(
+      'accepts only an origin-and-node matching core pin and builds offline pinned URL from pkHash',
+      () {
+        const pin = 'https://portal.example.com/#nas?pk=1qfrCuKIGT80vTePo19iGg';
+        expect(GatewayShareService.pinnedAccessUrl(profile, pin), pin);
+        expect(GatewayShareService.extractPkHash(pin), '1qfrCuKIGT80vTePo19iGg');
+        expect(GatewayShareService.pinnedUrlFromPkHash(profile, '1qfrCuKIGT80vTePo19iGg'), pin);
+        for (final invalid in [
+          pin.replaceFirst('#nas', '#other'),
+          pin.replaceFirst('https:', 'http:'),
+          pin.replaceFirst('.com/', '.com:8443/'),
+          pin.replaceFirst('.com/', '.com/elsewhere/'),
+          pin.replaceFirst('.com/', '.other/'),
+          '$pin&cap=unexpected',
+        ]) {
+          expect(GatewayShareService.pinnedAccessUrl(profile, invalid), isNull);
+        }
+      },
+    );
 
     test('surfaces clean slog failure summary when mint or revoke fails', () async {
       final service = GatewayShareService((_, _) async {

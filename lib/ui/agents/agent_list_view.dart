@@ -37,10 +37,7 @@ class AgentListView extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                i18n.pick(
-                  '安全确认：未设置访客访问密码',
-                  'Security Confirmation: No Visitor Password',
-                ),
+                i18n.pick('安全确认：未设置访客访问密码', 'Security Confirmation: No Visitor Password'),
               ),
             ),
           ],
@@ -125,93 +122,78 @@ class AgentListView extends StatelessWidget {
               spacing: 16,
               runSpacing: 12,
               children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    i18n.t('agent_list_title'),
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      i18n.t('agent_list_title'),
+                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    i18n.pick(
-                      '已配置 ${state.profiles.length} 个节点，当前运行中: ${state.runningCount} 个',
-                      '${state.profiles.length} configured, ${state.runningCount} running',
+                    const SizedBox(height: 4),
+                    Text(
+                      i18n.pick(
+                        '已配置 ${state.profiles.length} 个节点，当前运行中: ${state.runningCount} 个',
+                        '${state.profiles.length} configured, ${state.runningCount} running',
+                      ),
+                      style: TextStyle(color: muted, fontSize: 13),
                     ),
-                    style: TextStyle(color: muted, fontSize: 13),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => unawaited(_importConfig(context, state)),
-                    icon: const Icon(Icons.file_open_rounded, size: 16),
-                    label: Text(i18n.t('agent_import_yaml')),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: state.runningCount < state.profiles.length
-                        ? () async {
-                            final unconfirmed = state.profiles.where(
-                              (p) =>
-                                  !state.isRunning(p.id) &&
-                                  p.accessSecret.isEmpty &&
-                                  !p.allowPublic,
-                            );
-                            if (unconfirmed.isNotEmpty) {
-                              for (final p in List<AgentProfile>.from(
-                                state.profiles,
-                              )) {
-                                if (!state.isRunning(p.id)) {
-                                  if (!context.mounted) break;
-                                  await _startAgentWithSecurityCheck(
-                                    context,
-                                    state,
-                                    p,
-                                  );
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => unawaited(_importConfig(context, state)),
+                      icon: const Icon(Icons.file_open_rounded, size: 16),
+                      label: Text(i18n.t('agent_import_yaml')),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: state.runningCount < state.profiles.length
+                          ? () async {
+                              final unconfirmed = state.profiles.where(
+                                (p) =>
+                                    !state.isRunning(p.id) &&
+                                    p.accessSecret.isEmpty &&
+                                    !p.allowPublic,
+                              );
+                              if (unconfirmed.isNotEmpty) {
+                                for (final p in List<AgentProfile>.from(state.profiles)) {
+                                  if (!state.isRunning(p.id)) {
+                                    if (!context.mounted) break;
+                                    await _startAgentWithSecurityCheck(context, state, p);
+                                  }
                                 }
+                              } else {
+                                await state.startAllAgents();
                               }
-                            } else {
-                              await state.startAllAgents();
                             }
-                          }
-                        : null,
-                    icon: const Icon(
-                      Icons.play_arrow_rounded,
-                      color: Colors.green,
+                          : null,
+                      icon: const Icon(Icons.play_arrow_rounded, color: Colors.green),
+                      label: Text(i18n.t('agent_start_all')),
                     ),
-                    label: Text(i18n.t('agent_start_all')),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: state.hasStoppableAgents
-                        ? () => unawaited(state.stopAllAgents())
-                        : null,
-                    icon: const Icon(
-                      Icons.stop_rounded,
-                      color: Colors.redAccent,
+                    OutlinedButton.icon(
+                      onPressed: state.hasStoppableAgents
+                          ? () => unawaited(state.stopAllAgents())
+                          : null,
+                      icon: const Icon(Icons.stop_rounded, color: Colors.redAccent),
+                      label: Text(i18n.t('agent_stop_all')),
                     ),
-                    label: Text(i18n.t('agent_stop_all')),
-                  ),
-                  FilledButton.icon(
-                    onPressed: () {
-                      AgentEditDialog.show(
-                        context,
-                        existingProfiles: state.profiles,
-                        onSave: state.addProfile,
-                      );
-                    },
-                    icon: const Icon(Icons.add),
-                    label: Text(i18n.t('agent_add_btn')),
-                  ),
-                ],
-              ),
-            ],
+                    FilledButton.icon(
+                      onPressed: () {
+                        AgentEditDialog.show(
+                          context,
+                          existingProfiles: state.profiles,
+                          onSave: state.addProfile,
+                        );
+                      },
+                      icon: const Icon(Icons.add),
+                      label: Text(i18n.t('agent_add_btn')),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 20),
@@ -253,11 +235,7 @@ class AgentListView extends StatelessWidget {
                         profile: profile,
                         onToggleStart: (start) async {
                           if (start) {
-                            await _startAgentWithSecurityCheck(
-                              context,
-                              state,
-                              profile,
-                            );
+                            await _startAgentWithSecurityCheck(context, state, profile);
                           } else {
                             await state.stopAgent(profile.id);
                           }
@@ -348,17 +326,11 @@ class _AgentCard extends StatelessWidget {
           children: [
             Text(
               profile.name,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
-              ),
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               overflow: TextOverflow.ellipsis,
             ),
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 2,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
                 color: Colors.blueAccent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(4),
@@ -373,17 +345,15 @@ class _AgentCard extends StatelessWidget {
               ),
             ),
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 6,
-                vertical: 2,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: (isPublic
-                        ? Colors.amber
-                        : hasPassword
-                        ? Colors.green
-                        : Colors.deepOrange)
-                    .withValues(alpha: 0.14),
+                color:
+                    (isPublic
+                            ? Colors.amber
+                            : hasPassword
+                            ? Colors.green
+                            : Colors.deepOrange)
+                        .withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
@@ -405,10 +375,7 @@ class _AgentCard extends StatelessWidget {
             ),
             if (profile.autoStart)
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: Colors.teal.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(4),
@@ -424,10 +391,7 @@ class _AgentCard extends StatelessWidget {
               ),
             if (profile.autoRestart)
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFF6366F1).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(4),
@@ -451,10 +415,7 @@ class _AgentCard extends StatelessWidget {
             Expanded(
               child: Text(
                 modeDesc,
-                style: TextStyle(
-                  color: colorScheme.onSurface,
-                  fontSize: 13,
-                ),
+                style: TextStyle(color: colorScheme.onSurface, fontSize: 13),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -470,12 +431,9 @@ class _AgentCard extends StatelessWidget {
           AnimatedBuilder(
             animation: state.metricsNotifier,
             builder: (context, _) {
-              final registered =
-                  state.metricsService.getSignalingRegistered(profile.id);
+              final registered = state.metricsService.getSignalingRegistered(profile.id);
               final sample = state.metricsService.getLatest(profile.id);
-              final regColor = registered == true
-                  ? Colors.green
-                  : Colors.orange;
+              final regColor = registered == true ? Colors.green : Colors.orange;
               final regLabel = switch (registered) {
                 true => i18n.pick('已注册信令', 'Registered'),
                 false => i18n.pick('正在连接信令', 'Connecting...'),
@@ -509,11 +467,7 @@ class _AgentCard extends StatelessWidget {
         else
           Text(
             '${i18n.pick("状态", "Status")}: $statusText',
-            style: TextStyle(
-              color: statusColor,
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: statusColor, fontWeight: FontWeight.w600, fontSize: 13),
           ),
         const SizedBox(height: 4),
         if (isRunning && runtime.metricsPort != null) ...[
@@ -531,9 +485,7 @@ class _AgentCard extends StatelessWidget {
                   showDialog<void>(
                     context: context,
                     builder: (ctx) => AlertDialog(
-                      title: Text(
-                        i18n.pick('启动错误详情', 'Error Details'),
-                      ),
+                      title: Text(i18n.pick('启动错误详情', 'Error Details')),
                       content: SelectableText(runtime.lastError!),
                       actions: [
                         TextButton(
@@ -564,10 +516,7 @@ class _AgentCard extends StatelessWidget {
     final actionWidgets = <Widget>[
       IconButton(
         tooltip: i18n.pick('快速分享', 'Quick Share'),
-        icon: const Icon(
-          Icons.qr_code_2_rounded,
-          color: Colors.blueAccent,
-        ),
+        icon: const Icon(Icons.qr_code_2_rounded, color: Colors.blueAccent),
         onPressed: () => ShareDialog.show(context, profile),
       ),
       IconButton(
@@ -584,10 +533,7 @@ class _AgentCard extends StatelessWidget {
       ),
       IconButton(
         tooltip: i18n.pick('查看实时日志', 'Live Logs'),
-        icon: const Icon(
-          Icons.receipt_long_rounded,
-          color: Colors.indigo,
-        ),
+        icon: const Icon(Icons.receipt_long_rounded, color: Colors.indigo),
         onPressed: () {
           LiveLogDialog.show(
             context,
@@ -642,9 +588,7 @@ class _AgentCard extends StatelessWidget {
                     context: context,
                     builder: (ctx) => StatefulBuilder(
                       builder: (ctx, setDialogState) => AlertDialog(
-                        title: Text(
-                          i18n.pick('确认删除节点', 'Confirm Deletion'),
-                        ),
+                        title: Text(i18n.pick('确认删除节点', 'Confirm Deletion')),
                         content: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -660,9 +604,7 @@ class _AgentCard extends StatelessWidget {
                               contentPadding: EdgeInsets.zero,
                               dense: true,
                               value: deleteKeys,
-                              onChanged: (v) => setDialogState(
-                                () => deleteKeys = v ?? false,
-                              ),
+                              onChanged: (v) => setDialogState(() => deleteKeys = v ?? false),
                               title: Text(
                                 i18n.pick(
                                   '同时删除本地托管的 Ed25519 私钥与吊销状态文件',
@@ -679,15 +621,10 @@ class _AgentCard extends StatelessWidget {
                             child: Text(i18n.t('common_cancel')),
                           ),
                           FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.redAccent,
-                            ),
+                            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
                             onPressed: () {
                               unawaited(
-                                state.deleteProfile(
-                                  profile.id,
-                                  deleteIdentityFiles: deleteKeys,
-                                ),
+                                state.deleteProfile(profile.id, deleteIdentityFiles: deleteKeys),
                               );
                               Navigator.of(ctx).pop();
                             },
@@ -704,9 +641,7 @@ class _AgentCard extends StatelessWidget {
       Switch(
         value: isRunning || isStarting,
         activeThumbColor: Colors.green,
-        onChanged: isStopping
-            ? null
-            : (val) => unawaited(onToggleStart(val)),
+        onChanged: isStopping ? null : (val) => unawaited(onToggleStart(val)),
       ),
     ];
 
@@ -717,9 +652,7 @@ class _AgentCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: isRunning
-              ? Colors.green.withValues(alpha: 0.45)
-              : colorScheme.outlineVariant,
+          color: isRunning ? Colors.green.withValues(alpha: 0.45) : colorScheme.outlineVariant,
           width: isRunning ? 1.5 : 1,
         ),
       ),
@@ -744,19 +677,12 @@ class _AgentCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: statusDot,
-                    ),
+                    Padding(padding: const EdgeInsets.only(top: 6), child: statusDot),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          profileInfo,
-                          const SizedBox(height: 8),
-                          runtimeMeta,
-                        ],
+                        children: [profileInfo, const SizedBox(height: 8), runtimeMeta],
                       ),
                     ),
                   ],

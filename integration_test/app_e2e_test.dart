@@ -115,10 +115,7 @@ _mountRealApp(WidgetTester tester) async {
       }
     }
   }
-  final supervisor = ProcessSupervisor(
-    binaryManager,
-    dataDirectory: tempDir.path,
-  );
+  final supervisor = ProcessSupervisor(binaryManager, dataDirectory: tempDir.path);
   final metricsService = MetricsService();
   final diagnosticService = DiagnosticService();
 
@@ -263,10 +260,7 @@ void main() {
       final env = await _mountRealApp(tester);
 
       // Start real local HTTP target server simulating user's local web app
-      final targetServer = await HttpServer.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
+      final targetServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       targetServer.listen((req) {
         req.response
           ..statusCode = HttpStatus.ok
@@ -284,16 +278,13 @@ void main() {
         tester,
         () =>
             env.appState.isSignalRunning() &&
-            env.appState.signalState.recentLogs.any(
-              (line) => line.contains('Metrics listening'),
-            ),
+            env.appState.signalState.recentLogs.any((line) => line.contains('Metrics listening')),
       );
       expect(
         sigStarted,
         isTrue,
         reason:
-            env.appState.signalState.lastError ??
-            env.appState.signalState.recentLogs.join('\n'),
+            env.appState.signalState.lastError ?? env.appState.signalState.recentLogs.join('\n'),
       );
       await tester.pumpAndSettle();
       await _saveScreenshot(env.boundaryKey, 'e2e_03_signal_running.png');
@@ -320,10 +311,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Metrics listening'), findsWidgets);
       await tester.tap(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byIcon(Icons.close_rounded),
-        ),
+        find.descendant(of: find.byType(Dialog), matching: find.byIcon(Icons.close_rounded)),
       );
       await tester.pumpAndSettle();
 
@@ -333,26 +321,18 @@ void main() {
       await tester.tap(find.text(AppI18n().t('agent_add_btn')).first);
       await tester.pumpAndSettle();
 
-      Finder fieldByLabel(String label) => find.ancestor(
-        of: find.text(label),
-        matching: find.byType(TextFormField),
-      );
+      Finder fieldByLabel(String label) =>
+          find.ancestor(of: find.text(label), matching: find.byType(TextFormField));
 
       await tester.enterText(fieldByLabel('节点友好名称'), 'UI Proxy E2E');
-      await tester.enterText(
-        fieldByLabel('Node ID (唯一标识 -id)'),
-        'ui-proxy-e2e',
-      );
+      await tester.enterText(fieldByLabel('Node ID (唯一标识 -id)'), 'ui-proxy-e2e');
       await tester.enterText(
         fieldByLabel('本地目标 URL (-target)'),
         'http://127.0.0.1:${targetServer.port}',
       );
       final signalField = fieldByLabel('信令服务地址 (-signal)');
       await tester.ensureVisible(signalField);
-      await tester.enterText(
-        signalField,
-        'ws://127.0.0.1:${env.signalPort}/ws',
-      );
+      await tester.enterText(signalField, 'ws://127.0.0.1:${env.signalPort}/ws');
 
       final sharedSecret = fieldByLabel('集群准入密钥 (-signal-secret)');
       await tester.ensureVisible(sharedSecret);
@@ -377,35 +357,24 @@ void main() {
 
       // Start the UI-created protected node via its Card Switch
       final proxySwitch = find.descendant(
-        of: find.ancestor(
-          of: find.text('UI Proxy E2E'),
-          matching: find.byType(Card),
-        ),
+        of: find.ancestor(of: find.text('UI Proxy E2E'), matching: find.byType(Card)),
         matching: find.byType(Switch),
       );
       await tester.tap(proxySwitch);
 
-      final uiProxyProfile = env.appState.profiles.firstWhere(
-        (p) => p.nodeId == 'ui-proxy-e2e',
-      );
+      final uiProxyProfile = env.appState.profiles.firstWhere((p) => p.nodeId == 'ui-proxy-e2e');
       final registered = await _pumpUntil(
         tester,
         () =>
             env.appState.isRunning(uiProxyProfile.id) &&
-            env.appState.metricsService.getSignalingRegistered(
-                  uiProxyProfile.id,
-                ) ==
-                true,
+            env.appState.metricsService.getSignalingRegistered(uiProxyProfile.id) == true,
         maxSteps: 48,
       );
       expect(registered, isTrue);
       await tester.pumpAndSettle();
 
       // While running, Edit becomes read-only View and Delete remains disabled
-      final uiCard = find.ancestor(
-        of: find.text('UI Proxy E2E'),
-        matching: find.byType(Card),
-      );
+      final uiCard = find.ancestor(of: find.text('UI Proxy E2E'), matching: find.byType(Card));
       final viewBtn = tester.widget<IconButton>(
         find.descendant(
           of: uiCard,
@@ -428,28 +397,18 @@ void main() {
       expect(deleteBtn.onPressed, isNull);
 
       await env.appState.startAllAgents();
-      expect(
-        env.appState.getRuntimeState('default_home').status,
-        ProcessStatus.error,
-      );
+      expect(env.appState.getRuntimeState('default_home').status, ProcessStatus.error);
       expect(env.appState.profiles.first.allowPublic, isFalse);
 
       // 3. Test unprotected node security confirmation dialog ("自动生成密码并启动")
-      final defaultCard = find.ancestor(
-        of: find.text('homeserver'),
-        matching: find.byType(Card),
-      );
-      await tester.tap(
-        find.descendant(of: defaultCard, matching: find.byType(Switch)),
-      );
+      final defaultCard = find.ancestor(of: find.text('homeserver'), matching: find.byType(Card));
+      await tester.tap(find.descendant(of: defaultCard, matching: find.byType(Switch)));
       await tester.pumpAndSettle();
       expect(find.text('安全确认：未设置访客访问密码'), findsOneWidget);
       await tester.tap(find.text('自动生成密码并启动'));
       await tester.pumpAndSettle();
 
-      final defaultProfile = env.appState.profiles.firstWhere(
-        (p) => p.nodeId == 'homeserver',
-      );
+      final defaultProfile = env.appState.profiles.firstWhere((p) => p.nodeId == 'homeserver');
       final startedDefault = await _pumpUntil(
         tester,
         () => env.appState.isRunning(defaultProfile.id),
@@ -459,21 +418,12 @@ void main() {
       expect(startedDefault, isTrue);
 
       // Stop default node via Switch so it cleans up
-      await tester.tap(
-        find.descendant(of: defaultCard, matching: find.byType(Switch)),
-      );
-      await _pumpUntil(
-        tester,
-        () => !env.appState.isRunning(defaultProfile.id),
-      );
+      await tester.tap(find.descendant(of: defaultCard, matching: find.byType(Switch)));
+      await _pumpUntil(tester, () => !env.appState.isRunning(defaultProfile.id));
 
-      final pin = env.appState
-          .getRuntimeState(uiProxyProfile.id)
-          .pinnedPortalUrl;
+      final pin = env.appState.getRuntimeState(uiProxyProfile.id).pinnedPortalUrl;
       expect(pin, contains('#ui-proxy-e2e?pk='));
-      final shares = GatewayShareService(
-        env.appState.supervisor.runAgentCommand,
-      );
+      final shares = GatewayShareService(env.appState.supervisor.runAgentCommand);
       final share = await shares.mint(
         uiProxyProfile,
         lifetime: const Duration(hours: 1),
@@ -488,18 +438,12 @@ void main() {
       final polledMetrics = await _pumpUntil(
         tester,
         () =>
-            (env.appState.metricsService.latestSignalMetrics?.registeredNodes ??
-                    0) >=
-                1 &&
-            env.appState.metricsService
-                .getHistory(uiProxyProfile.id)
-                .isNotEmpty,
+            (env.appState.metricsService.latestSignalMetrics?.registeredNodes ?? 0) >= 1 &&
+            env.appState.metricsService.getHistory(uiProxyProfile.id).isNotEmpty,
         maxSteps: 28,
       );
       expect(polledMetrics, isTrue);
-      final latestAgentSnap = env.appState.metricsService.getLatest(
-        uiProxyProfile.id,
-      );
+      final latestAgentSnap = env.appState.metricsService.getLatest(uiProxyProfile.id);
       expect(latestAgentSnap, isNotNull);
       if (BinaryManager.supportsV51Contracts(latestAgentSnap!.buildVersion)) {
         expect(latestAgentSnap.txBytesTotal, isNotNull);
@@ -507,27 +451,20 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.text('已注册信令'), findsOneWidget);
-      await _saveScreenshot(
-        env.boundaryKey,
-        'e2e_10_dashboard_live_metrics.png',
-      );
+      await _saveScreenshot(env.boundaryKey, 'e2e_10_dashboard_live_metrics.png');
 
       final oldPid = env.appState.getRuntimeState(uiProxyProfile.id).pid;
       await env.appState.stopAgent(uiProxyProfile.id);
       expect(await env.appState.startAgent(uiProxyProfile), isTrue);
       final restarted = await _pumpUntil(tester, () {
         final rt = env.appState.getRuntimeState(uiProxyProfile.id);
-        return rt.status == ProcessStatus.running &&
-            rt.pid != null &&
-            rt.pid != oldPid;
+        return rt.status == ProcessStatus.running && rt.pid != null && rt.pid != oldPid;
       }, maxSteps: 40);
       expect(restarted, isTrue);
       expect(
         await _pumpUntil(
           tester,
-          () =>
-              env.appState.getRuntimeState(uiProxyProfile.id).pinnedPortalUrl ==
-              pin,
+          () => env.appState.getRuntimeState(uiProxyProfile.id).pinnedPortalUrl == pin,
         ),
         isTrue,
       );
@@ -538,14 +475,10 @@ void main() {
       expect(find.textContaining('[ui-proxy-e2e]'), findsWidgets);
       await _saveScreenshot(env.boundaryKey, 'e2e_07_logs_live.png');
 
-      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first))
-          .clearSnackBars();
+      ScaffoldMessenger.of(tester.element(find.byType(Scaffold).first)).clearSnackBars();
       await tester.pumpAndSettle();
 
-      final copyLineTarget = find
-          .textContaining('[ui-proxy-e2e]')
-          .hitTestable()
-          .first;
+      final copyLineTarget = find.textContaining('[ui-proxy-e2e]').hitTestable().first;
       await tester.tap(copyLineTarget);
       await tester.pumpAndSettle();
       expect(find.textContaining('已复制该行日志'), findsOneWidget);
@@ -557,9 +490,7 @@ void main() {
       // 7. Stop running agents via UI Switch, delete test node cleanly, and stop Signal Server
       await tester.tap(find.text(AppI18n().t('nav_agents')).first);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: uiCard, matching: find.byType(Switch)),
-      );
+      await tester.tap(find.descendant(of: uiCard, matching: find.byType(Switch)));
       final allStopped = await _pumpUntil(
         tester,
         () => env.appState.runningCount == 0,
@@ -569,18 +500,11 @@ void main() {
       await tester.pumpAndSettle();
 
       // Delete the UI-created node via UI Delete Icon + Confirmation Dialog
-      await tester.tap(
-        find.descendant(
-          of: uiCard,
-          matching: find.byIcon(Icons.delete_outline),
-        ),
-      );
+      await tester.tap(find.descendant(of: uiCard, matching: find.byIcon(Icons.delete_outline)));
       await tester.pumpAndSettle();
       expect(find.text('确认删除节点'), findsOneWidget);
       await tester.tap(
-        find
-            .widgetWithText(FilledButton, AppI18n().t('common_delete'))
-            .hitTestable(),
+        find.widgetWithText(FilledButton, AppI18n().t('common_delete')).hitTestable(),
       );
       await tester.pumpAndSettle();
       expect(find.text('UI Proxy E2E'), findsNothing);
@@ -600,37 +524,34 @@ void main() {
     },
   );
 
-  testWidgets(
-    'E2E-3: Diagnostics navigation and local YAML/JSON config roundtrip',
-    (WidgetTester tester) async {
-      final env = await _mountRealApp(tester);
+  testWidgets('E2E-3: Diagnostics navigation and local YAML/JSON config roundtrip', (
+    WidgetTester tester,
+  ) async {
+    final env = await _mountRealApp(tester);
 
-      // External STUN availability is intentionally outside the release gate.
-      await tester.tap(find.text(AppI18n().t('nav_diagnostics')).first);
-      await tester.pumpAndSettle();
-      expect(find.text(AppI18n().t('diag_nat_title')), findsOneWidget);
-      // 3. Real disk YAML / JSON export and import roundtrip verification
-      final jsonBackupPath = p.join(env.tempDir.path, 'full_backup.json');
-      final agentYamlPath = p.join(env.tempDir.path, 'agent_export.yaml');
-      final signalYamlPath = p.join(env.tempDir.path, 'signal_export.yaml');
+    // External STUN availability is intentionally outside the release gate.
+    await tester.tap(find.text(AppI18n().t('nav_diagnostics')).first);
+    await tester.pumpAndSettle();
+    expect(find.text(AppI18n().t('diag_nat_title')), findsOneWidget);
+    // 3. Real disk YAML / JSON export and import roundtrip verification
+    final jsonBackupPath = p.join(env.tempDir.path, 'full_backup.json');
+    final agentYamlPath = p.join(env.tempDir.path, 'agent_export.yaml');
+    final signalYamlPath = p.join(env.tempDir.path, 'signal_export.yaml');
 
-      final firstId = env.appState.profiles.first.id;
-      await env.appState.exportAllConfig(jsonBackupPath);
-      await env.appState.exportUpstreamAgentYaml(firstId, agentYamlPath);
-      await env.appState.exportUpstreamSignalYaml(signalYamlPath);
+    final firstId = env.appState.profiles.first.id;
+    await env.appState.exportAllConfig(jsonBackupPath);
+    await env.appState.exportUpstreamAgentYaml(firstId, agentYamlPath);
+    await env.appState.exportUpstreamSignalYaml(signalYamlPath);
 
-      expect(File(jsonBackupPath).existsSync(), isTrue);
-      expect(File(agentYamlPath).existsSync(), isTrue);
-      expect(File(signalYamlPath).existsSync(), isTrue);
+    expect(File(jsonBackupPath).existsSync(), isTrue);
+    expect(File(agentYamlPath).existsSync(), isTrue);
+    expect(File(signalYamlPath).existsSync(), isTrue);
 
-      final yamlImportRes = await env.appState.importConfigFile(agentYamlPath);
-      expect(yamlImportRes['agents'], 1);
-      final signalImportRes = await env.appState.importConfigFile(
-        signalYamlPath,
-      );
-      expect(signalImportRes['signal'], isTrue);
-      final jsonImportRes = await env.appState.importConfigFile(jsonBackupPath);
-      expect(jsonImportRes['settings'], isTrue);
-    },
-  );
+    final yamlImportRes = await env.appState.importConfigFile(agentYamlPath);
+    expect(yamlImportRes['agents'], 1);
+    final signalImportRes = await env.appState.importConfigFile(signalYamlPath);
+    expect(signalImportRes['signal'], isTrue);
+    final jsonImportRes = await env.appState.importConfigFile(jsonBackupPath);
+    expect(jsonImportRes['settings'], isTrue);
+  });
 }

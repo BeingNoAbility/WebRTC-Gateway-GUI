@@ -17,13 +17,7 @@ class BinaryInfo {
   final String? error;
   final CoreRole? role;
 
-  const BinaryInfo({
-    required this.path,
-    required this.exists,
-    this.version,
-    this.error,
-    this.role,
-  });
+  const BinaryInfo({required this.path, required this.exists, this.version, this.error, this.role});
 
   bool get isValid => exists && error == null && version != null;
 
@@ -125,8 +119,7 @@ class BinaryManager {
     Map<String, String> profileSecrets = const {},
   }) => {
     for (final entry in (parent ?? Platform.environment).entries)
-      if (!_inheritedCoreSettings.contains(entry.key.toUpperCase()))
-        entry.key: entry.value,
+      if (!_inheritedCoreSettings.contains(entry.key.toUpperCase())) entry.key: entry.value,
     ...profileSecrets,
   };
 
@@ -136,17 +129,14 @@ class BinaryManager {
 
   BinaryManager(this._prefs, {this.disableProcessProbe = false});
 
-  static Future<BinaryManager> init() async =>
-      BinaryManager(await SharedPreferences.getInstance());
+  static Future<BinaryManager> init() async => BinaryManager(await SharedPreferences.getInstance());
 
   String? get customAgentPath => _prefs.getString(_keyCustomAgent);
   String? get customSignalPath => _prefs.getString(_keyCustomSignal);
 
-  Future<void> setCustomAgentPath(String? path) =>
-      _setPath(_keyCustomAgent, path);
+  Future<void> setCustomAgentPath(String? path) => _setPath(_keyCustomAgent, path);
 
-  Future<void> setCustomSignalPath(String? path) =>
-      _setPath(_keyCustomSignal, path);
+  Future<void> setCustomSignalPath(String? path) => _setPath(_keyCustomSignal, path);
 
   Future<void> _setPath(String key, String? path) async {
     _inspectCache.clear();
@@ -162,8 +152,7 @@ class BinaryManager {
   Future<String> resolveAgentPath([String? profileOverride]) =>
       _resolvePath(CoreRole.agent, profileOverride, customAgentPath);
 
-  Future<String> resolveSignalPath() =>
-      _resolvePath(CoreRole.signal, null, customSignalPath);
+  Future<String> resolveSignalPath() => _resolvePath(CoreRole.signal, null, customSignalPath);
 
   Future<String> _resolvePath(
     CoreRole role,
@@ -197,12 +186,7 @@ class BinaryManager {
     CoreRole? expectedRole,
   }) async {
     if (disableProcessProbe) {
-      return BinaryInfo(
-        path: path,
-        exists: true,
-        version: supportedReleaseTag,
-        role: expectedRole,
-      );
+      return BinaryInfo(path: path, exists: true, version: supportedReleaseTag, role: expectedRole);
     }
 
     final i18n = AppI18n();
@@ -216,9 +200,7 @@ class BinaryManager {
     }
 
     BinaryInfo checkRole(BinaryInfo info) {
-      if (expectedRole == null ||
-          info.role == null ||
-          info.role == expectedRole) {
+      if (expectedRole == null || info.role == null || info.role == expectedRole) {
         return info;
       }
       return BinaryInfo(
@@ -276,17 +258,14 @@ class BinaryManager {
       } on TimeoutException {
         process.kill(ProcessSignal.sigkill);
         await exit;
-        throw TimeoutException(
-          i18n.pick('核心版本检查超时', 'Core version probe timed out'),
-        );
+        throw TimeoutException(i18n.pick('核心版本检查超时', 'Core version probe timed out'));
       } finally {
         await Future.wait([stdout.cancel(), stderr.cancel()])
             .timeout(const Duration(seconds: 1), onTimeout: () => const []);
       }
       final match = invalidOutput
           ? null
-          : RegExp(r'^webrtc-gateway-(agent|signal) (\S+)$')
-                .firstMatch(output.toString().trim());
+          : RegExp(r'^webrtc-gateway-(agent|signal) (\S+)$').firstMatch(output.toString().trim());
       final role = switch (match?.group(1)) {
         'agent' => CoreRole.agent,
         'signal' => CoreRole.signal,
@@ -301,13 +280,7 @@ class BinaryManager {
               'Core version $version is incompatible (requires $compatibleVersionLabel, recommended $supportedReleaseTag)',
             )
           : null;
-      final info = BinaryInfo(
-        path: path,
-        exists: true,
-        role: role,
-        version: version,
-        error: error,
-      );
+      final info = BinaryInfo(path: path, exists: true, role: role, version: version, error: error);
       _inspectCache[path] = _CachedBinaryEntry(stat.modified, stat.size, info);
       return checkRole(info);
     } on TimeoutException {

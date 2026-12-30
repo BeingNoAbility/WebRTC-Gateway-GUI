@@ -16,11 +16,7 @@ import '../models/signal_profile.dart';
 import 'config_crypto_service.dart';
 import 'secret_protector.dart';
 
-enum CredentialStorageMode {
-  windowsDpapi,
-  portablePlaintext,
-  posixFilePermissions,
-}
+enum CredentialStorageMode { windowsDpapi, portablePlaintext, posixFilePermissions }
 
 class ResolvedDataDir {
   final Directory directory;
@@ -47,11 +43,8 @@ class ConfigRepository {
   Future<void>? _activeSave;
   bool _savePending = false;
 
-  ConfigRepository({
-    this.baseDirOverride,
-    this.inMemory = false,
-    SecretProtector? secretProtector,
-  }) : _injectedProtector = secretProtector;
+  ConfigRepository({this.baseDirOverride, this.inMemory = false, SecretProtector? secretProtector})
+    : _injectedProtector = secretProtector;
 
   List<AgentProfile> get profiles => List.unmodifiable(_profiles);
   SignalServerConfig get signalConfig => _signalConfig;
@@ -76,9 +69,7 @@ class ConfigRepository {
   static Future<ResolvedDataDir> resolveDataDir() async {
     final applicationDir = p.dirname(Platform.resolvedExecutable);
     final portableData = Directory(p.join(applicationDir, 'data'));
-    final existingConfig = File(
-      p.join(portableData.path, 'webrtc_gateway_config.json'),
-    );
+    final existingConfig = File(p.join(portableData.path, 'webrtc_gateway_config.json'));
     if (await existingConfig.exists() ||
         await File(p.join(applicationDir, 'portable.flag')).exists()) {
       await portableData.create(recursive: true);
@@ -89,8 +80,7 @@ class ConfigRepository {
     return ResolvedDataDir(supportDir, false);
   }
 
-  File get _configFile =>
-      File(p.join(dataDirectory!.path, 'webrtc_gateway_config.json'));
+  File get _configFile => File(p.join(dataDirectory!.path, 'webrtc_gateway_config.json'));
 
   Future<void> init() async {
     if (_injectedProtector != null) {
@@ -101,9 +91,7 @@ class ConfigRepository {
       return;
     }
     final base = baseDirOverride;
-    _location = base == null
-        ? await resolveDataDir()
-        : ResolvedDataDir(base, true);
+    _location = base == null ? await resolveDataDir() : ResolvedDataDir(base, true);
     if (_injectedProtector == null) {
       _protector = Platform.isWindows && !isPortable
           ? WindowsDpapiProtector()
@@ -139,8 +127,7 @@ class ConfigRepository {
         decryptedSignalSecret = decrypted.signalSecret;
         mergedSignalMap = rawSignalMap == null
             ? null
-            : (Map<String, dynamic>.from(rawSignalMap)
-                ..['signal_secret'] = decrypted.signalSecret);
+            : (Map<String, dynamic>.from(rawSignalMap)..['signal_secret'] = decrypted.signalSecret);
         mergedAgentMaps = rawAgentMaps.map((agentMap) {
           final merged = Map<String, dynamic>.from(agentMap)
             ..remove('signal_secret')
@@ -148,11 +135,7 @@ class ConfigRepository {
             ..remove('turn_pass');
           final outerProxy = merged['proxy'];
           if (outerProxy is String &&
-              AgentProfile(
-                id: '',
-                name: '',
-                proxy: outerProxy,
-              ).hasProxyCredentials) {
+              AgentProfile(id: '', name: '', proxy: outerProxy).hasProxyCredentials) {
             merged.remove('proxy');
           }
           final id = merged['id'];
@@ -212,12 +195,10 @@ class ConfigRepository {
           '${DateTime.now().microsecondsSinceEpoch}';
       try {
         await file.copy(backupPath);
-        lastLoadError =
-            'Could not load settings. Original saved to $backupPath';
+        lastLoadError = 'Could not load settings. Original saved to $backupPath';
       } on FileSystemException {
         _canWrite = false;
-        lastLoadError =
-            'Could not read or back up ${file.path}. Saving is disabled.';
+        lastLoadError = 'Could not read or back up ${file.path}. Saving is disabled.';
       }
     }
   }
@@ -244,11 +225,7 @@ class ConfigRepository {
     await save();
   }
 
-  ({
-    String signalSecret,
-    Map<String, Map<String, String>> agentSecrets,
-    List<dynamic>? rawShares,
-  })
+  ({String signalSecret, Map<String, Map<String, String>> agentSecrets, List<dynamic>? rawShares})
   _unprotectSecrets(Map<String, dynamic> bundle) {
     final i18n = AppI18n();
     if (!bundle.containsKey('protected_secrets')) {
@@ -375,12 +352,7 @@ class ConfigRepository {
             );
           }
           final secMap = <String, String>{};
-          for (final field in const [
-            'signal_secret',
-            'access_secret',
-            'turn_pass',
-            'proxy',
-          ]) {
+          for (final field in const ['signal_secret', 'access_secret', 'turn_pass', 'proxy']) {
             if (rawSec.containsKey(field)) {
               final value = rawSec[field];
               if (value is! String) {
@@ -421,9 +393,7 @@ class ConfigRepository {
   static List<IssuedShareRecord> _parseIssuedShares(Object? raw) => raw is List
       ? raw
             .whereType<Map<dynamic, dynamic>>()
-            .map(
-              (m) => IssuedShareRecord.fromJson(Map<String, dynamic>.from(m)),
-            )
+            .map((m) => IssuedShareRecord.fromJson(Map<String, dynamic>.from(m)))
             .where((r) => r.id.isNotEmpty && r.profileId.isNotEmpty)
             .toList()
       : <IssuedShareRecord>[];
@@ -432,10 +402,7 @@ class ConfigRepository {
     _profiles = [
       AgentProfile(
         id: 'default_home',
-        name: AppI18n().pick(
-          '本地应用反代 (Home NAS / Web)',
-          'Local Reverse Proxy (Home NAS / Web)',
-        ),
+        name: AppI18n().pick('本地应用反代 (Home NAS / Web)', 'Local Reverse Proxy (Home NAS / Web)'),
       ),
     ];
   }
@@ -471,10 +438,8 @@ class ConfigRepository {
     'signal': _signalConfig.toJson(includeSecrets: includeSecrets),
     'agents': _profiles
         .map(
-          (profile) => profile.toJson(
-            includeSecrets: includeSecrets,
-            includeLocalPaths: includeLocalPaths,
-          ),
+          (profile) =>
+              profile.toJson(includeSecrets: includeSecrets, includeLocalPaths: includeLocalPaths),
         )
         .toList(),
     if (includeIssuedShares && _issuedShares.isNotEmpty)
@@ -533,11 +498,7 @@ class ConfigRepository {
         };
         payload = outer;
       } else {
-        payload = _bundle(
-          includeSecrets: true,
-          includeIssuedShares: true,
-          includeLocalPaths: true,
-        );
+        payload = _bundle(includeSecrets: true, includeIssuedShares: true, includeLocalPaths: true);
       }
       final content = const JsonEncoder.withIndent('  ').convert(payload);
       await file.parent.create(recursive: true);
@@ -559,11 +520,7 @@ class ConfigRepository {
     final base = dataDirectory;
     if (base == null || profileId.isEmpty) return null;
     return Directory(
-      p.join(
-        base.path,
-        'agents',
-        sha256.convert(utf8.encode(profileId)).toString(),
-      ),
+      p.join(base.path, 'agents', sha256.convert(utf8.encode(profileId)).toString()),
     );
   }
 
@@ -580,9 +537,7 @@ class ConfigRepository {
 
   /// Read-only inspection of upstream `<state_file>` JSON so the GUI share ledger
   /// stays synchronized with revocations performed via CLI or the Web Portal.
-  static Future<Set<String>> readRevokedCapabilityIds(
-    String stateFilePath,
-  ) async {
+  static Future<Set<String>> readRevokedCapabilityIds(String stateFilePath) async {
     if (stateFilePath.trim().isEmpty) return const {};
     try {
       final file = File(stateFilePath);
@@ -658,9 +613,7 @@ class ConfigRepository {
 
   int pruneInactiveShares(String profileId) {
     final before = _issuedShares.length;
-    _issuedShares.removeWhere(
-      (r) => r.profileId == profileId && (r.revoked || r.isExpired),
-    );
+    _issuedShares.removeWhere((r) => r.profileId == profileId && (r.revoked || r.isExpired));
     final removed = before - _issuedShares.length;
     if (removed > 0) unawaited(save());
     return removed;
@@ -671,9 +624,7 @@ class ConfigRepository {
     var updated = 0;
     for (var i = 0; i < _issuedShares.length; i++) {
       final rec = _issuedShares[i];
-      if (rec.profileId == profileId &&
-          !rec.revoked &&
-          revokedJtis.contains(rec.id)) {
+      if (rec.profileId == profileId && !rec.revoked && revokedJtis.contains(rec.id)) {
         _issuedShares[i] = rec.copyWith(revoked: true);
         updated++;
       }
@@ -682,8 +633,7 @@ class ConfigRepository {
     return updated;
   }
 
-  AgentProfile? getById(String id) =>
-      _profiles.where((profile) => profile.id == id).firstOrNull;
+  AgentProfile? getById(String id) => _profiles.where((profile) => profile.id == id).firstOrNull;
 
   void updateSignalConfig(SignalServerConfig config) {
     _signalConfig = config;
@@ -696,12 +646,11 @@ class ConfigRepository {
   }
 
   Future<void> _exportJson(String path, Object data) async {
-    await File(path)
-        .writeAsString(const JsonEncoder.withIndent('  ').convert(data));
+    await File(path).writeAsString(const JsonEncoder.withIndent('  ').convert(data));
   }
 
-  String exportBundleJson({bool includeSecrets = false}) =>
-      const JsonEncoder.withIndent('  ').convert(
+  String exportBundleJson({bool includeSecrets = false}) => const JsonEncoder.withIndent('  ')
+      .convert(
         _bundle(
           includeSecrets: includeSecrets,
           includeIssuedShares: false,
@@ -718,20 +667,11 @@ class ConfigRepository {
       includeIssuedShares: false,
       includeLocalPaths: false,
     );
-    return ConfigCryptoService.encryptBundleMap(
-      bundle,
-      passphrase,
-      kdfParams: kdfParams,
-    );
+    return ConfigCryptoService.encryptBundleMap(bundle, passphrase, kdfParams: kdfParams);
   }
 
-  Future<void> exportAllToFile(
-    String targetPath, {
-    bool includeSecrets = false,
-  }) async {
-    await File(targetPath).writeAsString(
-      exportBundleJson(includeSecrets: includeSecrets),
-    );
+  Future<void> exportAllToFile(String targetPath, {bool includeSecrets = false}) async {
+    await File(targetPath).writeAsString(exportBundleJson(includeSecrets: includeSecrets));
     if (includeSecrets) {
       await applyPosixSecretPermissions(targetPath);
     }
@@ -740,12 +680,7 @@ class ConfigRepository {
   Future<void> exportAgentsToFile(String targetPath) => _exportJson(
     targetPath,
     _profiles
-        .map(
-          (profile) => profile.toJson(
-            includeSecrets: false,
-            includeLocalPaths: false,
-          ),
-        )
+        .map((profile) => profile.toJson(includeSecrets: false, includeLocalPaths: false))
         .toList(),
   );
 
@@ -759,21 +694,15 @@ class ConfigRepository {
   }) async {
     final profile = getById(profileId);
     if (profile == null) throw StateError('Unknown profile.');
-    await File(targetPath).writeAsString(
-      profile.toYamlString(includeSecrets: includeSecrets),
-    );
+    await File(targetPath).writeAsString(profile.toYamlString(includeSecrets: includeSecrets));
     if (includeSecrets) {
       await applyPosixSecretPermissions(targetPath);
     }
   }
 
-  Future<void> exportUpstreamSignalYaml(
-    String targetPath, {
-    bool includeSecrets = false,
-  }) async {
-    await File(targetPath).writeAsString(
-      _signalConfig.toYamlString(includeSecrets: includeSecrets),
-    );
+  Future<void> exportUpstreamSignalYaml(String targetPath, {bool includeSecrets = false}) async {
+    await File(targetPath)
+        .writeAsString(_signalConfig.toYamlString(includeSecrets: includeSecrets));
     if (includeSecrets) {
       await applyPosixSecretPermissions(targetPath);
     }
@@ -794,19 +723,14 @@ class ConfigRepository {
   static void _checkLocalVersion(Map<String, dynamic> map) {
     final version = map['version'];
     if (version is! int || version != currentSchemaVersion) {
-      throw const FormatException(
-        'Unsupported GUI configuration version (expected version 3).',
-      );
+      throw const FormatException('Unsupported GUI configuration version (expected version 3).');
     }
   }
 
   static void _checkImportBundleVersion(Map<String, dynamic> map) {
     final version = map['version'];
-    if (version != null &&
-        (version is! int || version != currentSchemaVersion)) {
-      throw const FormatException(
-        'Unsupported GUI configuration version (expected version 3).',
-      );
+    if (version != null && (version is! int || version != currentSchemaVersion)) {
+      throw const FormatException('Unsupported GUI configuration version (expected version 3).');
     }
   }
 
@@ -818,9 +742,7 @@ class ConfigRepository {
           profile.nodeId.isEmpty ||
           !ids.add(profile.id) ||
           !nodes.add(profile.nodeId.toLowerCase())) {
-        throw const FormatException(
-          'Agent profile IDs and node IDs must be unique.',
-        );
+        throw const FormatException('Agent profile IDs and node IDs must be unique.');
       }
     }
   }
@@ -894,9 +816,7 @@ class ConfigRepository {
   static void _checkYamlKeys(Map<String, dynamic> map, Set<String> supported) {
     final unsupported = map.keys.where((key) => !supported.contains(key));
     if (unsupported.isNotEmpty) {
-      throw FormatException(
-        'Unsupported YAML fields: ${unsupported.join(', ')}',
-      );
+      throw FormatException('Unsupported YAML fields: ${unsupported.join(', ')}');
     }
   }
 
@@ -908,9 +828,7 @@ class ConfigRepository {
     final file = File(filePath);
     final fileLength = await file.length();
     if (fileLength > maxImportFileBytes) {
-      throw const FormatException(
-        'Configuration file exceeds maximum supported size (16 MiB).',
-      );
+      throw const FormatException('Configuration file exceeds maximum supported size (16 MiB).');
     }
     final content = await file.readAsString();
     final isJson = p.extension(filePath).toLowerCase() == '.json';
@@ -918,9 +836,7 @@ class ConfigRepository {
     try {
       raw = isJson ? jsonDecode(content) : loadYaml(content);
     } on YamlException catch (error) {
-      throw FormatException(
-        'Invalid YAML near line ${(error.span?.start.line ?? 0) + 1}.',
-      );
+      throw FormatException('Invalid YAML near line ${(error.span?.start.line ?? 0) + 1}.');
     } on FormatException {
       throw const FormatException('Invalid JSON configuration.');
     }
@@ -957,10 +873,7 @@ class ConfigRepository {
             'cancelled': true,
           };
         }
-        effectiveRaw = await ConfigCryptoService.decryptEnvelope(
-          envelope,
-          passphrase,
-        );
+        effectiveRaw = await ConfigCryptoService.decryptEnvelope(envelope, passphrase);
         decryptedFromEncrypted = true;
       }
     }
@@ -974,20 +887,13 @@ class ConfigRepository {
     var ignoredReadyFile = false;
 
     void mergeProfile(Map<String, dynamic> map, {required bool upstream}) {
-      final incoming = upstream
-          ? AgentProfile.fromUpstreamMap(map)
-          : AgentProfile.fromJson(map);
-      final byId = stagedProfiles.indexWhere(
-        (profile) => profile.id == incoming.id,
-      );
+      final incoming = upstream ? AgentProfile.fromUpstreamMap(map) : AgentProfile.fromJson(map);
+      final byId = stagedProfiles.indexWhere((profile) => profile.id == incoming.id);
       final byNode = stagedProfiles.indexWhere(
-        (profile) =>
-            profile.nodeId.toLowerCase() == incoming.nodeId.toLowerCase(),
+        (profile) => profile.nodeId.toLowerCase() == incoming.nodeId.toLowerCase(),
       );
       if (byId != -1 && byNode != -1 && byId != byNode) {
-        throw const FormatException(
-          'An imported ID and node refer to different profiles.',
-        );
+        throw const FormatException('An imported ID and node refer to different profiles.');
       }
       final index = byId == -1 ? byNode : byId;
       final existing = index == -1 ? null : stagedProfiles[index];
@@ -998,16 +904,12 @@ class ConfigRepository {
         autoRestart: upstream ? existing?.autoRestart : null,
         customBinaryPath: existing?.customBinaryPath,
         clearCustomBinaryPath: existing?.customBinaryPath == null,
-        signalSecret: map.containsKey('signal_secret')
-            ? null
-            : existing?.signalSecret,
+        signalSecret: map.containsKey('signal_secret') ? null : existing?.signalSecret,
         accessSecret: incoming.allowPublic || map.containsKey('access_secret')
             ? null
             : existing?.accessSecret,
         turnPass: map.containsKey('turn_pass') ? null : existing?.turnPass,
-        proxy: map.containsKey('proxy') || map.containsKey('proxy_url')
-            ? null
-            : existing?.proxy,
+        proxy: map.containsKey('proxy') || map.containsKey('proxy_url') ? null : existing?.proxy,
         identityKey: incoming.ephemeralIdentity || map.containsKey('identity_key')
             ? null
             : existing?.identityKey,

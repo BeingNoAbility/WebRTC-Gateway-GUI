@@ -108,9 +108,7 @@ class AppState extends ChangeNotifier {
 
   bool get shouldPollMetricsNow =>
       _windowVisible &&
-      (_selectedTabIndex == 0 ||
-          _selectedTabIndex == 1 ||
-          _selectedTabIndex == 2);
+      (_selectedTabIndex == 0 || _selectedTabIndex == 1 || _selectedTabIndex == 2);
 
   void setWindowVisible(bool visible) {
     if (_windowVisible == visible) return;
@@ -172,12 +170,7 @@ class AppState extends ChangeNotifier {
     return updated;
   }
 
-  void saveWindowBounds({
-    double? width,
-    double? height,
-    double? x,
-    double? y,
-  }) {
+  void saveWindowBounds({double? width, double? height, double? x, double? y}) {
     appSettings.windowWidth = width;
     appSettings.windowHeight = height;
     appSettings.windowX = x;
@@ -185,8 +178,7 @@ class AppState extends ChangeNotifier {
     configRepo.updateSettings(appSettings);
   }
 
-  AgentRuntimeState getRuntimeState(String profileId) =>
-      supervisor.getOrCreateState(profileId);
+  AgentRuntimeState getRuntimeState(String profileId) => supervisor.getOrCreateState(profileId);
 
   bool isRunning(String profileId) => supervisor.isRunning(profileId);
 
@@ -229,9 +221,7 @@ class AppState extends ChangeNotifier {
   bool get onboardingCompleted => appSettings.onboardingCompleted;
 
   bool get shouldShowFirstRunWizard {
-    if (!enableAutoWizard ||
-        appSettings.onboardingCompleted ||
-        configRepo.lastLoadError != null) {
+    if (!enableAutoWizard || appSettings.onboardingCompleted || configRepo.lastLoadError != null) {
       return false;
     }
     final hasConfiguredSignal =
@@ -240,18 +230,13 @@ class AppState extends ChangeNotifier {
     final hasConfiguredAgent = profiles.any((p) {
       final sig = p.signalUrl.trim().toLowerCase();
       final isCustomSignal =
-          sig.isNotEmpty &&
-          !sig.startsWith('ws://127.0.0.1') &&
-          !sig.startsWith('ws://localhost');
-      return p.accessSecret.trim().isNotEmpty ||
-          p.allowPublic ||
-          isCustomSignal;
+          sig.isNotEmpty && !sig.startsWith('ws://127.0.0.1') && !sig.startsWith('ws://localhost');
+      return p.accessSecret.trim().isNotEmpty || p.allowPublic || isCustomSignal;
     });
     return !hasConfiguredAgent;
   }
 
-  CredentialStorageMode get credentialStorageMode =>
-      configRepo.credentialStorageMode;
+  CredentialStorageMode get credentialStorageMode => configRepo.credentialStorageMode;
 
   bool get isConfigWriteDisabled => configRepo.isWriteDisabled;
 
@@ -351,10 +336,7 @@ class AppState extends ChangeNotifier {
 
   AgentProfile duplicateProfile(AgentProfile source) {
     final existingNodes = profiles.map((p) => p.nodeId.toLowerCase()).toSet();
-    final baseNode = source.nodeId.trim().toLowerCase().replaceFirst(
-      RegExp(r'-copy(-\d+)?$'),
-      '',
-    );
+    final baseNode = source.nodeId.trim().toLowerCase().replaceFirst(RegExp(r'-copy(-\d+)?$'), '');
     var candidate = '$baseNode-copy';
     var counter = 2;
     while (existingNodes.contains(candidate) || candidate.length > 63) {
@@ -379,10 +361,7 @@ class AppState extends ChangeNotifier {
     return copy;
   }
 
-  Future<void> deleteProfile(
-    String id, {
-    bool deleteIdentityFiles = false,
-  }) async {
+  Future<void> deleteProfile(String id, {bool deleteIdentityFiles = false}) async {
     if (!_deletingProfiles.add(id)) return;
     try {
       if (await supervisor.stopAgent(id)) {
@@ -420,9 +399,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> probeSignalHealth() {
-    return supervisor.probeSignalHealth(
-      supervisor.activeSignalConfig ?? signalConfig,
-    );
+    return supervisor.probeSignalHealth(supervisor.activeSignalConfig ?? signalConfig);
   }
 
   bool isSignalRunning() => supervisor.isSignalRunning();
@@ -449,14 +426,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> exportAllConfig(
-    String targetPath, {
-    bool includeSecrets = false,
-  }) async {
-    await configRepo.exportAllToFile(
-      targetPath,
-      includeSecrets: includeSecrets,
-    );
+  Future<void> exportAllConfig(String targetPath, {bool includeSecrets = false}) async {
+    await configRepo.exportAllToFile(targetPath, includeSecrets: includeSecrets);
   }
 
   Future<void> exportUpstreamAgentYaml(
@@ -464,21 +435,11 @@ class AppState extends ChangeNotifier {
     String targetPath, {
     bool includeSecrets = false,
   }) async {
-    await configRepo.exportUpstreamAgentYaml(
-      profileId,
-      targetPath,
-      includeSecrets: includeSecrets,
-    );
+    await configRepo.exportUpstreamAgentYaml(profileId, targetPath, includeSecrets: includeSecrets);
   }
 
-  Future<void> exportUpstreamSignalYaml(
-    String targetPath, {
-    bool includeSecrets = false,
-  }) async {
-    await configRepo.exportUpstreamSignalYaml(
-      targetPath,
-      includeSecrets: includeSecrets,
-    );
+  Future<void> exportUpstreamSignalYaml(String targetPath, {bool includeSecrets = false}) async {
+    await configRepo.exportUpstreamSignalYaml(targetPath, includeSecrets: includeSecrets);
   }
 
   Future<Map<String, dynamic>> importConfigFile(
@@ -525,15 +486,12 @@ class AppState extends ChangeNotifier {
       final futures = <Future<Object?>>[];
       for (final profile in profiles) {
         final state = getRuntimeState(profile.id);
-        if (state.status == ProcessStatus.running &&
-            state.metricsPort != null) {
+        if (state.status == ProcessStatus.running && state.metricsPort != null) {
           futures.add(
             metricsService.pollMetrics(
               profile.id,
               state.metricsPort!,
-              expectedNodeId:
-                  supervisor.activeAgentProfile(profile.id)?.nodeId ??
-                  profile.nodeId,
+              expectedNodeId: supervisor.activeAgentProfile(profile.id)?.nodeId ?? profile.nodeId,
             ),
           );
         }

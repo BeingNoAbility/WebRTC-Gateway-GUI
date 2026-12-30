@@ -28,21 +28,13 @@ class LogLineParser {
     r'^(?:\[[^\]]+\]\s+)?(ERROR|FATAL|PANIC|WARN(?:ING)?|DEBUG|INFO)\b',
     caseSensitive: false,
   );
-  static final RegExp _wordErrorRe = RegExp(
-    r'\b(?:ERROR|FATAL|PANIC)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _wordWarnRe = RegExp(
-    r'\bWARN(?:ING)?\b',
-    caseSensitive: false,
-  );
+  static final RegExp _wordErrorRe = RegExp(r'\b(?:ERROR|FATAL|PANIC)\b', caseSensitive: false);
+  static final RegExp _wordWarnRe = RegExp(r'\bWARN(?:ING)?\b', caseSensitive: false);
   static final RegExp _wordDebugRe = RegExp(r'\bDEBUG\b', caseSensitive: false);
   static final RegExp _wordInfoRe = RegExp(r'\bINFO\b', caseSensitive: false);
 
   static final RegExp _pkHashPattern = RegExp(r'^[A-Za-z0-9_-]{22}$');
-  static final RegExp _legacyCheckPkHashRe = RegExp(
-    r'\b[Ii]dentity=pk:([A-Za-z0-9_-]{22})\b',
-  );
+  static final RegExp _legacyCheckPkHashRe = RegExp(r'\b[Ii]dentity=pk:([A-Za-z0-9_-]{22})\b');
   static final RegExp _legacyAgentMetricsRe = RegExp(
     r'\[Agent\] Metrics/Health listening on 127\.0\.0\.1:(\d+)',
   );
@@ -132,10 +124,7 @@ class LogLineParser {
 
   /// Extracts a clean user-facing error summary (and optional `Startup hint`) from
   /// redacted stderr lines produced by `-check`, `-mint-link`, or `-revoke-cap`.
-  static String? extractFailureSummary(
-    Iterable<String> redactedStderrLines, {
-    AppI18n? i18n,
-  }) {
+  static String? extractFailureSummary(Iterable<String> redactedStderrLines, {AppI18n? i18n}) {
     String? lastError;
     String? lastHint;
     String? lastNonEmpty;
@@ -154,8 +143,7 @@ class LogLineParser {
 
       if (msg == 'Startup hint' && hintField.isNotEmpty) {
         lastHint = hintField;
-      } else if (level == ParsedLogLevel.error &&
-          (msg.isNotEmpty || errField.isNotEmpty)) {
+      } else if (level == ParsedLogLevel.error && (msg.isNotEmpty || errField.isNotEmpty)) {
         if (msg.isNotEmpty && errField.isNotEmpty) {
           lastError = '$msg: $errField';
         } else {
@@ -176,17 +164,13 @@ class LogLineParser {
 
   /// Legacy v5.0.x Agent metrics port log extractor.
   static int? extractLegacyAgentMetricsPort(String line) {
-    final port = int.tryParse(
-      _legacyAgentMetricsRe.firstMatch(line)?.group(1) ?? '',
-    );
+    final port = int.tryParse(_legacyAgentMetricsRe.firstMatch(line)?.group(1) ?? '');
     return port != null && port > 0 ? port : null;
   }
 
   /// Legacy v5.0.x Signal metrics port log extractor.
   static int? extractLegacySignalMetricsPort(String line) {
-    final port = int.tryParse(
-      _legacySignalMetricsRe.firstMatch(line)?.group(1) ?? '',
-    );
+    final port = int.tryParse(_legacySignalMetricsRe.firstMatch(line)?.group(1) ?? '');
     return port != null && port > 0 ? port : null;
   }
 
@@ -262,7 +246,7 @@ class LogLineParser {
       final tokenStart = i;
       var eqIndex = -1;
       while (i < len && !isWs(line.codeUnitAt(i))) {
-        if (line.codeUnitAt(i) == 0x3D /* = */) {
+        if (line.codeUnitAt(i) == 0x3D /* = */ ) {
           eqIndex = i;
           break;
         }
@@ -284,17 +268,17 @@ class LogLineParser {
         break;
       }
 
-      if (line.codeUnitAt(i) == 0x22 /* " */) {
+      if (line.codeUnitAt(i) == 0x22 /* " */ ) {
         final quoteStart = i;
         i++; // skip opening quote
         var closed = false;
         while (i < len) {
           final c = line.codeUnitAt(i);
-          if (c == 0x5C /* \ */) {
+          if (c == 0x5C /* \ */ ) {
             i += (i + 1 < len) ? 2 : 1;
             continue;
           }
-          if (c == 0x22 /* " */) {
+          if (c == 0x22 /* " */ ) {
             i++; // include closing quote
             closed = true;
             break;
@@ -302,9 +286,7 @@ class LogLineParser {
           i++;
         }
         final rawQuoted = line.substring(quoteStart, i);
-        result[key] = closed
-            ? _unescapeGoQuoted(rawQuoted)
-            : rawQuoted.substring(1);
+        result[key] = closed ? _unescapeGoQuoted(rawQuoted) : rawQuoted.substring(1);
       } else {
         final valStart = i;
         while (i < len && !isWs(line.codeUnitAt(i))) {

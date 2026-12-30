@@ -55,19 +55,18 @@ class UpdateService {
   static Future<String?> fetchLatestGuiTag({String mirrorPrefix = ''}) async {
     const direct = 'https://api.github.com/repos/$_guiRepo/releases/latest';
     final mirrored = formatUrlWithMirror(direct, mirrorPrefix);
-    final urls = <String>[
-      direct,
-      if (mirrored != direct) mirrored,
-    ];
+    final urls = <String>[direct, if (mirrored != direct) mirrored];
     for (final url in urls) {
       try {
-        final response = await http.get(
-          Uri.parse(url),
-          headers: const {
-            'Accept': 'application/vnd.github+json',
-            'User-Agent': 'WebRTC-Gateway-GUI',
-          },
-        ).timeout(const Duration(seconds: 8));
+        final response = await http
+            .get(
+              Uri.parse(url),
+              headers: const {
+                'Accept': 'application/vnd.github+json',
+                'User-Agent': 'WebRTC-Gateway-GUI',
+              },
+            )
+            .timeout(const Duration(seconds: 8));
         if (response.statusCode != 200) continue;
         final json = jsonDecode(response.body);
         if (json case {'tag_name': final String tag}) {

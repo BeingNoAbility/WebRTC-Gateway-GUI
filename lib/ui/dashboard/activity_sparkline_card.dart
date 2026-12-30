@@ -34,8 +34,9 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
     final muted = colorScheme.onSurfaceVariant;
     final running = state.profiles.where((p) => state.isRunning(p.id)).toList();
 
-    final effectiveSelectedId =
-        running.any((p) => p.id == _selectedProfileId) ? _selectedProfileId : null;
+    final effectiveSelectedId = running.any((p) => p.id == _selectedProfileId)
+        ? _selectedProfileId
+        : null;
     final targetProfiles = effectiveSelectedId == null
         ? running
         : running.where((p) => p.id == effectiveSelectedId).toList();
@@ -51,24 +52,20 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
             final hasTraffic = series.hasTrafficCounters;
             final isTrafficMode = hasTraffic && _mode == _ChartMode.traffic;
 
-            final latestStreams =
-                series.activeStreams.isNotEmpty ? series.activeStreams.last : 0.0;
+            final latestStreams = series.activeStreams.isNotEmpty ? series.activeStreams.last : 0.0;
             final peakStreams = series.activeStreams.isEmpty
                 ? 0.0
                 : series.activeStreams.reduce(math.max);
-            final latestRate =
-                series.streamsPerSec.isNotEmpty ? series.streamsPerSec.last : 0.0;
+            final latestRate = series.streamsPerSec.isNotEmpty ? series.streamsPerSec.last : 0.0;
             final peakRate = series.streamsPerSec.isEmpty
                 ? 0.0
                 : series.streamsPerSec.reduce(math.max);
 
-            final latestTx =
-                series.txBytesPerSec.isNotEmpty ? series.txBytesPerSec.last : 0.0;
+            final latestTx = series.txBytesPerSec.isNotEmpty ? series.txBytesPerSec.last : 0.0;
             final peakTx = series.txBytesPerSec.isEmpty
                 ? 0.0
                 : series.txBytesPerSec.reduce(math.max);
-            final latestRx =
-                series.rxBytesPerSec.isNotEmpty ? series.rxBytesPerSec.last : 0.0;
+            final latestRx = series.rxBytesPerSec.isNotEmpty ? series.rxBytesPerSec.last : 0.0;
             final peakRx = series.rxBytesPerSec.isEmpty
                 ? 0.0
                 : series.rxBytesPerSec.reduce(math.max);
@@ -88,9 +85,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            isTrafficMode
-                                ? Icons.speed_rounded
-                                : Icons.show_chart_rounded,
+                            isTrafficMode ? Icons.speed_rounded : Icons.show_chart_rounded,
                             size: 19,
                             color: colorScheme.primary,
                           ),
@@ -99,9 +94,8 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                             isTrafficMode
                                 ? i18n.pick('实时吞吐趋势', 'Realtime Throughput')
                                 : i18n.pick('实时流趋势曲线', 'Realtime Stream Activity'),
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.bold),
                           ),
                         ],
                       ),
@@ -118,8 +112,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                               ),
                               selected: _mode == _ChartMode.traffic,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (_) =>
-                                  setState(() => _mode = _ChartMode.traffic),
+                              onSelected: (_) => setState(() => _mode = _ChartMode.traffic),
                             ),
                             ChoiceChip(
                               label: Text(
@@ -128,8 +121,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                               ),
                               selected: _mode == _ChartMode.streams,
                               visualDensity: VisualDensity.compact,
-                              onSelected: (_) =>
-                                  setState(() => _mode = _ChartMode.streams),
+                              onSelected: (_) => setState(() => _mode = _ChartMode.streams),
                             ),
                           ],
                           if (running.length > 1)
@@ -157,8 +149,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                                     ),
                                   ),
                               ],
-                              onChanged: (val) =>
-                                  setState(() => _selectedProfileId = val),
+                              onChanged: (val) => setState(() => _selectedProfileId = val),
                             ),
                         ],
                       ),
@@ -233,9 +224,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                   decoration: BoxDecoration(
                     color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-                    ),
+                    border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: 0.45)),
                   ),
                   child: series.sampleCount < 2
                       ? Center(
@@ -245,10 +234,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                                     '启动任意穿透节点后，将在此实时绘制近 ${MetricsService.maxHistoryLength} 次采样的上下行吞吐与并发流趋势。',
                                     'Start any agent to chart the last ${MetricsService.maxHistoryLength} samples of throughput and stream activity.',
                                   )
-                                : i18n.pick(
-                                    '正在采集指标样本，请稍候…',
-                                    'Collecting live metrics samples…',
-                                  ),
+                                : i18n.pick('正在采集指标样本，请稍候…', 'Collecting live metrics samples…'),
                             textAlign: TextAlign.center,
                             style: TextStyle(color: muted, fontSize: 12.5),
                           ),
@@ -263,9 +249,7 @@ class _ActivitySparklineCardState extends State<ActivitySparklineCard> {
                                 : series.streamsPerSec,
                             primaryColor: colorScheme.primary,
                             secondaryColor: Colors.teal,
-                            gridColor: colorScheme.outlineVariant.withValues(
-                              alpha: 0.4,
-                            ),
+                            gridColor: colorScheme.outlineVariant.withValues(alpha: 0.4),
                             labelColor: muted,
                             isTrafficMode: isTrafficMode,
                             rightAxisWidth: isTrafficMode ? 68.0 : 36.0,
@@ -418,18 +402,12 @@ class _LegendItem extends StatelessWidget {
         Container(
           width: 10,
           height: 3,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
         ),
         const SizedBox(width: 6),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );
@@ -466,10 +444,7 @@ class _SparklinePainter extends CustomPainter {
 
     final maxVal = math.max(
       1.0,
-      math.max(
-        primarySeries.reduce(math.max),
-        secondarySeries.reduce(math.max),
-      ),
+      math.max(primarySeries.reduce(math.max), secondarySeries.reduce(math.max)),
     );
     // Round ceiling nicely so grid lines remain legible.
     final ceilMax = isTrafficMode
@@ -487,10 +462,8 @@ class _SparklinePainter extends CustomPainter {
       final labelText = isTrafficMode
           ? formatByteRate(axisVal)
           : (axisVal >= 10
-              ? axisVal.round().toString()
-              : axisVal.toStringAsFixed(
-                  axisVal == axisVal.roundToDouble() ? 0 : 1,
-                ));
+                ? axisVal.round().toString()
+                : axisVal.toStringAsFixed(axisVal == axisVal.roundToDouble() ? 0 : 1));
       final tp = TextPainter(
         text: TextSpan(
           text: labelText,
@@ -537,10 +510,7 @@ class _SparklinePainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [
-              color.withValues(alpha: 0.22),
-              color.withValues(alpha: 0.02),
-            ],
+            colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0.02)],
           ).createShader(Rect.fromLTWH(0, 0, chartWidth, chartHeight));
         canvas.drawPath(fillPath, fillPaint);
       }

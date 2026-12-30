@@ -55,8 +55,7 @@ class _CoreSession extends _CoreOperation {
 class _ChildProcess {
   final Process process;
   final bool exitOnStdinEof;
-  final List<({Future<void> done, StreamSubscription<String> subscription})>
-  _output;
+  final List<({Future<void> done, StreamSubscription<String> subscription})> _output;
   late final Future<int> exit = process.exitCode.then((code) {
     _exited = true;
     return code;
@@ -73,10 +72,7 @@ class _ChildProcess {
     this.exitOnStdinEof = false,
     void Function(String)? onStdout,
     void Function(String)? onStderr,
-  }) : _output = [
-         _read(process.stdout, onStdout),
-         _read(process.stderr, onStderr),
-       ] {
+  }) : _output = [_read(process.stdout, onStdout), _read(process.stderr, onStderr)] {
     if (exitOnStdinEof) {
       unawaited(process.stdin.done.catchError((Object _) {}));
     }
@@ -120,9 +116,8 @@ class _ChildProcess {
       await Future.wait([for (final part in _output) part.done]).timeout(grace);
     } on TimeoutException {
       // A custom core can spawn a child that retains its stdout/stderr handles.
-      await Future.wait([
-        for (final part in _output) part.subscription.cancel(),
-      ]).timeout(grace, onTimeout: () => const []);
+      await Future.wait([for (final part in _output) part.subscription.cancel()])
+          .timeout(grace, onTimeout: () => const []);
     }
   }
 
@@ -209,8 +204,7 @@ class ProcessSupervisor {
   int get globalLogVersion => _globalLogVersion;
 
   List<GlobalLogEntry> get globalLogs {
-    if (_cachedGlobalLogs != null &&
-        _cachedGlobalLogVersion == _globalLogVersion) {
+    if (_cachedGlobalLogs != null && _cachedGlobalLogVersion == _globalLogVersion) {
       return _cachedGlobalLogs!;
     }
     _cachedGlobalLogVersion = _globalLogVersion;
@@ -220,22 +214,18 @@ class ProcessSupervisor {
   Stream<String> get onStateChange => _stateChanges.stream;
   Stream<MapEntry<String, String>> get onLog => _logs.stream;
 
-  AgentRuntimeState getOrCreateState(String profileId) => _states.putIfAbsent(
-    profileId,
-    () => AgentRuntimeState(profileId: profileId),
-  );
+  AgentRuntimeState getOrCreateState(String profileId) =>
+      _states.putIfAbsent(profileId, () => AgentRuntimeState(profileId: profileId));
 
   AgentRuntimeState getSignalState() => getOrCreateState(_signalId);
 
-  bool isRunning(String profileId) =>
-      _states[profileId]?.status == ProcessStatus.running;
+  bool isRunning(String profileId) => _states[profileId]?.status == ProcessStatus.running;
 
   bool isSignalRunning() => isRunning(_signalId);
 
   bool get hasActiveProcesses => _sessions.isNotEmpty || _commands.isNotEmpty;
 
-  AgentProfile? activeAgentProfile(String profileId) =>
-      _sessions[profileId]?.agent;
+  AgentProfile? activeAgentProfile(String profileId) => _sessions[profileId]?.agent;
 
   SignalServerConfig? get activeSignalConfig {
     final config = _sessions[_signalId]?.signal;
@@ -258,8 +248,7 @@ class ProcessSupervisor {
 
   /// Resolves the effective capability revocation `<state_file>` path for [profile],
   /// matching the exact snapshot path passed to the `agent` binary.
-  String resolveAgentStateFilePath(AgentProfile profile) =>
-      _agentSnapshot(profile).stateFile;
+  String resolveAgentStateFilePath(AgentProfile profile) => _agentSnapshot(profile).stateFile;
 
   static List<String> buildAgentArgs(
     AgentProfile profile, {
@@ -306,16 +295,10 @@ class ProcessSupervisor {
     ..._option('-turn-url', profile.turnUrl),
     if (profile.turnUrl.isNotEmpty) ..._option('-turn-user', profile.turnUser),
     if (includeV51LogFlags) ...[
-      if (includeLogLevel && profile.logLevel != 'info') ...[
-        '-log-level',
-        profile.logLevel,
-      ],
+      if (includeLogLevel && profile.logLevel != 'info') ...['-log-level', profile.logLevel],
       if (profile.logFormat != 'text') ...['-log-format', profile.logFormat],
     ],
-    if (readyFile != null && readyFile.isNotEmpty) ...[
-      '-ready-file',
-      readyFile,
-    ],
+    if (readyFile != null && readyFile.isNotEmpty) ...['-ready-file', readyFile],
     if (exitOnStdinEof) '-exit-on-stdin-eof',
   ];
 
@@ -352,24 +335,16 @@ class ProcessSupervisor {
     if (config.dev) '-dev',
     if (config.allowAllOrigins) '-allow-all-origins',
     if (config.allowAnonymousAgents) '-allow-anonymous-agents',
-    if (config.allowForceRekey != null)
-      '-allow-force-rekey=${config.allowForceRekey}',
+    if (config.allowForceRekey != null) '-allow-force-rekey=${config.allowForceRekey}',
     if (includeV51LogFlags) ...[
-      if (includeLogLevel && config.logLevel != 'info') ...[
-        '-log-level',
-        config.logLevel,
-      ],
+      if (includeLogLevel && config.logLevel != 'info') ...['-log-level', config.logLevel],
       if (config.logFormat != 'text') ...['-log-format', config.logFormat],
     ],
-    if (readyFile != null && readyFile.isNotEmpty) ...[
-      '-ready-file',
-      readyFile,
-    ],
+    if (readyFile != null && readyFile.isNotEmpty) ...['-ready-file', readyFile],
     if (exitOnStdinEof) '-exit-on-stdin-eof',
   ];
 
-  static List<String> _option(String name, String value) =>
-      value.isEmpty ? [] : [name, value];
+  static List<String> _option(String name, String value) => value.isEmpty ? [] : [name, value];
 
   static String _loopbackMetricsAddr(String rawAddress) {
     final address = rawAddress.trim();
@@ -379,9 +354,7 @@ class ProcessSupervisor {
     const allowedHosts = {'', '127.0.0.1', 'localhost', '::1', '0.0.0.0', '::'};
     final isBracketed = address.startsWith('[');
     final isIpv6Host = host == '::1' || host == '::';
-    if (parsed == null ||
-        !allowedHosts.contains(host) ||
-        isIpv6Host != isBracketed) {
+    if (parsed == null || !allowedHosts.contains(host) || isIpv6Host != isBracketed) {
       throw FormatException(
         AppI18n().pick(
           '指标监听地址必须为本机地址，例如 127.0.0.1:9090',
@@ -403,11 +376,7 @@ class ProcessSupervisor {
     final directory = dataDirectory;
     final profileDir = directory == null
         ? null
-        : p.join(
-            directory,
-            'agents',
-            sha256.convert(utf8.encode(profile.id)).toString(),
-          );
+        : p.join(directory, 'agents', sha256.convert(utf8.encode(profile.id)).toString());
     final identity = profile.identityKey.trim();
     final identityPath = identity.isNotEmpty
         ? p.normalize(p.absolute(identity))
@@ -428,10 +397,7 @@ class ProcessSupervisor {
     _restartTimers.remove(profileId)?.cancel();
   }
 
-  Future<bool> startAgent(
-    AgentProfile profile, {
-    bool isAutoRestart = false,
-  }) async {
+  Future<bool> startAgent(AgentProfile profile, {bool isAutoRestart = false}) async {
     final state = getOrCreateState(profile.id);
     if (profile.id == _signalId) return false;
     _cancelPendingRestart(profile.id);
@@ -453,9 +419,7 @@ class ProcessSupervisor {
   Future<bool> _start(_CoreSession session) async {
     final state = session.state;
     final id = state.profileId;
-    if (_shutdown != null ||
-        _sessions.containsKey(id) ||
-        _commands.containsKey(id)) {
+    if (_shutdown != null || _sessions.containsKey(id) || _commands.containsKey(id)) {
       return false;
     }
     _sessions[id] = session;
@@ -496,9 +460,7 @@ class ProcessSupervisor {
       if (agent != null) await _verifyIdentityStorage(agent);
 
       final secrets = _profileSecrets(agent, signal);
-      final environment = BinaryManager.coreEnvironment(
-        profileSecrets: secrets,
-      );
+      final environment = BinaryManager.coreEnvironment(profileSecrets: secrets);
       final redact = _redactor(secrets.values);
 
       final binaryInfo = await _resolveCheckedBinary(
@@ -545,10 +507,7 @@ class ProcessSupervisor {
         for (final line in checkOutput) {
           _log(state, line, sourceTag: agent?.nodeId ?? 'SIGNAL');
         }
-        final summary = LogLineParser.extractFailureSummary(
-          checkOutput,
-          i18n: i18n,
-        );
+        final summary = LogLineParser.extractFailureSummary(checkOutput, i18n: i18n);
         throw FormatException(
           summary ??
               i18n.pick(
@@ -563,8 +522,7 @@ class ProcessSupervisor {
         session.ensureActive();
       }
 
-      final usesMetrics =
-          agent != null || signal!.metricsAddr.trim().isNotEmpty;
+      final usesMetrics = agent != null || signal!.metricsAddr.trim().isNotEmpty;
       final sourceTag = agent?.nodeId ?? 'SIGNAL';
 
       late final _ChildProcess child;
@@ -745,10 +703,7 @@ class ProcessSupervisor {
 
   Future<String> _allocateReadyFile(_CoreSession session) async {
     final nonce = _randomHexNonce(16);
-    final safeId = session.state.profileId.replaceAll(
-      RegExp(r'[^A-Za-z0-9_-]'),
-      '_',
-    );
+    final safeId = session.state.profileId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final baseDir = dataDirectory;
     if (baseDir != null && baseDir.trim().isNotEmpty) {
       final runDir = Directory(p.join(baseDir, 'run'));
@@ -758,10 +713,7 @@ class ProcessSupervisor {
           await Process.run('chmod', ['700', runDir.path]);
         } catch (_) {}
       }
-      return p.join(
-        runDir.path,
-        '${safeId}_g${session.state.generation}_$nonce.ready.json',
-      );
+      return p.join(runDir.path, '${safeId}_g${session.state.generation}_$nonce.ready.json');
     }
     final tempDir = await Directory.systemTemp.createTemp('webrtc_gw_run_');
     session.tempReadyDir = tempDir;
@@ -877,9 +829,7 @@ class ProcessSupervisor {
   }) async {
     // Upstream v5.0+ exposes /healthz on the loopback signal metrics listener too,
     // which avoids self-signed LAN TLS failures when `-tls-auto` binds a non-loopback IP.
-    final uri = metricsPort != null
-        ? Uri.http('127.0.0.1:$metricsPort', '/healthz')
-        : signalUri!;
+    final uri = metricsPort != null ? Uri.http('127.0.0.1:$metricsPort', '/healthz') : signalUri!;
     while (!session.isStopping &&
         !session.finished.isCompleted &&
         !child.hasExited &&
@@ -887,9 +837,7 @@ class ProcessSupervisor {
         deadline.elapsed < _startupTimeout) {
       final health = await _isHealthy(uri, agent: session.agent);
       if (health.healthy) {
-        if (session.isStopping ||
-            session.finished.isCompleted ||
-            isCancelled()) {
+        if (session.isStopping || session.finished.isCompleted || isCancelled()) {
           return false;
         }
         session.state.metricsPort = metricsPort;
@@ -898,11 +846,10 @@ class ProcessSupervisor {
             effectivePk != null &&
             (readyPkHash != null || session.state.pinnedPortalUrl == null)) {
           session.state.lastKnownPkHash = effectivePk;
-          session.state.pinnedPortalUrl =
-              GatewayShareService.pinnedUrlFromPkHash(
-                session.agent!,
-                effectivePk,
-              );
+          session.state.pinnedPortalUrl = GatewayShareService.pinnedUrlFromPkHash(
+            session.agent!,
+            effectivePk,
+          );
         }
         return true;
       }
@@ -977,17 +924,12 @@ class ProcessSupervisor {
     final address = config.addr.trim();
     final parsed = GatewayValidators.parseListenAddr(address);
     final invalidPortError = FormatException(
-      AppI18n().pick(
-        '信令服务必须使用有效且固定的监听端口',
-        'Signal server must use a valid fixed listening port',
-      ),
+      AppI18n().pick('信令服务必须使用有效且固定的监听端口', 'Signal server must use a valid fixed listening port'),
     );
     if (parsed == null || parsed.port < 1) {
       throw invalidPortError;
     }
-    final normalized = parsed.host.isEmpty
-        ? '127.0.0.1:${parsed.port}'
-        : address;
+    final normalized = parsed.host.isEmpty ? '127.0.0.1:${parsed.port}' : address;
     final scheme = config.usesTls ? 'https' : 'http';
     final uri = Uri.tryParse('$scheme://$normalized/healthz');
     if (uri == null ||
@@ -1023,10 +965,7 @@ class ProcessSupervisor {
     );
   }
 
-  Future<({bool healthy, String? pkHash})> _isHealthy(
-    Uri uri, {
-    AgentProfile? agent,
-  }) async {
+  Future<({bool healthy, String? pkHash})> _isHealthy(Uri uri, {AgentProfile? agent}) async {
     try {
       final request = await _healthClient.getUrl(uri).timeout(_busyTimeout);
       request.followRedirects = false;
@@ -1059,28 +998,21 @@ class ProcessSupervisor {
               data['status'] == 'connecting';
       if (!healthy) return (healthy: false, pkHash: null);
       final rawPk = data['pk_hash'];
-      final pkHash =
-          rawPk is String && _pkHashPattern.hasMatch(rawPk) ? rawPk : null;
+      final pkHash = rawPk is String && _pkHashPattern.hasMatch(rawPk) ? rawPk : null;
       return (healthy: true, pkHash: pkHash);
     } catch (_) {
       return (healthy: false, pkHash: null);
     }
   }
 
-  static Map<String, String> _profileSecrets(
-    AgentProfile? agent,
-    SignalServerConfig? signal,
-  ) => {
+  static Map<String, String> _profileSecrets(AgentProfile? agent, SignalServerConfig? signal) => {
     if (agent != null) ...{
       if (agent.signalSecret.isNotEmpty) 'SIGNAL_SECRET': agent.signalSecret,
       if (agent.accessSecret.isNotEmpty) 'ACCESS_SECRET': agent.accessSecret,
-      if (agent.mode == TunnelMode.target && agent.proxy.isNotEmpty)
-        'PROXY_URL': agent.proxy,
-      if (agent.turnUrl.isNotEmpty && agent.turnPass.isNotEmpty)
-        'TURN_PASS': agent.turnPass,
+      if (agent.mode == TunnelMode.target && agent.proxy.isNotEmpty) 'PROXY_URL': agent.proxy,
+      if (agent.turnUrl.isNotEmpty && agent.turnPass.isNotEmpty) 'TURN_PASS': agent.turnPass,
     },
-    if (signal != null && signal.signalSecret.isNotEmpty)
-      'SIGNAL_SECRET': signal.signalSecret,
+    if (signal != null && signal.signalSecret.isNotEmpty) 'SIGNAL_SECRET': signal.signalSecret,
   };
 
   static String Function(String) _redactor(Iterable<String> values) {
@@ -1130,8 +1062,7 @@ class ProcessSupervisor {
     operation.ensureActive();
     if (!info.isValid) {
       throw FormatException(
-        info.error ??
-            AppI18n().pick('核心文件无法运行: $path', 'Core binary cannot run: $path'),
+        info.error ?? AppI18n().pick('核心文件无法运行: $path', 'Core binary cannot run: $path'),
       );
     }
     return info;
@@ -1190,25 +1121,18 @@ class ProcessSupervisor {
         session.agent!.autoRestart;
     _finishSession(
       session,
-      code == 0
-          ? ''
-          : i18n.pick('进程异常退出，退出码: $code', 'Process exited unexpectedly (code $code)'),
+      code == 0 ? '' : i18n.pick('进程异常退出，退出码: $code', 'Process exited unexpectedly (code $code)'),
     );
     if (shouldAutoRestart) {
       _scheduleAutoRestart(session.agent!, code, startedAt: startedAt);
     }
   }
 
-  void _scheduleAutoRestart(
-    AgentProfile profile,
-    int exitCode, {
-    DateTime? startedAt,
-  }) {
+  void _scheduleAutoRestart(AgentProfile profile, int exitCode, {DateTime? startedAt}) {
     final i18n = AppI18n();
     final id = profile.id;
     final state = getOrCreateState(id);
-    if (startedAt != null &&
-        DateTime.now().difference(startedAt) >= stableRunThreshold) {
+    if (startedAt != null && DateTime.now().difference(startedAt) >= stableRunThreshold) {
       _restartAttempts[id] = 0;
     }
     final attempt = (_restartAttempts[id] ?? 0) + 1;
@@ -1226,9 +1150,7 @@ class ProcessSupervisor {
     }
     _restartAttempts[id] = attempt;
     final delay = restartBackoffs[attempt - 1];
-    final delayLabel = delay.inSeconds >= 1
-        ? '${delay.inSeconds}s'
-        : '${delay.inMilliseconds}ms';
+    final delayLabel = delay.inSeconds >= 1 ? '${delay.inSeconds}s' : '${delay.inMilliseconds}ms';
     final notice = i18n.pick(
       '进程异常退出（退出码 $exitCode），将在 $delayLabel 后自动重启（第 $attempt/${restartBackoffs.length} 次）',
       'Exited unexpectedly (code $exitCode); restarting in $delayLabel (attempt $attempt/${restartBackoffs.length})',
@@ -1309,19 +1231,14 @@ class ProcessSupervisor {
     await Future.wait([stopAllAgents(), stopSignalServer()]);
   }
 
-  Future<bool> probeSignalHealth(
-    SignalServerConfig config, [
-    String? customUrl,
-  ]) async {
+  Future<bool> probeSignalHealth(SignalServerConfig config, [String? customUrl]) async {
     try {
       if (customUrl != null && customUrl.isNotEmpty) {
         return (await _isHealthy(Uri.parse(customUrl))).healthy;
       }
       final liveMetricsPort = getSignalState().metricsPort;
       if (liveMetricsPort != null && liveMetricsPort > 0) {
-        if ((await _isHealthy(
-          Uri.http('127.0.0.1:$liveMetricsPort', '/healthz'),
-        )).healthy) {
+        if ((await _isHealthy(Uri.http('127.0.0.1:$liveMetricsPort', '/healthz'))).healthy) {
           return true;
         }
       }
@@ -1332,10 +1249,7 @@ class ProcessSupervisor {
     }
   }
 
-  Future<ProcessResult> runAgentCommand(
-    AgentProfile profile,
-    List<String> command,
-  ) async {
+  Future<ProcessResult> runAgentCommand(AgentProfile profile, List<String> command) async {
     _validateCapabilityCommand(command);
     final i18n = AppI18n();
     final id = profile.id;
@@ -1347,10 +1261,7 @@ class ProcessSupervisor {
         _commands.containsKey(id) ||
         live != null && (!live.ready || live.isStopping)) {
       throw StateError(
-        i18n.pick(
-          '节点正在变更状态，请稍后重试',
-          'Agent is changing state; please try again shortly',
-        ),
+        i18n.pick('节点正在变更状态，请稍后重试', 'Agent is changing state; please try again shortly'),
       );
     }
 
@@ -1407,9 +1318,7 @@ class ProcessSupervisor {
       operation.ensureActive();
       return ProcessResult(child.process.pid, code, '$stdout', '$stderr');
     } on _StartCancelled {
-      throw StateError(
-        i18n.pick('链接命令已停止', 'Capability link command was cancelled'),
-      );
+      throw StateError(i18n.pick('链接命令已停止', 'Capability link command was cancelled'));
     } finally {
       await operation.child?.terminate();
       await operation.child?.drainOutput();
@@ -1423,14 +1332,10 @@ class ProcessSupervisor {
     if (args.length < 2 ||
         !const ['-mint-link', '-revoke-cap'].contains(args.first) ||
         args[1].trim().isEmpty) {
-      throw ArgumentError(
-        i18n.pick('缺少有效的能力链接命令', 'Missing valid capability link command'),
-      );
+      throw ArgumentError(i18n.pick('缺少有效的能力链接命令', 'Missing valid capability link command'));
     }
     if (args.first == '-revoke-cap' && args.length != 2) {
-      throw ArgumentError(
-        i18n.pick('撤销命令只接收一个 JTI', 'Revoke command accepts exactly one JTI'),
-      );
+      throw ArgumentError(i18n.pick('撤销命令只接收一个 JTI', 'Revoke command accepts exactly one JTI'));
     }
     for (var i = 2; i < args.length; i++) {
       switch (args[i]) {
@@ -1440,13 +1345,9 @@ class ProcessSupervisor {
         case '-mint-path':
         case '-mint-max-conns':
           if (++i < args.length) break;
-          throw ArgumentError(
-            i18n.pick('分享选项缺少参数', 'Share option is missing a value'),
-          );
+          throw ArgumentError(i18n.pick('分享选项缺少参数', 'Share option is missing a value'));
         default:
-          throw ArgumentError(
-            i18n.pick('无效的分享选项', 'Invalid share option'),
-          );
+          throw ArgumentError(i18n.pick('无效的分享选项', 'Invalid share option'));
       }
     }
   }

@@ -146,7 +146,8 @@ class AppI18n {
       'diag_apply_stun_btn': 'Apply Best STUNs to All Agents',
 
       'signal_server_title': 'Local Signaling Server',
-      'signal_server_desc': 'WebRTC signaling broker, ICE/DTLS coordination & zero-client Web Portal.',
+      'signal_server_desc':
+          'WebRTC signaling broker, ICE/DTLS coordination & zero-client Web Portal.',
       'signal_start_btn': 'Start Signal Server',
       'signal_stop_btn': 'Stop Signal Server',
       'signal_health_btn': 'Health Check',
@@ -167,9 +168,7 @@ class AppI18n {
   };
 
   String t(String key, [Map<String, String>? params]) {
-    var val = _localizedValues[_currentLocale]?[key] ??
-        _localizedValues['zh']?[key] ??
-        key;
+    var val = _localizedValues[_currentLocale]?[key] ?? _localizedValues['zh']?[key] ?? key;
     if (params != null) {
       params.forEach((k, v) {
         val = val.replaceAll('{$k}', v);

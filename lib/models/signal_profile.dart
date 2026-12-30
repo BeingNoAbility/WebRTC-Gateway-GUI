@@ -83,38 +83,28 @@ class SignalServerConfig {
     if (map.containsKey('max_ip_conns') && map['max_ip_conns'] != null) {
       final v = map['max_ip_conns'];
       if (v is! int || v < 1 || v > 10000) {
-        throw const FormatException(
-          'max_ip_conns must be an integer between 1 and 10000.',
-        );
+        throw const FormatException('max_ip_conns must be an integer between 1 and 10000.');
       }
     }
     if (map.containsKey('max_ip_msgs') && map['max_ip_msgs'] != null) {
       final v = map['max_ip_msgs'];
       if (v is! int || v < 1 || v > 100000) {
-        throw const FormatException(
-          'max_ip_msgs must be an integer between 1 and 100000.',
-        );
+        throw const FormatException('max_ip_msgs must be an integer between 1 and 100000.');
       }
     }
     String? validatedLogLevel;
     if (map.containsKey('log_level') && map['log_level'] != null) {
       final rawLevel = map['log_level'];
-      if (rawLevel is! String ||
-          GatewayValidators.validateLogLevel(rawLevel) != null) {
-        throw const FormatException(
-          'Invalid log_level (expected debug, info, warn, or error).',
-        );
+      if (rawLevel is! String || GatewayValidators.validateLogLevel(rawLevel) != null) {
+        throw const FormatException('Invalid log_level (expected debug, info, warn, or error).');
       }
       validatedLogLevel = GatewayValidators.normalizeLogLevel(rawLevel);
     }
     String? validatedLogFormat;
     if (map.containsKey('log_format') && map['log_format'] != null) {
       final rawFormat = map['log_format'];
-      if (rawFormat is! String ||
-          GatewayValidators.validateLogFormat(rawFormat) != null) {
-        throw const FormatException(
-          'Invalid log_format (expected text or json).',
-        );
+      if (rawFormat is! String || GatewayValidators.validateLogFormat(rawFormat) != null) {
+        throw const FormatException('Invalid log_format (expected text or json).');
       }
       validatedLogFormat = GatewayValidators.normalizeLogFormat(rawFormat);
     }
@@ -159,36 +149,35 @@ class SignalServerConfig {
     });
   }
 
-  factory SignalServerConfig.fromJson(Map<String, dynamic> json) =>
-      SignalServerConfig(
-        addr: json['addr'] as String? ?? '127.0.0.1:8888',
-        staticDir: json['static_dir'] as String? ?? '',
-        tlsAuto: json['tls_auto'] as bool? ?? false,
-        tlsCert: json['tls_cert'] as String? ?? '',
-        tlsKey: json['tls_key'] as String? ?? '',
-        dev: json['dev'] as bool? ?? false,
-        portalOrigin: json['portal_origin'] as String? ?? '',
-        sandboxOrigin: json['sandbox_origin'] as String? ?? '',
-        allowSameSiteSandbox: json['allow_same_site_sandbox'] as bool? ?? false,
-        allowAllOrigins: json['allow_all_origins'] as bool? ?? false,
-        allowAnonymousAgents: json['allow_anonymous_agents'] as bool? ?? false,
-        allowForceRekey: json['allow_force_rekey'] as bool?,
-        nodeSecretsFile: json['node_secrets_file'] as String? ?? '',
-        boundKeysFile: json['bound_keys_file'] as String? ?? '',
-        signalSecret: json['signal_secret'] as String? ?? '',
-        trustedProxies: json['trusted_proxies'] as String? ?? '',
-        clientIpHeader: json['client_ip_header'] as String? ?? '',
-        maxIpConns: (json['max_ip_conns'] as int? ?? 64).clamp(1, 10000),
-        maxIpMsgs: (json['max_ip_msgs'] as int? ?? 120).clamp(1, 100000),
-        metricsAddr: json['metrics_addr'] as String? ?? '127.0.0.1:9090',
-        logLevel: GatewayValidators.normalizeLogLevel(
-          json['log_level'] is String ? json['log_level'] as String : null,
-        ),
-        logFormat: GatewayValidators.normalizeLogFormat(
-          json['log_format'] is String ? json['log_format'] as String : null,
-        ),
-        autoStart: json['auto_start'] as bool? ?? false,
-      );
+  factory SignalServerConfig.fromJson(Map<String, dynamic> json) => SignalServerConfig(
+    addr: json['addr'] as String? ?? '127.0.0.1:8888',
+    staticDir: json['static_dir'] as String? ?? '',
+    tlsAuto: json['tls_auto'] as bool? ?? false,
+    tlsCert: json['tls_cert'] as String? ?? '',
+    tlsKey: json['tls_key'] as String? ?? '',
+    dev: json['dev'] as bool? ?? false,
+    portalOrigin: json['portal_origin'] as String? ?? '',
+    sandboxOrigin: json['sandbox_origin'] as String? ?? '',
+    allowSameSiteSandbox: json['allow_same_site_sandbox'] as bool? ?? false,
+    allowAllOrigins: json['allow_all_origins'] as bool? ?? false,
+    allowAnonymousAgents: json['allow_anonymous_agents'] as bool? ?? false,
+    allowForceRekey: json['allow_force_rekey'] as bool?,
+    nodeSecretsFile: json['node_secrets_file'] as String? ?? '',
+    boundKeysFile: json['bound_keys_file'] as String? ?? '',
+    signalSecret: json['signal_secret'] as String? ?? '',
+    trustedProxies: json['trusted_proxies'] as String? ?? '',
+    clientIpHeader: json['client_ip_header'] as String? ?? '',
+    maxIpConns: (json['max_ip_conns'] as int? ?? 64).clamp(1, 10000),
+    maxIpMsgs: (json['max_ip_msgs'] as int? ?? 120).clamp(1, 100000),
+    metricsAddr: json['metrics_addr'] as String? ?? '127.0.0.1:9090',
+    logLevel: GatewayValidators.normalizeLogLevel(
+      json['log_level'] is String ? json['log_level'] as String : null,
+    ),
+    logFormat: GatewayValidators.normalizeLogFormat(
+      json['log_format'] is String ? json['log_format'] as String : null,
+    ),
+    autoStart: json['auto_start'] as bool? ?? false,
+  );
 
   String toYamlString({bool includeSecrets = false}) {
     final fields = <String, Object>{
@@ -216,21 +205,17 @@ class SignalServerConfig {
       if (logLevel != 'info') 'log_level': logLevel,
       if (logFormat != 'text') 'log_format': logFormat,
     };
-    return fields.entries
-        .map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n')
-        .join();
+    return fields.entries.map((entry) => '${entry.key}: ${jsonEncode(entry.value)}\n').join();
   }
 
-  bool get usesTls =>
-      tlsAuto || (tlsCert.trim().isNotEmpty && tlsKey.trim().isNotEmpty);
+  bool get usesTls => tlsAuto || (tlsCert.trim().isNotEmpty && tlsKey.trim().isNotEmpty);
 
   static String normalizeLoopbackHostPort(String rawAddr) {
     final trimmed = rawAddr.trim();
     if (trimmed.isEmpty) return '127.0.0.1:8888';
     if (trimmed.startsWith(':')) return '127.0.0.1$trimmed';
-    final wildcard = RegExp(
-      r'^(?:0\.0\.0\.0|\[::\]|\[0:0:0:0:0:0:0:0\])(:\d+)$',
-    ).firstMatch(trimmed);
+    final wildcard = RegExp(r'^(?:0\.0\.0\.0|\[::\]|\[0:0:0:0:0:0:0:0\])(:\d+)$')
+        .firstMatch(trimmed);
     if (wildcard != null) return '127.0.0.1${wildcard.group(1)}';
     if (RegExp(r'^\d+$').hasMatch(trimmed)) return '127.0.0.1:$trimmed';
     return trimmed;

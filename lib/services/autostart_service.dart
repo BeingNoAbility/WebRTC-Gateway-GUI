@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 
 class AutostartService {
@@ -61,9 +62,7 @@ class AutostartService {
 
   File _macOSLaunchAgentFile() {
     final home = Platform.environment['HOME'] ?? '';
-    return File(
-      p.join(home, 'Library', 'LaunchAgents', '$macOSLaunchAgentLabel.plist'),
-    );
+    return File(p.join(home, 'Library', 'LaunchAgents', '$macOSLaunchAgentLabel.plist'));
   }
 
   /// Checks if start-on-boot is currently enabled on the host system.
@@ -79,9 +78,7 @@ class AutostartService {
         return res.exitCode == 0;
       } else if (Platform.isLinux) {
         final home = Platform.environment['HOME'] ?? '';
-        final file = File(
-          p.join(home, '.config', 'autostart', 'webrtc-gateway-gui.desktop'),
-        );
+        final file = File(p.join(home, '.config', 'autostart', 'webrtc-gateway-gui.desktop'));
         return await file.exists();
       } else if (Platform.isMacOS) {
         return await _macOSLaunchAgentFile().exists();
@@ -123,9 +120,7 @@ class AutostartService {
         final home = Platform.environment['HOME'] ?? '';
         if (home.isEmpty) return false;
         final autostartDir = Directory(p.join(home, '.config', 'autostart'));
-        final file = File(
-          p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'),
-        );
+        final file = File(p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'));
 
         if (enable) {
           if (!await autostartDir.exists()) {
@@ -141,10 +136,9 @@ class AutostartService {
             'icons',
             'logo.png',
           );
-          final iconLine = File(bundledIcon).existsSync()
-              ? bundledIcon
-              : 'webrtc-gateway';
-          final desktopContent = '''[Desktop Entry]
+          final iconLine = File(bundledIcon).existsSync() ? bundledIcon : 'webrtc-gateway';
+          final desktopContent =
+              '''[Desktop Entry]
 Type=Application
 Version=1.0
 Name=WebRTC Gateway
@@ -175,8 +169,7 @@ StartupNotify=false
           }
           // Best-effort cleanup of legacy AppleScript login item if present.
           try {
-            final escapedBundle = resolveMacOSLoginItemPath(exePath)
-                .replaceAll('"', r'\"');
+            final escapedBundle = resolveMacOSLoginItemPath(exePath).replaceAll('"', r'\"');
             await Process.run('osascript', [
               '-e',
               'tell application "System Events" to delete (every login item whose path contains "$escapedBundle")',
