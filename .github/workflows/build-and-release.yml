@@ -9,6 +9,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
 permissions:
   contents: read
 
@@ -18,9 +22,86 @@ env:
   CORE_REPOSITORY: BeingNoAbility/WebRTC-Gateway
 
 jobs:
+  preflight:
+    name: Preflight checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      should_build: ${{ steps.filter.outputs.should_build }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate release tag matches pubspec.yaml
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag in vMAJOR.MINOR.PATCH format, got: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          pubspec_semver=$(awk '/^version:/ {print $2; exit}' pubspec.yaml | tr -d '\r' | cut -d+ -f1)
+          expected_tag="v${pubspec_semver}"
+          if [[ "$GITHUB_REF_NAME" != "$expected_tag" ]]; then
+            echo "Release tag ($GITHUB_REF_NAME) does not match pubspec.yaml version ($expected_tag)" >&2
+            exit 1
+          fi
+
+      - name: Detect docs-only changes
+        id: filter
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null \
+              && git cat-file -e "${HEAD_SHA}^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" || true)
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] \
+              && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" || true)
+            fi
+          fi
+
+          if [[ -z "$changed" ]]; then
+            echo "Unable to determine changed file list; defaulting to full build."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          should_build=false
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            if [[ ! "$file" =~ ^(docs/.*|.*\.md|LICENSE)$ ]]; then
+              should_build=true
+              break
+            fi
+          done <<< "$changed"
+          echo "Detected should_build=$should_build"
+          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.platform }})
+    needs: preflight
+    if: needs.preflight.outputs.should_build == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -56,23 +137,29 @@ jobs:
           persist-credentials: false
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
 
-      - name: Install Linux build dependencies
+      - name: Install Linux build and E2E dependencies
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libayatana-appindicator3-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libayatana-appindicator3-dev libglu1-mesa xvfb xauth
 
       - name: Restore locked Flutter dependencies
         run: flutter pub get --enforce-lockfile
 
+      - name: Check Dart formatting
+        run: dart format --output=none --set-exit-if-changed lib test integration_test tool
+
       - name: Analyze Dart code
-        run: flutter analyze --no-pub
+        run: flutter analyze --no-pub --fatal-infos --fatal-warnings
+
+      - name: Check repository hygiene
+        run: dart run tool/check_repo_hygiene.dart
 
       - name: Verify and stage the pinned core pair
         shell: bash
@@ -124,8 +211,39 @@ jobs:
           done
           cp "bin_extract/$core_dir/LICENSE" bin/LICENSE
 
+      - name: Run unit and widget tests with coverage
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'rm -f lcov.info' EXIT
+          flutter test --no-pub --coverage --coverage-path=lcov.info -r expanded
+          dart run tool/check_coverage.dart --lcov lcov.info
+
       - name: Run unit and widget tests
+        if: matrix.platform != 'linux'
         run: flutter test --no-pub -r expanded
+
+      - name: Verify Windows DPAPI real crypt32.dll test executes without skipping
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          output=$(flutter test --no-pub --plain-name "WindowsDpapiProtector real crypt32.dll" -r expanded)
+          printf '%s\n' "$output"
+          if ! printf '%s\n' "$output" | grep -qE '\+[1-9][0-9]*: All tests passed!'; then
+            echo "Expected WindowsDpapiProtector real crypt32.dll test to execute and pass (not skip)!" >&2
+            exit 1
+          fi
+          if printf '%s\n' "$output" | grep -qiE 'skipped'; then
+            echo "WindowsDpapiProtector real crypt32.dll test was skipped!" >&2
+            exit 1
+          fi
+
+      - name: Run Linux integration tests with the pinned core
+        if: matrix.platform == 'linux'
+        timeout-minutes: 20
+        run: xvfb-run -a -s "-screen 0 1440x900x24" flutter test --no-pub integration_test/app_e2e_test.dart -d linux -r expanded
 
       - name: Run Windows integration tests with the pinned core
         if: matrix.platform == 'windows'
@@ -208,6 +326,7 @@ jobs:
     needs: build
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -242,3 +361,32 @@ jobs:
           fail_on_unmatched_files: true
           overwrite_files: false
           generate_release_notes: true
+
+  gate:
+    name: CI Gate
+    needs: [preflight, build]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+      SHOULD_BUILD: ${{ needs.preflight.outputs.should_build }}
+      BUILD_RESULT: ${{ needs.build.result }}
+    steps:
+      - name: Verify required CI jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$PREFLIGHT_RESULT" != "success" ]]; then
+            echo "Preflight job did not succeed: $PREFLIGHT_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$SHOULD_BUILD" == "false" && "$BUILD_RESULT" == "skipped" ]]; then
+            echo "Docs-only change detected; desktop build matrix cleanly skipped."
+            exit 0
+          fi
+          if [[ "$BUILD_RESULT" != "success" ]]; then
+            echo "Build matrix did not succeed: $BUILD_RESULT" >&2
+            exit 1
+          fi
+          echo "All required CI gates passed."

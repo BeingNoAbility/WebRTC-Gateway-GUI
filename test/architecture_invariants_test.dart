@@ -125,5 +125,64 @@ void main() {
         expect(localBytes, equals(upstreamFile.readAsBytesSync()));
       }
     });
+
+    test('all GitHub Actions workflow uses entries are pinned to 40-char hex SHAs', () {
+      final workflowDir = Directory('.github/workflows');
+      expect(workflowDir.existsSync(), isTrue);
+      final files =
+          workflowDir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.yml') || f.path.endsWith('.yaml'))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      expect(files, isNotEmpty);
+
+      final usesRe = RegExp(r'^\s*(?:-\s*)?uses:\s*([^\s#]+)');
+      final pinnedShaRe = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$');
+      var checkedCount = 0;
+
+      for (final file in files) {
+        final content = file.readAsStringSync();
+        expect(loadYaml(content), isA<YamlMap>(), reason: 'Invalid YAML in ${file.path}');
+        final lines = content.split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          final match = usesRe.firstMatch(lines[i]);
+          if (match == null) continue;
+          final ref = match.group(1)!.replaceAll("'", '').replaceAll('"', '');
+          if (ref.startsWith('./')) continue;
+          checkedCount++;
+          expect(
+            pinnedShaRe.hasMatch(ref),
+            isTrue,
+            reason: 'Unpinned GitHub Action in ${file.path}:${i + 1}: $ref',
+          );
+        }
+      }
+      expect(checkedCount, greaterThan(0));
+    });
+
+    test('.git-blame-ignore-revs exists and contains only valid 40-char hex SHAs', () {
+      final ignoreFile = File('.git-blame-ignore-revs');
+      expect(ignoreFile.existsSync(), isTrue);
+      final shaRe = RegExp(r'^[0-9a-f]{40}$');
+      final shas = <String>[];
+      for (final rawLine in ignoreFile.readAsLinesSync()) {
+        final line = rawLine.trim();
+        if (line.isEmpty || line.startsWith('#')) continue;
+        expect(
+          shaRe.hasMatch(line),
+          isTrue,
+          reason: 'Invalid SHA in .git-blame-ignore-revs: $line',
+        );
+        expect(
+          shas.contains(line),
+          isFalse,
+          reason: 'Duplicate SHA in .git-blame-ignore-revs: $line',
+        );
+        shas.add(line);
+      }
+      expect(shas, isNotEmpty);
+    });
   });
 }

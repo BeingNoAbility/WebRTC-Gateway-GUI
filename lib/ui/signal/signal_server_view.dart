@@ -6,16 +6,15 @@ import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
 import '../../core/secret_utils.dart';
-import '../../core/ui_scale.dart';
 import '../../core/validators.dart';
 import '../../models/runtime_state.dart';
 import '../../models/signal_profile.dart';
-import '../../services/desktop_service.dart';
 import '../../state/app_state.dart';
 import '../common/config_transfer_dialogs.dart';
-import '../logs/live_log_dialog.dart';
 import 'signal_advanced_section.dart';
+import 'signal_basic_options_section.dart';
 import 'signal_log_panel.dart';
+import 'signal_status_banner.dart';
 
 class SignalServerView extends StatefulWidget {
   const SignalServerView({super.key});
@@ -264,6 +263,81 @@ class _SignalServerViewState extends State<SignalServerView> {
     );
   }
 
+  void _handleStartOrStop(
+    AppState state, {
+    required bool canStop,
+    required bool anonymousSecretConflict,
+    required bool sameSiteSandboxConflict,
+  }) {
+    final i18n = AppI18n();
+    if (canStop) {
+      unawaited(state.stopSignalServer());
+      return;
+    }
+    if (!(_formKey.currentState?.validate() ?? true)) return;
+    if (anonymousSecretConflict) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            i18n.pick(
+              '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
+              '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (sameSiteSandboxConflict) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            i18n.pick(
+              '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
+              '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    for (final err in [
+      if (!_tlsAuto)
+        GatewayValidators.validateFilePathNotDir(
+          _tlsCertCtrl.text,
+          fieldLabelZh: 'TLS 证书路径',
+          fieldLabelEn: 'TLS cert path',
+          i18n: i18n,
+        ),
+      if (!_tlsAuto)
+        GatewayValidators.validateFilePathNotDir(
+          _tlsKeyCtrl.text,
+          fieldLabelZh: 'TLS 私钥路径',
+          fieldLabelEn: 'TLS key path',
+          i18n: i18n,
+        ),
+      GatewayValidators.validateFilePathNotDir(
+        _nodeSecretsFileCtrl.text,
+        fieldLabelZh: '节点密钥文件路径',
+        fieldLabelEn: 'Node secrets file',
+        i18n: i18n,
+      ),
+      GatewayValidators.validateFilePathNotDir(
+        _boundKeysFileCtrl.text,
+        fieldLabelZh: '节点公钥绑定文件路径',
+        fieldLabelEn: 'Bound keys file',
+        i18n: i18n,
+      ),
+    ]) {
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+        return;
+      }
+    }
+    _syncConfigNow(state);
+    unawaited(state.startSignalServer());
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -293,7 +367,7 @@ class _SignalServerViewState extends State<SignalServerView> {
     }
 
     final activeConfig = state.supervisor.activeSignalConfig;
-    final webUrl = (activeConfig ?? state.signalConfig).portalWebUrl;
+    final effectiveConfig = activeConfig ?? state.signalConfig;
     final canStop = isRunning || runtime.status == ProcessStatus.starting;
     final busy = canStop || runtime.status == ProcessStatus.stopping;
     final missingCredentials =
@@ -313,292 +387,40 @@ class _SignalServerViewState extends State<SignalServerView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final titleBlock = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    i18n.t('signal_server_title'),
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    i18n.t('signal_server_desc'),
-                    style: TextStyle(color: muted, fontSize: 12.5),
-                  ),
-                ],
-              );
-              final actionsBlock = Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => unawaited(_exportConfig(state)),
-                    icon: const Icon(Icons.save_alt_rounded, size: 16),
-                    label: Text(i18n.pick('导出配置', 'Export')),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: busy ? null : () => unawaited(_importConfig(state)),
-                    icon: const Icon(Icons.file_open_rounded, size: 16),
-                    label: Text(i18n.pick('导入配置', 'Import')),
-                  ),
-                  if (isRunning)
-                    OutlinedButton.icon(
-                      onPressed: () => unawaited(_runHealthCheck(state)),
-                      icon: _isProbingHealth
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.health_and_safety_outlined, size: 18),
-                      label: Text(i18n.t('signal_health_btn')),
-                    ),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: canStop ? Colors.redAccent : const Color(0xFF6366F1),
-                    ),
-                    onPressed: runtime.status == ProcessStatus.stopping
-                        ? null
-                        : () {
-                            if (canStop) {
-                              unawaited(state.stopSignalServer());
-                            } else if (_formKey.currentState?.validate() ?? true) {
-                              if (anonymousSecretConflict) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      i18n.pick(
-                                        '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
-                                        '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
-                                      ),
-                                    ),
-                                  ),
-                                );
-                                return;
-                              }
-                              if (sameSiteSandboxConflict) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      i18n.pick(
-                                        '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
-                                        '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
-                                      ),
-                                    ),
-                                  ),
-                                );
-                                return;
-                              }
-                              for (final err in [
-                                if (!_tlsAuto)
-                                  GatewayValidators.validateFilePathNotDir(
-                                    _tlsCertCtrl.text,
-                                    fieldLabelZh: 'TLS 证书路径',
-                                    fieldLabelEn: 'TLS cert path',
-                                    i18n: i18n,
-                                  ),
-                                if (!_tlsAuto)
-                                  GatewayValidators.validateFilePathNotDir(
-                                    _tlsKeyCtrl.text,
-                                    fieldLabelZh: 'TLS 私钥路径',
-                                    fieldLabelEn: 'TLS key path',
-                                    i18n: i18n,
-                                  ),
-                                GatewayValidators.validateFilePathNotDir(
-                                  _nodeSecretsFileCtrl.text,
-                                  fieldLabelZh: '节点密钥文件路径',
-                                  fieldLabelEn: 'Node secrets file',
-                                  i18n: i18n,
-                                ),
-                                GatewayValidators.validateFilePathNotDir(
-                                  _boundKeysFileCtrl.text,
-                                  fieldLabelZh: '节点公钥绑定文件路径',
-                                  fieldLabelEn: 'Bound keys file',
-                                  i18n: i18n,
-                                ),
-                              ]) {
-                                if (err != null) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(content: Text(err)));
-                                  return;
-                                }
-                              }
-                              _syncConfigNow(state);
-                              unawaited(state.startSignalServer());
-                            }
-                          },
-                    icon: Icon(canStop ? Icons.stop_rounded : Icons.play_arrow_rounded),
-                    label: Text(canStop ? i18n.t('signal_stop_btn') : i18n.t('signal_start_btn')),
-                  ),
-                ],
-              );
-              if (constraints.maxWidth >= 760) {
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(child: titleBlock),
-                    const SizedBox(width: 16),
-                    actionsBlock,
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [titleBlock, const SizedBox(height: 12), actionsBlock],
-              );
-            },
+          SignalHeaderBar(
+            isRunning: isRunning,
+            canStop: canStop,
+            busy: busy,
+            isStopping: runtime.status == ProcessStatus.stopping,
+            isProbingHealth: _isProbingHealth,
+            onExport: () => unawaited(_exportConfig(state)),
+            onImport: () => unawaited(_importConfig(state)),
+            onHealthCheck: () => unawaited(_runHealthCheck(state)),
+            onToggleStartStop: () => _handleStartOrStop(
+              state,
+              canStop: canStop,
+              anonymousSecretConflict: anonymousSecretConflict,
+              sameSiteSandboxConflict: sameSiteSandboxConflict,
+            ),
           ),
           const SizedBox(height: 20),
-
-          // 1. Status Banner Card
-          Card(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: statusColor.withValues(alpha: 0.4), width: 1.5),
-            ),
-            elevation: 0,
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: Row(
-                children: [
-                  Container(
-                    width: 16,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: statusColor,
-                      boxShadow: isRunning
-                          ? [
-                              BoxShadow(
-                                color: Colors.green.withValues(alpha: 0.5),
-                                blurRadius: 10,
-                                spreadRadius: 3,
-                              ),
-                            ]
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              statusText,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 18,
-                                color: statusColor,
-                              ),
-                            ),
-                            if (isRunning && runtime.pid != null)
-                              Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                  'PID: ${runtime.pid} | ${(activeConfig ?? state.signalConfig).addr}',
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        if (isRunning)
-                          Wrap(
-                            spacing: 6,
-                            children: [
-                              Text(
-                                '${i18n.pick("Web 控制台入口:", "Portal URL:")} ',
-                                style: TextStyle(color: muted, fontSize: 13),
-                              ),
-                              SelectableText(
-                                webUrl,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blueAccent,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          )
-                        else
-                          Text(
-                            runtime.lastError ??
-                                i18n.pick(
-                                  '信令服务负责管理集群内节点发现与 WebRTC ICE/SDP 撮合，并内置免客户端 Web Portal。',
-                                  'Coordinates WebRTC SDP/ICE signaling and hosts the built-in zero-client Web Portal.',
-                                ),
-                            style: TextStyle(
-                              color: runtime.lastError != null ? Colors.redAccent : muted,
-                              fontSize: 13,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (isRunning) ...[
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        LiveLogDialog.show(
-                          context,
-                          title: i18n.t('logs_signal_node'),
-                          profileId: '__signal__',
-                          isSignal: true,
-                        );
-                      },
-                      icon: const Icon(Icons.receipt_long_rounded),
-                      label: Text(i18n.pick('查看日志', 'Logs')),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => unawaited(DesktopService.openExternalUrl(webUrl)),
-                      icon: const Icon(Icons.open_in_browser_rounded),
-                      label: Text(i18n.t('signal_open_portal')),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+          SignalStatusBannerCard(
+            isRunning: isRunning,
+            runtime: runtime,
+            statusColor: statusColor,
+            statusText: statusText,
+            activeAddr: effectiveConfig.addr,
+            webUrl: effectiveConfig.portalWebUrl,
           ),
-
           if (anonymousSecretConflict ||
               sameSiteSandboxConflict ||
               missingCredentials ||
-              _allowAnonymousAgents) ...[
-            const SizedBox(height: 12),
-            Text(
-              anonymousSecretConflict
-                  ? i18n.pick(
-                      '配置冲突：启用匿名节点注册 (-allow-anonymous-agents) 时不能同时设置集群密钥或节点密钥文件。',
-                      'Conflict: -allow-anonymous-agents cannot be combined with a cluster secret or node secrets file.',
-                    )
-                  : sameSiteSandboxConflict
-                  ? i18n.pick(
-                      '配置冲突：-allow-same-site-sandbox 需搭配通配符 -sandbox-origin（如 https://*.sbx.example.com）。',
-                      'Conflict: -allow-same-site-sandbox requires a wildcard -sandbox-origin.',
-                    )
-                  : missingCredentials
-                  ? i18n.pick(
-                      '启动前请设置至少 16 字节的集群密钥，或指定节点密钥文件。',
-                      'Set a cluster secret of at least 16 bytes or a node secrets file before starting.',
-                    )
-                  : i18n.pick(
-                      '匿名准入允许无需集群密钥的节点注册。仅适用于隔离测试。',
-                      'Anonymous admission lets agents register without a cluster secret. Use only in isolated testing.',
-                    ),
-              style: TextStyle(
-                color: (anonymousSecretConflict || sameSiteSandboxConflict)
-                    ? Theme.of(context).colorScheme.error
-                    : Colors.amber.shade800,
-              ),
+              _allowAnonymousAgents)
+            SignalConflictBanner(
+              anonymousSecretConflict: anonymousSecretConflict,
+              sameSiteSandboxConflict: sameSiteSandboxConflict,
+              missingCredentials: missingCredentials,
             ),
-          ],
           const SizedBox(height: 20),
 
           // 2. CLI Options Configuration
@@ -612,199 +434,35 @@ class _SignalServerViewState extends State<SignalServerView> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.tune_rounded, color: Color(0xFF6366F1)),
-                        const SizedBox(width: 8),
-                        Text(
-                          i18n.pick('信令服务参数配置', 'Signal Server Options'),
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                        ),
-                        const Spacer(),
-                        if (_hasUnsavedChanges)
-                          Text(
-                            i18n.pick('自动保存中...', 'Saving...'),
-                            style: TextStyle(fontSize: 11.5, color: muted),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        i18n.pick('随软件启动自动拉起本地信令服务', 'Auto-start local signal server on launch'),
-                      ),
-                      value: _autoStart,
-                      onChanged: busy
-                          ? null
-                          : (v) {
-                              setState(() => _autoStart = v ?? false);
-                              _syncConfigNow(state);
-                            },
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      i18n.pick('基础服务与安全配置', 'Server & Network'),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    const SizedBox(height: 8),
-                    AdaptiveFieldRow(
-                      children: [
-                        TextFormField(
-                          controller: _addrCtrl,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick('HTTP/WS 监听地址 (-addr)', 'Listen Address (-addr)'),
-                            hintText: i18n.pick(
-                              '127.0.0.1:8888 或 0.0.0.0:8888',
-                              '127.0.0.1:8888 or 0.0.0.0:8888',
-                            ),
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.settings_input_component_rounded),
-                          ),
-                          validator: (v) {
-                            final parsed = GatewayValidators.parseListenAddr(v ?? '');
-                            if (parsed == null || parsed.port == 0) {
-                              return i18n.pick(
-                                '须为有效固定端口（如 127.0.0.1:8888）',
-                                'Enter a valid host:port (e.g. 127.0.0.1:8888)',
-                              );
-                            }
-                            if (_metricsCtrl.text.trim().isNotEmpty &&
-                                GatewayValidators.listenAddrsConflict(v ?? '', _metricsCtrl.text)) {
-                              return i18n.pick(
-                                '监听地址与指标端口冲突',
-                                'Listen address conflicts with metrics address',
-                              );
-                            }
-                            return null;
-                          },
-                          onChanged: (_) => _scheduleSyncConfig(state),
-                        ),
-                        TextFormField(
-                          controller: _metricsCtrl,
-                          enabled: !busy,
-                          decoration: InputDecoration(
-                            labelText: i18n.pick(
-                              'Prometheus 指标地址 (-metrics-addr)',
-                              'Metrics Addr (-metrics-addr)',
-                            ),
-                            hintText: '127.0.0.1:9090',
-                            border: const OutlineInputBorder(),
-                            prefixIcon: const Icon(Icons.analytics_outlined),
-                          ),
-                          validator: (v) {
-                            final raw = (v ?? '').trim();
-                            if (raw.isEmpty) return null;
-                            if (GatewayValidators.parseListenAddr(raw) == null) {
-                              return i18n.pick(
-                                '须为本机地址，如 127.0.0.1:9090',
-                                'Expected loopback address, e.g. 127.0.0.1:9090',
-                              );
-                            }
-                            if (GatewayValidators.listenAddrsConflict(_addrCtrl.text, raw)) {
-                              return i18n.pick('与信令监听地址端口冲突', 'Conflicts with signal listen port');
-                            }
-                            return null;
-                          },
-                          onChanged: (_) => _scheduleSyncConfig(state),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _signalSecretCtrl,
-                      enabled: !busy,
-                      obscureText: !_showSignalSecret,
-                      validator: (v) {
-                        if (_allowAnonymousAgents && (v ?? '').isNotEmpty) {
-                          return i18n.pick(
-                            '启用匿名节点注册时不能同时配置集群密钥',
-                            'Cannot be combined with -allow-anonymous-agents',
-                          );
-                        }
-                        return GatewayValidators.validateSecretHygiene(
-                          v,
-                          fieldLabelZh: '集群密钥',
-                          fieldLabelEn: 'Cluster secret',
-                          minUtf8Bytes: (v ?? '').isNotEmpty
-                              ? GatewayValidators.minSignalSecretBytes
-                              : 0,
-                          i18n: i18n,
-                        );
+                    SignalBasicOptionsSection(
+                      busy: busy,
+                      hasUnsavedChanges: _hasUnsavedChanges,
+                      autoStart: _autoStart,
+                      allowAnonymousAgents: _allowAnonymousAgents,
+                      showSignalSecret: _showSignalSecret,
+                      addrCtrl: _addrCtrl,
+                      metricsCtrl: _metricsCtrl,
+                      signalSecretCtrl: _signalSecretCtrl,
+                      staticCtrl: _staticCtrl,
+                      onAutoStartChanged: (v) {
+                        setState(() => _autoStart = v);
+                        _syncConfigNow(state);
                       },
-                      onChanged: (_) {
+                      onScheduleSync: () => _scheduleSyncConfig(state),
+                      onSignalSecretChanged: () {
                         setState(() {});
                         _scheduleSyncConfig(state);
                       },
-                      decoration: InputDecoration(
-                        labelText: i18n.pick(
-                          '集群准入预共享密钥 (-signal-secret)',
-                          'Cluster Pre-Shared Secret (-signal-secret)',
-                        ),
-                        helperText: i18n.pick(
-                          '至少 16 字节（无首尾空白）；连接的 Agent 必须匹配此密钥才允许注册',
-                          'At least 16 bytes (no outer whitespace); Agents must match to register',
-                        ),
-                        border: const OutlineInputBorder(),
-                        prefixIcon: const Icon(Icons.key_rounded),
-                        suffixIcon: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (!busy)
-                              IconButton(
-                                tooltip: i18n.pick('生成随机集群密钥', 'Generate Random Secret'),
-                                icon: const Icon(Icons.casino_outlined, size: 19),
-                                onPressed: () {
-                                  setState(() {
-                                    _signalSecretCtrl.text = generateSecureSecret();
-                                    _showSignalSecret = true;
-                                  });
-                                  _syncConfigNow(state);
-                                },
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                _showSignalSecret
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _showSignalSecret = !_showSignalSecret),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _staticCtrl,
-                            enabled: !busy,
-                            decoration: InputDecoration(
-                              labelText: i18n.pick(
-                                '外部 Web 静态目录 (-static)',
-                                'Static Portal Dir (-static)',
-                              ),
-                              hintText: i18n.pick(
-                                '留空使用内置嵌入式 Web 门户控制台',
-                                'Empty uses built-in Web Portal',
-                              ),
-                              border: const OutlineInputBorder(),
-                              prefixIcon: const Icon(Icons.folder_copy_outlined),
-                            ),
-                            onChanged: (_) => _scheduleSyncConfig(state),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: busy ? null : () => unawaited(_pickStaticDir(state)),
-                          child: Text(i18n.t('common_browse')),
-                        ),
-                      ],
+                      onGenerateSecret: () {
+                        setState(() {
+                          _signalSecretCtrl.text = generateSecureSecret();
+                          _showSignalSecret = true;
+                        });
+                        _syncConfigNow(state);
+                      },
+                      onToggleShowSecret: () =>
+                          setState(() => _showSignalSecret = !_showSignalSecret),
+                      onPickStaticDir: () => unawaited(_pickStaticDir(state)),
                     ),
                     const SizedBox(height: 16),
                     SignalAdvancedSection(
