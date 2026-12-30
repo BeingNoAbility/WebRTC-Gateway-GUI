@@ -331,6 +331,46 @@ void main() {
       expect(longCopy.nodeId, endsWith('-copy-2'));
     });
 
+    test(
+      'duplicateProfile yields unique IDs in tight loops and skips pre-occupied timestamp IDs',
+      () async {
+        addTearDown(() => AgentProfile.nowMicrosecondsOverride = null);
+        final h = await _buildHarness();
+        addTearDown(h.state.dispose);
+
+        final src = AgentProfile(id: 'p_burst', name: 'Burst Node', nodeId: 'burst');
+        h.state.addProfile(src);
+
+        // 1. Real-clock tight loop without delay.
+        final burstIds = <String>{};
+        for (var i = 0; i < 16; i++) {
+          burstIds.add(h.state.duplicateProfile(src).id);
+        }
+        expect(burstIds.length, 16);
+
+        // 2. Simulated coarse/frozen clock (e.g. Windows) + pre-occupied next IDs.
+        final frozenNow = DateTime.now().microsecondsSinceEpoch;
+        AgentProfile.nowMicrosecondsOverride = () => frozenNow;
+
+        final frozenCopies = <AgentProfile>[
+          for (var i = 0; i < 16; i++) h.state.duplicateProfile(src),
+        ];
+        expect(frozenCopies.map((p) => p.id).toSet().length, 16);
+
+        final lastStamp = int.parse(frozenCopies.last.id.substring('agent_'.length));
+        h.state.addProfile(
+          AgentProfile(id: 'agent_${lastStamp + 1}', name: 'Occupied 1', nodeId: 'occupied-1'),
+        );
+        h.state.addProfile(
+          AgentProfile(id: 'agent_${lastStamp + 2}', name: 'Occupied 2', nodeId: 'occupied-2'),
+        );
+
+        final skipped = h.state.duplicateProfile(src);
+        expect(skipped.id, 'agent_${lastStamp + 3}');
+        expect(h.state.profiles.map((p) => p.id).toSet().length, h.state.profiles.length);
+      },
+    );
+
     test('deleteProfile prevents concurrent delete and cleans optional data dir', () async {
       final tempDir = await Directory.systemTemp.createTemp('app_state_del_');
       addTearDown(() => tempDir.delete(recursive: true));

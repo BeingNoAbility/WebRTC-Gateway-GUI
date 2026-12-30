@@ -362,7 +362,7 @@ class AppState extends ChangeNotifier {
     }
     final i18n = AppI18n();
     final copy = source.copyWith(
-      id: 'agent_${DateTime.now().microsecondsSinceEpoch}',
+      id: AgentProfile.generateUniqueId(profiles.map((p) => p.id)),
       name: '${source.name} (${i18n.pick("副本", "Copy")})',
       nodeId: candidate,
       identityKey: '',

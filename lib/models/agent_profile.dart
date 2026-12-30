@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import '../core/validators.dart';
 
 enum TunnelMode { target, dir, file }
@@ -46,6 +48,27 @@ class AgentProfile {
     'stun:stun.cloudflare.com:3478',
     'stun:stun.l.google.com:19302',
   ];
+
+  static int _lastGeneratedIdStamp = 0;
+
+  /// Optional clock override for deterministic coarse-clock unit tests.
+  @visibleForTesting
+  static int Function()? nowMicrosecondsOverride;
+
+  /// Generates a process-monotonic profile ID (`agent_<stamp>`) that stays
+  /// unique across coarse-grained system clocks (e.g. Windows) and skips any
+  /// IDs already present in [existingIds].
+  static String generateUniqueId([Iterable<String> existingIds = const []]) {
+    final occupied = existingIds is Set<String> ? existingIds : existingIds.toSet();
+    final now = nowMicrosecondsOverride?.call() ?? DateTime.now().microsecondsSinceEpoch;
+    _lastGeneratedIdStamp = now > _lastGeneratedIdStamp ? now : _lastGeneratedIdStamp + 1;
+    var candidate = 'agent_$_lastGeneratedIdStamp';
+    while (occupied.contains(candidate)) {
+      _lastGeneratedIdStamp++;
+      candidate = 'agent_$_lastGeneratedIdStamp';
+    }
+    return candidate;
+  }
 
   AgentProfile({
     required this.id,
@@ -319,7 +342,7 @@ class AgentProfile {
     }
     return AgentProfile.fromJson({
       ...map,
-      'id': 'agent_${DateTime.now().microsecondsSinceEpoch}',
+      'id': generateUniqueId(),
       'name': 'Agent ($node)',
       'signal': signal,
       'mode': dir.isNotEmpty
@@ -347,7 +370,7 @@ class AgentProfile {
         accessSecret.isEmpty && ((json['sign_link'] as String?)?.trim().isNotEmpty ?? false);
     final ephemeral = json['ephemeral_identity'] as bool? ?? false;
     return AgentProfile(
-      id: json['id'] as String? ?? 'agent_${DateTime.now().microsecondsSinceEpoch}',
+      id: json['id'] as String? ?? generateUniqueId(),
       name: json['name'] as String? ?? 'Agent',
       nodeId: json['node_id'] as String? ?? 'homeserver',
       mode: TunnelMode.values.byName(mode),

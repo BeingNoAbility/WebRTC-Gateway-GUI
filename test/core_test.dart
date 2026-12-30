@@ -175,6 +175,69 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test(
+      'generateUniqueId, fromJson and fromUpstreamMap produce unique IDs under coarse clocks',
+      () {
+        addTearDown(() => AgentProfile.nowMicrosecondsOverride = null);
+        final idPattern = RegExp(r'^agent_\d+$');
+
+        // Tight loop on real clock (missing id in payload).
+        final realJsonIds = <String>{
+          for (var i = 0; i < 32; i++) AgentProfile.fromJson({'node_id': 'json-real-$i'}).id,
+        };
+        expect(realJsonIds.length, 32);
+        expect(realJsonIds.every(idPattern.hasMatch), isTrue);
+
+        final realUpstreamIds = <String>{
+          for (var i = 0; i < 32; i++)
+            AgentProfile.fromUpstreamMap({
+              'node_id': 'up-real-$i',
+              'signal_url': 'ws://127.0.0.1:8888/ws',
+              'target_url': 'http://127.0.0.1:8080',
+            }).id,
+        };
+        expect(realUpstreamIds.length, 32);
+        expect(realUpstreamIds.every(idPattern.hasMatch), isTrue);
+
+        // Frozen coarse clock: consecutive default IDs stay strictly unique and monotonic.
+        final baseline = AgentProfile.generateUniqueId();
+        final baseStamp = int.parse(baseline.substring('agent_'.length));
+        final futureStamp = baseStamp + 1000;
+        AgentProfile.nowMicrosecondsOverride = () => futureStamp;
+
+        // Avoids pre-occupied future timestamp IDs (List and Set inputs).
+        final skippedFromList = AgentProfile.generateUniqueId([
+          'agent_$futureStamp',
+          'agent_${futureStamp + 1}',
+        ]);
+        expect(skippedFromList, 'agent_${futureStamp + 2}');
+
+        final skippedFromSet = AgentProfile.generateUniqueId({
+          'agent_${futureStamp + 3}',
+          'agent_${futureStamp + 4}',
+        });
+        expect(skippedFromSet, 'agent_${futureStamp + 5}');
+
+        // Tight loop under frozen clock for fromJson and fromUpstreamMap.
+        final frozenIds = <String>{
+          for (var i = 0; i < 16; i++) AgentProfile.fromJson({'node_id': 'json-frozen-$i'}).id,
+          for (var i = 0; i < 16; i++)
+            AgentProfile.fromUpstreamMap({
+              'node_id': 'up-frozen-$i',
+              'signal_url': 'ws://127.0.0.1:8888/ws',
+              'target_url': 'http://127.0.0.1:8080',
+            }).id,
+        };
+        expect(frozenIds.length, 32);
+
+        // Clock rollback still yields strictly greater stamp.
+        AgentProfile.nowMicrosecondsOverride = () => futureStamp - 5000;
+        final afterRollback = AgentProfile.generateUniqueId();
+        final rollbackStamp = int.parse(afterRollback.substring('agent_'.length));
+        expect(rollbackStamp, futureStamp + 38);
+      },
+    );
   });
   group('ConfigRepository Atomic Persistence & Import Tests', () {
     late Directory tempDir;
