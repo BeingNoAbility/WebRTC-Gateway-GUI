@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.8.0+8
+version: 1.9.0+9
 
 environment:
   sdk: ^3.14.0
@@ -32,16 +32,18 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  material_ui: ^1.1.0
-  provider: ^6.1.5+1
+  material_ui: ^1.14.0
+  provider: ^6.1.6
+  # Intentionally pinned: newer major lines migrate to the nativeapi rewrite,
+  # which alters desktop tray/window lifecycle behavior across Windows/Linux/macOS.
   tray_manager: 0.2.4
   window_manager: 0.4.3
-  file_picker: ^13.4.1
+  file_picker: ^13.6.3
   qr_flutter: ^4.1.0
-  http: ^1.6.0
+  http: ^1.7.0
   shared_preferences: ^2.5.6
   path: ^1.9.1
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   yaml: ^3.1.4
   crypto: ^3.0.8
   cryptography: ^2.9.0

@@ -16,9 +16,9 @@ import 'package:yaml/yaml.dart';
 void main() {
   tearDown(() => AppI18n().setLocale('zh'));
 
-  group('Upstream v5.1.0 Golden Vectors, Slog Parser, YAML Parity & Proxy Tests', () {
+  group('Upstream v5.1.1 Golden Vectors, Slog Parser, YAML Parity & Proxy Tests', () {
     test(
-      'GatewayValidators matches all 7 categories of upstream config_validation_vectors.json',
+      'GatewayValidators matches all 8 categories of upstream config_validation_vectors.json',
       () {
         final raw = File(p.join('test', 'fixtures', 'config_validation_vectors.json'))
             .readAsStringSync();
@@ -93,6 +93,17 @@ void main() {
             ),
             isNotNull,
             reason: 'invalid access secret: $v',
+          );
+        }
+
+        for (final v in list('stun_url', 'valid')) {
+          expect(GatewayValidators.validateStunServers(v), isNull, reason: 'valid stun_url: $v');
+        }
+        for (final v in list('stun_url', 'invalid')) {
+          expect(
+            GatewayValidators.validateStunServers(v),
+            isNotNull,
+            reason: 'invalid stun_url: $v',
           );
         }
 
@@ -493,7 +504,7 @@ node_secrets_file: 12345
     });
 
     test('GatewayValidators rejects percent-encoded URL hosts, proxy userinfo spaces, and handles edge cases', () {
-      // Percent-encoded characters in non-IPv6 portal/proxy hosts must be rejected (matches Go v5.1.0).
+      // Percent-encoded characters in non-IPv6 portal/proxy hosts must be rejected (matches Go v5.1.x).
       for (final badPortal in [
         'https://portal.example.com%20',
         'https://portal.example.com%3b',

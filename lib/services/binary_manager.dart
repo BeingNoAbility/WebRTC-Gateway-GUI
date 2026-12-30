@@ -34,7 +34,7 @@ class _CachedBinaryEntry {
 
 class BinaryManager {
   /// Bundled / recommended upstream core release tag.
-  static const supportedReleaseTag = 'v5.1.0';
+  static const supportedReleaseTag = 'v5.1.1';
 
   /// Compatible upstream SemVer display range (v5.0.x – v5.1.x).
   static const compatibleVersionLabel = 'v5.0.x – v5.1.x';

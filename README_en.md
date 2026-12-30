@@ -15,15 +15,15 @@
 
 Share local web services (such as Ollama, ComfyUI, Jellyfin, or a home NAS), folders, or single files from your computer directly to remote browsers over WebRTC—**no client app or VPN required for visitors**.
 
-This is the official desktop manager for [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway). Release packages bundle verified **v5.1.0** core binaries (compatible with **v5.0.x – v5.1.x**) so you can unzip and run immediately.
+This is the official desktop manager (**v1.9.0**) for [WebRTC-Gateway](https://github.com/BeingNoAbility/WebRTC-Gateway). Release packages bundle verified **v5.1.1** core binaries (compatible with **v5.0.x – v5.1.x**) so you can unzip and run immediately.
 
 ## Highlights
 
 - **Three Sharing Modes**: Reverse-proxy local HTTP/HTTPS services (`-target`), serve read-only directories (`-dir`), or share single files (`-file`), complete with quick presets for common local apps.
 - **Safe & Scoped Sharing**: Protect nodes with visitor passwords, share via QR codes, or mint temporary capability links with expiration, path scope, read-only restrictions, and connection limits—and revoke them at any time.
 - **Built-in Local Signaling**: Connect to your public signaling server, or run a local signaling server right inside the app for quick LAN/loopback testing.
-- **Full Upstream v5.1.0 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.1.0 (including `log_level` / `log_format`, with common fields up front and advanced options cleanly tucked into collapsible panels), machine-readable `-ready-file` startup handshakes, and `-exit-on-stdin-eof` graceful shutdown / zero-orphan process lifecycle across all three OSes (automatically falling back on `v5.0.x` custom cores). Includes upfront validation aligned with upstream golden vectors, `agent.yaml` / `server.yaml` import/export, and Caddy / Nginx reverse-proxy templates.
-- **Observability & Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, window bounds persistence, Chinese/English UI toggle, system tray background mode, cross-platform single-instance guard, silent launch on boot (including macOS LaunchAgent), **realtime TX/RX throughput & stream activity sparklines**, reconnect/ICE/upstream-error & signal rejection reason diagnostics, `log/slog` (text/JSON) level-aware log search & export (`Ctrl+F`), and STUN / NAT / Signal & TURN endpoint diagnostics.
+- **Full Upstream v5.1.1 Alignment**: Supports every Agent and Signal option from WebRTC-Gateway v5.1.1 (including `log_level` / `log_format`, with common fields up front and advanced options cleanly tucked into collapsible panels), machine-readable `-ready-file` startup handshakes, and `-exit-on-stdin-eof` graceful shutdown / zero-orphan process lifecycle across all three OSes (automatically falling back on `v5.0.x` custom cores). Includes upfront validation aligned with all 8 upstream golden vector categories (including `stun_url` / `turn_url`), `agent.yaml` / `server.yaml` import/export, and Caddy / Nginx reverse-proxy templates.
+- **Observability & Desktop Polish**: Light & Dark themes, native adaptive DPI scaling, cross-platform window geometry persistence (including Linux bounds restoration across tray hides and restarts), Chinese/English UI toggle, system tray background mode, cross-platform single-instance guard (with POSIX Unix Domain Socket wake-from-tray on Linux/macOS), silent launch on boot (including macOS LaunchAgent), **realtime TX/RX throughput & stream activity sparklines**, reconnect/ICE/upstream-error & signal rejection reason diagnostics, `log/slog` (text/JSON) level-aware log search & export (`Ctrl+F`), and STUN / NAT / Signal & TURN endpoint diagnostics.
 
 ## Screenshots
 
@@ -89,7 +89,7 @@ WebRTC Gateway consists of two separate programs that **normally run on two diff
 | Linux x64 | `.tar.gz` | Requires GTK3 & Ayatana AppIndicator (bundles `bin/agent` & `bin/signal`) |
 | macOS Apple Silicon | `.zip` | Ad-hoc signed `.app` (with `Release.entitlements`) bundling core binaries in `Contents/Resources/bin` |
 
-To use custom core binaries, select compatible v5.0.x – v5.1.x binaries from [WebRTC-Gateway v5.1.0](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.1.0) in **Settings → Core Binary Management**.
+To use custom core binaries, select compatible v5.0.x – v5.1.x binaries from [WebRTC-Gateway v5.1.1](https://github.com/BeingNoAbility/WebRTC-Gateway/releases/tag/v5.1.1) in **Settings → Core Binary Management**.
 
 ## Building from Source
 
@@ -104,7 +104,7 @@ flutter test --no-pub -r expanded
 flutter run -d windows
 ```
 
-To run the full test suite with coverage gates or desktop end-to-end integration tests using real core processes, place the official v5.1.0 `agent` and `signal` binaries (`.exe` on Windows) inside `bin/` and run:
+To run the full test suite with coverage gates or desktop end-to-end integration tests using real core processes, place the official v5.1.1 `agent` and `signal` binaries (`.exe` on Windows) inside `bin/` and run:
 
 ```sh
 flutter test --no-pub --coverage --coverage-path=lcov.info -r expanded

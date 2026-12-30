@@ -168,6 +168,7 @@ jobs:
         'node_id',
         'portal_url',
         'secret',
+        'stun_url',
         'turn_url',
         'proxy_url',
         'upstream_host',
