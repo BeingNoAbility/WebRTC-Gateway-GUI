@@ -11,9 +11,21 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static gboolean has_minimized_arg(char** args) {
+  if (args == nullptr) return FALSE;
+  for (int i = 0; args[i] != nullptr; i++) {
+    if (g_strcmp0(args[i], "--minimized") == 0) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (!has_minimized_arg(self->dart_entrypoint_arguments)) {
+    gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  }
 }
 
 // Implements GApplication::activate.

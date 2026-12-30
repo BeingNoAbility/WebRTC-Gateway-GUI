@@ -554,8 +554,8 @@ node_secrets_file: 12345
           separateCerts: false,
         );
         expect('server {'.allMatches(splitSameCert).length, 2);
-        expect(splitSameCert, contains('listen 8443 ssl http2;'));
-        expect(splitSameCert, contains('listen 443 ssl http2;'));
+        expect(splitSameCert, contains('listen 8443 ssl;\n    http2 on;'));
+        expect(splitSameCert, contains('listen 443 ssl;\n    http2 on;'));
         expect(
           '/etc/letsencrypt/live/portal.example.com/fullchain.pem'.allMatches(splitSameCert).length,
           2,

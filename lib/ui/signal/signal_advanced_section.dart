@@ -5,6 +5,7 @@ import '../../core/ui_scale.dart';
 import '../../core/validators.dart';
 
 class SignalAdvancedSection extends StatelessWidget {
+  final ExpansibleController? controller;
   final bool busy;
   final bool tlsAuto;
   final TextEditingController tlsCertCtrl;
@@ -41,6 +42,7 @@ class SignalAdvancedSection extends StatelessWidget {
 
   const SignalAdvancedSection({
     super.key,
+    this.controller,
     required this.busy,
     required this.tlsAuto,
     required this.tlsCertCtrl,
@@ -88,6 +90,8 @@ class SignalAdvancedSection extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          controller: controller,
+          maintainState: true,
           initiallyExpanded: false,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           childrenPadding: const EdgeInsets.fromLTRB(14, 4, 14, 14),

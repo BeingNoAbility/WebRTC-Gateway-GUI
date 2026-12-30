@@ -244,22 +244,47 @@ class ShareMintFormPanel extends StatelessWidget {
         const SizedBox(height: 10),
         DropdownButtonFormField<int>(
           initialValue: expireMinutes,
+          isExpanded: true,
           decoration: InputDecoration(
             labelText: i18n.pick('有效时长', 'Lifetime'),
             border: const OutlineInputBorder(),
             isDense: true,
           ),
           items: [
-            DropdownMenuItem(value: 15, child: Text(i18n.pick('15 分钟', '15 minutes'))),
-            DropdownMenuItem(value: 30, child: Text(i18n.pick('30 分钟', '30 minutes'))),
-            DropdownMenuItem(value: 60, child: Text(i18n.pick('1 小时', '1 hour'))),
-            DropdownMenuItem(value: 12 * 60, child: Text(i18n.pick('12 小时', '12 hours'))),
-            DropdownMenuItem(value: 24 * 60, child: Text(i18n.pick('24 小时', '24 hours'))),
-            DropdownMenuItem(value: 7 * 24 * 60, child: Text(i18n.pick('7 天', '7 days'))),
-            DropdownMenuItem(value: 30 * 24 * 60, child: Text(i18n.pick('30 天', '30 days'))),
+            DropdownMenuItem(
+              value: 15,
+              child: Text(i18n.pick('15 分钟', '15 minutes'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 30,
+              child: Text(i18n.pick('30 分钟', '30 minutes'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 60,
+              child: Text(i18n.pick('1 小时', '1 hour'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 12 * 60,
+              child: Text(i18n.pick('12 小时', '12 hours'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 24 * 60,
+              child: Text(i18n.pick('24 小时', '24 hours'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 7 * 24 * 60,
+              child: Text(i18n.pick('7 天', '7 days'), overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 30 * 24 * 60,
+              child: Text(i18n.pick('30 天', '30 days'), overflow: TextOverflow.ellipsis),
+            ),
             DropdownMenuItem(
               value: customLifetimeSentinel,
-              child: Text(i18n.pick('自定义小时数...', 'Custom hours...')),
+              child: Text(
+                i18n.pick('自定义小时数...', 'Custom hours...'),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
           onChanged: capDisabled

@@ -327,7 +327,7 @@ void main() {
       // Non-credentialed proxy in outer JSON is still preserved
       expect(smuggleRepo.getById('a2')!.proxy, 'socks5://127.0.0.1:1080');
 
-      // 3. Recovering from malformed JSON (where _canWrite remained true) via importFromFile clears lastLoadError
+      // 3. Recovering from malformed JSON (locked read-only) via importFromFile clears lastLoadError
       final corruptDir = Directory.systemTemp.createTempSync('wg_corrupt_rec_');
       addTearDown(() {
         if (corruptDir.existsSync()) corruptDir.deleteSync(recursive: true);
@@ -337,7 +337,7 @@ void main() {
       final corruptRepo = ConfigRepository(baseDirOverride: corruptDir);
       await corruptRepo.init();
       expect(corruptRepo.lastLoadError, isNotNull);
-      expect(corruptRepo.isWriteDisabled, isFalse);
+      expect(corruptRepo.isWriteDisabled, isTrue);
 
       final validImport = File(p.join(corruptDir.path, 'valid.json'));
       await validImport.writeAsString(
@@ -347,6 +347,7 @@ void main() {
         }),
       );
       await corruptRepo.importFromFile(validImport.path);
+      expect(corruptRepo.isWriteDisabled, isFalse);
       expect(corruptRepo.lastLoadError, isNull);
       expect(corruptRepo.getById('restored'), isNotNull);
 

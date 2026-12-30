@@ -6,14 +6,15 @@ import 'package:path/path.dart' as p;
 /// single-instance natively via Win32 Mutex in `windows/runner/main.cpp`).
 class SingleInstanceService {
   RandomAccessFile? _lockHandle;
-  File? _lockFile;
 
   Future<bool> acquire(Directory dataDir) async {
     if (Platform.isWindows) return true;
     try {
       await dataDir.create(recursive: true);
       final file = File(p.join(dataDir.path, 'webrtc_gateway_gui.lock'));
-      final raf = await file.open(mode: FileMode.write);
+      // Open in append mode so a second instance never truncates an active
+      // holder's lock file before acquiring the advisory exclusive lock.
+      final raf = await file.open(mode: FileMode.append);
       try {
         await raf.lock(FileLock.exclusive);
       } on FileSystemException {
@@ -21,10 +22,10 @@ class SingleInstanceService {
         return false;
       }
       await raf.truncate(0);
+      await raf.setPosition(0);
       await raf.writeString('$pid\n');
       await raf.flush();
       _lockHandle = raf;
-      _lockFile = file;
       return true;
     } catch (_) {
       // Fail open on unexpected filesystem lock errors (e.g. unsupported FS).
@@ -43,12 +44,7 @@ class SingleInstanceService {
         await handle.close();
       } catch (_) {}
     }
-    final file = _lockFile;
-    _lockFile = null;
-    if (file != null) {
-      try {
-        if (await file.exists()) await file.delete();
-      } catch (_) {}
-    }
+    // Never unlink the lock file on POSIX: unlinking allows a new process to
+    // create and lock a fresh inode while another holder still locks the old inode.
   }
 }

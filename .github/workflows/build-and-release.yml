@@ -305,7 +305,7 @@ jobs:
               cp LICENSE "$resources/GUI_LICENSE"
               codesign --force --sign - "$resources/bin/agent"
               codesign --force --sign - "$resources/bin/signal"
-              codesign --force --sign - "$app"
+              codesign --force --sign - --entitlements macos/Runner/Release.entitlements "$app"
               codesign --verify --deep --strict "$app"
               package="$package.zip"
               ditto -c -k --sequesterRsrc --keepParent "$app" "$PWD/$package"

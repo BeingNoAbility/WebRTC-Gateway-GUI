@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -10,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/i18n.dart';
 import '../../core/log_line_parser.dart';
 import '../../state/app_state.dart';
+import '../common/safe_file_picker.dart';
 
 enum _LogLevelFilter { all, error, warn }
 
@@ -66,7 +66,8 @@ class _LogViewerViewState extends State<LogViewerView> {
       return;
     }
     final bytes = Uint8List.fromList(utf8.encode('${logs.join('\n')}\n'));
-    final uri = await FilePicker.saveFile(
+    final uri = await SafeFilePicker.saveFile(
+      context: context,
       dialogTitle: i18n.pick('导出日志文件', 'Export Log File'),
       fileName: 'webrtc_gateway_logs.log',
       bytes: bytes,
@@ -90,7 +91,13 @@ class _LogViewerViewState extends State<LogViewerView> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final i18n = AppI18n();
-    final selectedId = state.selectedLogProfileId;
+    final rawSelectedId = state.selectedLogProfileId;
+    final selectedId =
+        rawSelectedId == null ||
+            rawSelectedId == '__signal__' ||
+            state.profiles.any((p) => p.id == rawSelectedId)
+        ? rawSelectedId
+        : null;
     final useMeta = Platform.isMacOS;
 
     return CallbackShortcuts(

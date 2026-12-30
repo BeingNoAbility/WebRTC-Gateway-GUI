@@ -182,12 +182,24 @@ class AppState extends ChangeNotifier {
 
   bool isRunning(String profileId) => supervisor.isRunning(profileId);
 
+  bool hasPendingRestart(String profileId) => supervisor.hasPendingRestart(profileId);
+
   int get runningCount => profiles.where((p) => isRunning(p.id)).length;
 
   bool get hasStoppableAgents => profiles.any((profile) {
     final status = getRuntimeState(profile.id).status;
-    return status == ProcessStatus.running || status == ProcessStatus.starting;
+    return status == ProcessStatus.running ||
+        status == ProcessStatus.starting ||
+        supervisor.hasPendingRestart(profile.id);
   });
+
+  void _sanitizeSelectedLogProfileId() {
+    final id = _selectedLogProfileId;
+    if (id == null || id == '__signal__') return;
+    if (!profiles.any((p) => p.id == id)) {
+      _selectedLogProfileId = null;
+    }
+  }
 
   CloseAction get closeAction => appSettings.closeAction;
   void setCloseAction(CloseAction action) {
@@ -245,6 +257,7 @@ class AppState extends ChangeNotifier {
     signalConfig = configRepo.signalConfig;
     _signalConfigRevision++;
     appSettings = configRepo.settings;
+    _sanitizeSelectedLogProfileId();
     AppI18n().setLocale(appSettings.locale);
     notifyListeners();
   }
@@ -367,6 +380,7 @@ class AppState extends ChangeNotifier {
       if (await supervisor.stopAgent(id)) {
         metricsService.clearProfile(id);
         configRepo.removeProfile(id);
+        _sanitizeSelectedLogProfileId();
         if (deleteIdentityFiles) {
           await configRepo.deleteAgentDataDir(id);
         }
@@ -466,6 +480,7 @@ class AppState extends ChangeNotifier {
     signalConfig = configRepo.signalConfig;
     if (res['signal'] == true) _signalConfigRevision++;
     appSettings = configRepo.settings;
+    _sanitizeSelectedLogProfileId();
     AppI18n().setLocale(appSettings.locale);
     notifyListeners();
     return res;

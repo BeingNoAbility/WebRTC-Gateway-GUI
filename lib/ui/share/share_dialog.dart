@@ -379,35 +379,37 @@ class _ShareDialogState extends State<ShareDialog> {
                 ),
               ),
               const Divider(height: 1),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: maxBodyHeight),
-                child: useTwoColumns
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            width: dialogWidth * 0.42,
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(20),
-                              child: leftPanel,
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxBodyHeight),
+                  child: useTwoColumns
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: dialogWidth * 0.42,
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: leftPanel,
+                              ),
                             ),
-                          ),
-                          const VerticalDivider(width: 1),
-                          Expanded(
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(20),
-                              child: rightPanel,
+                            const VerticalDivider(width: 1),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: rightPanel,
+                              ),
                             ),
+                          ],
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [leftPanel, const Divider(height: 24), rightPanel],
                           ),
-                        ],
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.all(20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [leftPanel, const Divider(height: 24), rightPanel],
                         ),
-                      ),
+                ),
               ),
               if (_error != null)
                 Padding(

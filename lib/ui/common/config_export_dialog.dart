@@ -347,8 +347,8 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                   accentColor: Colors.green,
                   title: i18n.pick('脱敏导出（默认）', 'Sanitized Export (Default)'),
                   subtitle: i18n.pick(
-                    '省略所有密钥、访问密码、TURN 密码、含认证代理与本机路径，适合分享或排查问题。',
-                    'Omits passwords, cluster secrets, credentialed proxies, and local paths. Safe to share.',
+                    '省略所有密钥、访问密码、TURN 密码、含认证代理与自定义核心路径（custom_binary_path）；非敏感目录/证书路径仍会保留。',
+                    'Omits passwords, cluster secrets, credentialed proxies, and custom core binary paths (custom_binary_path); non-secret directory and certificate paths are preserved.',
                   ),
                   onTap: () => setState(() {
                     _mode = ConfigExportSecurityMode.sanitized;
@@ -368,8 +368,8 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                       'Encrypted Migration Bundle (.enc.json)',
                     ),
                     subtitle: i18n.pick(
-                      '使用 Argon2id + AES-256-GCM 加密全部凭据，支持跨平台无损迁移（不含分享记录与本机路径）。',
-                      'Encrypts all credentials with Argon2id + AES-256-GCM for cross-platform migration (omits issued shares and local paths).',
+                      '使用 Argon2id + AES-256-GCM 加密全部凭据，支持跨平台无损迁移（不含分享记录与自定义核心路径 custom_binary_path）。',
+                      'Encrypts all credentials with Argon2id + AES-256-GCM for cross-platform migration (omits issued shares and custom_binary_path).',
                     ),
                     onTap: () => setState(() {
                       _mode = ConfigExportSecurityMode.encryptedBundle;
@@ -386,8 +386,8 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
                   accentColor: Colors.orange.shade800,
                   title: i18n.pick('明文含凭据导出（高风险）', 'Plaintext with Credentials (High Risk)'),
                   subtitle: i18n.pick(
-                    '在导出文件中以可读明文写入密钥与密码（不含分享记录与本机路径），请仅在受信任环境使用。',
-                    'Writes secrets and passwords in readable plaintext (omits issued shares and local paths). Use only in trusted environments.',
+                    '在导出文件中以可读明文写入密钥与密码（不含分享记录与自定义核心路径 custom_binary_path），请仅在受信任环境使用。',
+                    'Writes secrets and passwords in readable plaintext (omits issued shares and custom_binary_path). Use only in trusted environments.',
                   ),
                   onTap: () => setState(() {
                     _mode = ConfigExportSecurityMode.plaintextWithSecrets;

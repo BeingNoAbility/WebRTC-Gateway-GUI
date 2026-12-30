@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -19,18 +20,25 @@ import 'ui/main_window.dart';
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isMacOS) {
+    await FilePicker.skipEntitlementsChecks();
+  }
 
   final startMinimized = args.contains('--minimized');
 
-  final configRepo = ConfigRepository();
-  await configRepo.init();
-
-  // Enforce single-instance on Linux/macOS (Windows enforces natively via Win32 Mutex).
+  // Enforce single-instance BEFORE touching config storage so a second launch
+  // cannot race ConfigRepository.init() or create duplicate state on Linux/macOS
+  // (Windows enforces natively via Win32 Mutex).
+  final resolvedDataDir = await ConfigRepository.resolveDataDir();
   final singleInstance = SingleInstanceService();
-  final dataDir = configRepo.dataDirectory;
-  if (dataDir != null && !await singleInstance.acquire(dataDir)) {
+  if (!await singleInstance.acquire(resolvedDataDir.directory)) {
     exit(0);
   }
+
+  // Do not pass baseDirOverride here so ConfigRepository preserves standard vs.
+  // portable detection (required for Windows DPAPI credential protection).
+  final configRepo = ConfigRepository();
+  await configRepo.init();
 
   final binaryManager = await BinaryManager.init();
   final supervisor = ProcessSupervisor(

@@ -58,11 +58,13 @@ class _SignalLogPanelState extends State<SignalLogPanel> {
                   children: [
                     const Icon(Icons.receipt_long_rounded, color: Color(0xFF6366F1)),
                     const SizedBox(width: 8),
-                    Text(
-                      i18n.pick('信令服务实时日志', 'Signal Live Logs'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    Expanded(
+                      child: Text(
+                        i18n.pick('信令服务实时日志', 'Signal Live Logs'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const Spacer(),
                     IconButton(
                       tooltip: _autoScroll
                           ? i18n.t('logs_pause_scroll')

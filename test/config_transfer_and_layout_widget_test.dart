@@ -64,6 +64,11 @@ void main() {
         ),
       );
 
+      final tempDir = Directory.systemTemp.createTempSync('wg_widget_export_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
       final savedFiles = <({String fileName, String content})>[];
       var chmodResult = true;
 
@@ -88,7 +93,7 @@ void main() {
         kind: ConfigExportKind.fullBundle,
         saveFile: ({required dialogTitle, required fileName, required bytes}) async {
           savedFiles.add((fileName: fileName, content: utf8.decode(bytes)));
-          return Uri.file('/tmp/$fileName');
+          return Uri.file(p.join(tempDir.path, fileName));
         },
       );
       await tester.pumpAndSettle();
@@ -104,18 +109,34 @@ void main() {
       expect(savedFiles.last.content, isNot(contains('/local/only/agent')));
 
       // 2. Plaintext with credentials disables Export until risk checkbox is checked,
-      //    and honestly reports chmod 600 failure on POSIX
+      //    passes 0 bytes to saveFile -> applies 0600 -> writes secrets on POSIX (zero TOCTOU),
+      //    and honestly reports chmod 600 failure on POSIX.
       ScaffoldMessenger.of(hostContext).clearSnackBars();
       await tester.pumpAndSettle();
       chmodResult = false;
+      final toctouOrder = <String>[];
+      String? chmodSeenPath;
+      int? chmodSeenLength;
+      final plainPath = p.join(tempDir.path, 'plain_full_config.json');
       final plainFuture = showConfigExportDialog(
         hostContext,
         state: appState,
         kind: ConfigExportKind.fullBundle,
-        applyPosixPermissions: (_) async => chmodResult,
+        applyPosixPermissions: (path) async {
+          toctouOrder.add('chmod');
+          chmodSeenPath = path;
+          chmodSeenLength = File(path).lengthSync();
+          return chmodResult;
+        },
+        writeSecretFile: (path, bytes) async {
+          toctouOrder.add('write_secrets');
+          File(path).writeAsBytesSync(bytes, flush: true);
+        },
         saveFile: ({required dialogTitle, required fileName, required bytes}) async {
+          toctouOrder.add(bytes.isEmpty ? 'save_empty' : 'save_bytes');
+          File(plainPath).writeAsBytesSync(bytes, flush: true);
           savedFiles.add((fileName: fileName, content: utf8.decode(bytes)));
-          return Uri.file('/tmp/$fileName');
+          return Uri.file(plainPath);
         },
       );
       await tester.pumpAndSettle();
@@ -130,27 +151,43 @@ void main() {
 
       await tester.tap(exportBtnFinder);
       await tester.pumpAndSettle();
-      expect(await plainFuture, isTrue);
-      expect(savedFiles.last.content, contains('widget-visitor-secret'));
-      expect(savedFiles.last.content, isNot(contains('widget-share-jti')));
-      expect(savedFiles.last.content, isNot(contains('/local/only/agent')));
+      expect(
+        await plainFuture,
+        isTrue,
+        reason: 'order=$toctouOrder path=$chmodSeenPath len=$chmodSeenLength',
+      );
+      final plainDiskContent = File(plainPath).readAsStringSync();
+      expect(plainDiskContent, contains('widget-visitor-secret'));
+      expect(plainDiskContent, isNot(contains('widget-share-jti')));
+      expect(plainDiskContent, isNot(contains('/local/only/agent')));
       if (!Platform.isWindows) {
+        expect(chmodSeenPath, plainPath);
+        expect(chmodSeenLength, 0);
+        expect(toctouOrder, ['save_empty', 'chmod', 'write_secrets']);
         expect(find.textContaining('未能自动设置 0600 权限'), findsOneWidget);
       }
 
-      // 2b. Plaintext with credentials + chmod 600 success reports 0600 applied on POSIX
+      // 2b. Plaintext with credentials + real POSIX chmod 600 + default writer preserves 0600 on disk
       if (!Platform.isWindows) {
         ScaffoldMessenger.of(hostContext).clearSnackBars();
         await tester.pumpAndSettle();
-        final sigPlainFuture = showConfigExportDialog(
-          hostContext,
-          state: appState,
-          kind: ConfigExportKind.signalYaml,
-          applyPosixPermissions: (_) async => true,
-          saveFile: ({required dialogTitle, required fileName, required bytes}) async {
-            savedFiles.add((fileName: fileName, content: utf8.decode(bytes)));
-            return Uri.file('/tmp/$fileName');
-          },
+        final sigPath = p.join(tempDir.path, 'server.yaml');
+        bool? sigSaved;
+        int? sigSavedInputLen;
+        unawaited(
+          showConfigExportDialog(
+            hostContext,
+            state: appState,
+            kind: ConfigExportKind.signalYaml,
+            applyPosixPermissions: (path) async =>
+                Process.runSync('chmod', ['600', path]).exitCode == 0,
+            saveFile: ({required dialogTitle, required fileName, required bytes}) async {
+              sigSavedInputLen = bytes.length;
+              File(sigPath).writeAsBytesSync(bytes, flush: true);
+              savedFiles.add((fileName: fileName, content: utf8.decode(bytes)));
+              return Uri.file(sigPath);
+            },
+          ).then((v) => sigSaved = v),
         );
         await tester.pumpAndSettle();
         await tester.tap(find.text('明文含凭据导出（高风险）'));
@@ -158,9 +195,17 @@ void main() {
         await tester.tap(find.byType(CheckboxListTile));
         await tester.pumpAndSettle();
         await tester.tap(exportBtnFinder);
+        await tester.pump();
+        for (var i = 0; i < 100 && sigSaved == null; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
         await tester.pumpAndSettle();
-        expect(await sigPlainFuture, isTrue);
+        expect(sigSaved, isTrue);
+        expect(sigSavedInputLen, 0);
         expect(savedFiles.last.fileName, 'server.yaml');
+        expect(File(sigPath).readAsStringSync(), contains('addr:'));
+        expect(FileStat.statSync(sigPath).mode & 0x1ff, 0x180);
         expect(find.textContaining('已设 0600 权限'), findsOneWidget);
       }
 
@@ -664,6 +709,9 @@ void main() {
             chmodCalled = true;
             return true;
           },
+          writeSecretFile: (path, bytes) async {
+            File(path).writeAsBytesSync(bytes, flush: true);
+          },
           saveFile: ({required dialogTitle, required fileName, required bytes}) =>
               saveCompleter.future,
         );
@@ -680,11 +728,13 @@ void main() {
         await tester.pumpAndSettle();
 
         // Unmount the host page before FilePicker.saveFile completes
+        final unmountPath = p.join(tempDir.path, 'unmounted_secrets.json');
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
-        saveCompleter.complete(Uri.file('/tmp/unmounted_secrets.json'));
+        saveCompleter.complete(Uri.file(unmountPath));
         await tester.pumpAndSettle();
         await unmountExportFuture;
         expect(chmodCalled, isTrue);
+        expect(File(unmountPath).existsSync(), isTrue);
       }
 
       // 5. importConfigWithDialog warns honestly when disk save fails after import

@@ -52,16 +52,20 @@ class SignalBasicOptionsSection extends StatelessWidget {
           children: [
             const Icon(Icons.tune_rounded, color: Color(0xFF6366F1)),
             const SizedBox(width: 8),
-            Text(
-              i18n.pick('信令服务参数配置', 'Signal Server Options'),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Expanded(
+              child: Text(
+                i18n.pick('信令服务参数配置', 'Signal Server Options'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            const Spacer(),
-            if (hasUnsavedChanges)
+            if (hasUnsavedChanges) ...[
+              const SizedBox(width: 8),
               Text(
                 i18n.pick('自动保存中...', 'Saving...'),
                 style: TextStyle(fontSize: 11.5, color: muted),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 8),

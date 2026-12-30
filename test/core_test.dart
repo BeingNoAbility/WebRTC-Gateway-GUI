@@ -215,25 +215,108 @@ void main() {
       );
 
       final original = repo.profiles.single;
-      await expectLater(repo.importFromFile(file.path), throwsA(isA<TypeError>()));
+      await expectLater(repo.importFromFile(file.path), throwsFormatException);
       expect(repo.profiles.single, same(original));
     });
 
-    test('unreadable settings are retained across the next save', () async {
+    test('unreadable settings lock repo read-only without backup spam until explicit reset', () async {
       final original = File(p.join(tempDir.path, 'webrtc_gateway_config.json'));
       const malformed = '{"agents":';
       await original.writeAsString(malformed);
-      final repo = ConfigRepository(baseDirOverride: tempDir);
-      await repo.init();
-      expect(repo.lastLoadError, isNotNull);
-      expect(await original.readAsString(), malformed);
 
-      await repo.save();
-      final backup = tempDir.listSync().whereType<File>().singleWhere(
-        (file) => p.basename(file.path).contains('.unreadable-'),
+      // Repeated init() calls on malformed JSON fail closed and never spam .unreadable-* copies.
+      for (var i = 0; i < 2; i++) {
+        final repo = ConfigRepository(baseDirOverride: tempDir);
+        await repo.init();
+        expect(repo.isWriteDisabled, isTrue);
+        expect(repo.lastLoadError, isNotNull);
+        await repo.save();
+        expect(await original.readAsString(), malformed);
+      }
+      expect(
+        tempDir.listSync().whereType<File>().where(
+          (file) => p.basename(file.path).contains('.unreadable-'),
+        ),
+        isEmpty,
       );
-      expect(await backup.readAsString(), malformed);
+
+      // Unsupported future schema version also fails closed with zero backup spam.
+      await original.writeAsString('{"version": 99, "agents": []}');
+      final futureRepo = ConfigRepository(baseDirOverride: tempDir);
+      await futureRepo.init();
+      expect(futureRepo.isWriteDisabled, isTrue);
+      expect(futureRepo.lastLoadError, isNotNull);
+      await futureRepo.save();
+      expect(await original.readAsString(), '{"version": 99, "agents": []}');
+      expect(
+        tempDir.listSync().whereType<File>().where(
+          (file) => p.basename(file.path).contains('.unreadable-'),
+        ),
+        isEmpty,
+      );
+
+      // Explicit resetUnreadableConfig() creates one backup, restores defaults, and unlocks saving.
+      await futureRepo.resetUnreadableConfig();
+      expect(futureRepo.isWriteDisabled, isFalse);
+      expect(futureRepo.lastLoadError, isNull);
+      final backups = tempDir
+          .listSync()
+          .whereType<File>()
+          .where((file) => p.basename(file.path).contains('.unreadable-'))
+          .toList();
+      expect(backups.length, 1);
+      expect(await backups.single.readAsString(), '{"version": 99, "agents": []}');
+      if (!Platform.isWindows) {
+        final mode = (await original.stat()).mode & 0x1FF;
+        expect(mode, 0x180);
+      }
     });
+
+    test(
+      'POSIX secret exports enforce 0600 and single-signal JSON enforces key whitelist',
+      () async {
+        final repo = ConfigRepository(baseDirOverride: tempDir);
+        await repo.init();
+        repo.updateSignalConfig(
+          SignalServerConfig(addr: '127.0.0.1:8888', signalSecret: '0123456789abcdef'),
+        );
+        await repo.save();
+
+        if (!Platform.isWindows) {
+          final bundlePath = p.join(tempDir.path, 'sec_bundle.json');
+          final agYamlPath = p.join(tempDir.path, 'sec_agent.yaml');
+          final sgYamlPath = p.join(tempDir.path, 'sec_signal.yaml');
+          await repo.exportAllToFile(bundlePath, includeSecrets: true);
+          await repo.exportUpstreamAgentYaml(
+            repo.profiles.single.id,
+            agYamlPath,
+            includeSecrets: true,
+          );
+          await repo.exportUpstreamSignalYaml(sgYamlPath, includeSecrets: true);
+          for (final path in [
+            p.join(tempDir.path, 'webrtc_gateway_config.json'),
+            bundlePath,
+            agYamlPath,
+            sgYamlPath,
+          ]) {
+            expect((await File(path).stat()).mode & 0x1FF, 0x180, reason: path);
+          }
+        }
+
+        // Single-signal JSON rejects unknown keys while permitting auto_start.
+        final rogueSignal = File(p.join(tempDir.path, 'rogue_signal.json'));
+        await rogueSignal.writeAsString(jsonEncode({'addr': '127.0.0.1:8888', 'rogue_key': true}));
+        await expectLater(repo.importFromFile(rogueSignal.path), throwsFormatException);
+
+        final validSignal = File(p.join(tempDir.path, 'valid_signal.json'));
+        await validSignal.writeAsString(
+          jsonEncode({'addr': '127.0.0.1:8889', 'dev': true, 'auto_start': true}),
+        );
+        final imported = await repo.importFromFile(validSignal.path);
+        expect(imported['signal'], isTrue);
+        expect(repo.signalConfig.autoStart, isTrue);
+      },
+    );
 
     test('export omits passwords and import preserves an existing ID', () async {
       final repo = ConfigRepository(baseDirOverride: tempDir);
@@ -454,7 +537,7 @@ target: "http://127.0.0.1:8080"
           'signal': 'ws://127.0.0.1:8888/ws',
         }),
       );
-      await expectLater(repo.importFromFile(badModeJson.path), throwsArgumentError);
+      await expectLater(repo.importFromFile(badModeJson.path), throwsFormatException);
 
       final badNodeIdJson = File(p.join(tempDir.path, 'bad_node_id.json'));
       await badNodeIdJson.writeAsString(
@@ -465,7 +548,7 @@ target: "http://127.0.0.1:8080"
           'signal': 'ws://127.0.0.1:8888/ws',
         }),
       );
-      await expectLater(repo.importFromFile(badNodeIdJson.path), throwsA(isA<TypeError>()));
+      await expectLater(repo.importFromFile(badNodeIdJson.path), throwsFormatException);
 
       final conflictingIdsJson = File(p.join(tempDir.path, 'conflicting_ids.json'));
       await conflictingIdsJson.writeAsString(

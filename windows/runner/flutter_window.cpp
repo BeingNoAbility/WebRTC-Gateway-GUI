@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 namespace {
 
@@ -19,6 +20,15 @@ bool ShouldAllowAccessibility() {
   if (::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &screen_reader, 0) &&
       screen_reader != FALSE) {
     return true;
+  }
+  return false;
+}
+
+bool HasMinimizedArg() {
+  for (const auto& arg : GetCommandLineArguments()) {
+    if (arg == "--minimized") {
+      return true;
+    }
   }
   return false;
 }
@@ -75,7 +85,9 @@ bool FlutterWindow::OnCreate() {
   }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!HasMinimizedArg()) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

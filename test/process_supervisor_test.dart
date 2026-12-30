@@ -914,4 +914,107 @@ done
     final probe = Process.runSync('kill', ['-0', '$pid']);
     expect(probe.exitCode, isNot(0));
   }, skip: Platform.isWindows);
+
+  test('P1-3: pending auto-restart backoff is tracked by hasActiveProcesses/hasPendingRestart, '
+      'cancelled by stopAllAgents, and never revives a deleted profile', () async {
+    final dir = Directory.systemTemp.createTempSync('webrtc_backoff_test_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+
+    final healthServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => healthServer.close(force: true));
+    healthServer.listen((req) {
+      req.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'status': 'ok', 'version': 'v5.0.2', 'node': 'crash-node'}));
+      unawaited(req.response.close());
+    });
+
+    final launches = File(p.join(dir.path, 'launches.txt'));
+    final crashingStub = File(p.join(dir.path, 'fake_crash_agent.sh'));
+    await crashingStub.writeAsString('''#!/bin/sh
+for arg in "\$@"; do
+  if [ "\$arg" = "-version" ]; then
+    echo "webrtc-gateway-agent v5.0.2"
+    exit 0
+  fi
+  if [ "\$arg" = "-check" ]; then
+    exit 0
+  fi
+done
+echo run >> "${launches.path}"
+echo "[Agent] Metrics/Health listening on 127.0.0.1:${healthServer.port}" >&2
+sleep 0.25
+exit 1
+''');
+    await Process.run('chmod', ['755', crashingStub.path]);
+
+    final manager = BinaryManager(await _preferences());
+    await manager.setCustomAgentPath(crashingStub.path);
+
+    // Part A: stopAllAgents cancels pending backoff timer and clears state cleanly.
+    final profileA = AgentProfile(
+      id: 'backoff_a',
+      name: 'Backoff A',
+      nodeId: 'crash-node',
+      allowPublic: true,
+      autoRestart: true,
+    );
+    final supA = ProcessSupervisor(
+      manager,
+      dataDirectory: dir.path,
+      restartBackoffs: const [Duration(seconds: 5)],
+      resolveLatestProfile: (id) => id == profileA.id ? profileA : null,
+    );
+    addTearDown(supA.dispose);
+
+    expect(await supA.startAgent(profileA), isTrue);
+    final deadlineA = DateTime.now().add(const Duration(seconds: 3));
+    while (!supA.hasPendingRestart(profileA.id) && DateTime.now().isBefore(deadlineA)) {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    expect(supA.hasPendingRestart(profileA.id), isTrue);
+    expect(supA.hasActiveProcesses, isTrue);
+
+    await supA.stopAllAgents();
+    expect(supA.hasPendingRestart(profileA.id), isFalse);
+    expect(supA.hasActiveProcesses, isFalse);
+    expect(supA.getOrCreateState(profileA.id).status, ProcessStatus.stopped);
+    expect(supA.getOrCreateState(profileA.id).lastError, isNull);
+
+    // Part B: deleting a profile during backoff aborts restart (zero ghost revival).
+    await launches.writeAsString('');
+    final profileB = AgentProfile(
+      id: 'backoff_b',
+      name: 'Backoff B',
+      nodeId: 'crash-node',
+      allowPublic: true,
+      autoRestart: true,
+    );
+    final liveProfiles = <String, AgentProfile>{profileB.id: profileB};
+    final supB = ProcessSupervisor(
+      manager,
+      dataDirectory: dir.path,
+      restartBackoffs: const [Duration(milliseconds: 120)],
+      resolveLatestProfile: (id) => liveProfiles[id],
+    );
+    addTearDown(supB.dispose);
+
+    expect(await supB.startAgent(profileB), isTrue);
+    final deadlineB = DateTime.now().add(const Duration(seconds: 3));
+    while (!supB.hasPendingRestart(profileB.id) && DateTime.now().isBefore(deadlineB)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(supB.hasPendingRestart(profileB.id), isTrue);
+
+    // Simulate deleting the profile while the backoff timer is armed.
+    liveProfiles.remove(profileB.id);
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+
+    expect(supB.hasPendingRestart(profileB.id), isFalse);
+    expect(supB.isRunning(profileB.id), isFalse);
+    expect(supB.hasActiveProcesses, isFalse);
+    expect(supB.getOrCreateState(profileB.id).status, ProcessStatus.stopped);
+    expect((await launches.readAsLines()).length, 1);
+  }, skip: Platform.isWindows);
 }

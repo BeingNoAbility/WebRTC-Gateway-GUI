@@ -103,100 +103,128 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                       bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        widget.isSignal ? Icons.dns_rounded : Icons.terminal_rounded,
-                        color: widget.isSignal ? Colors.purpleAccent : Colors.blueAccent,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 180,
-                        height: 36,
-                        child: TextField(
-                          controller: _searchCtrl,
-                          style: const TextStyle(fontSize: 12),
-                          decoration: InputDecoration(
-                            hintText: i18n.t('logs_filter_hint'),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                            prefixIcon: const Icon(Icons.search, size: 16),
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: _autoScroll ? Colors.green : Colors.orangeAccent,
-                          side: BorderSide(
-                            color: _autoScroll
-                                ? Colors.green.withValues(alpha: 0.5)
-                                : Colors.orangeAccent,
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        ),
-                        onPressed: () => setState(() => _autoScroll = !_autoScroll),
-                        icon: Icon(
-                          _autoScroll
-                              ? Icons.pause_circle_outline_rounded
-                              : Icons.play_circle_outline_rounded,
-                          size: 16,
-                        ),
-                        label: Text(
-                          _autoScroll ? i18n.t('logs_pause_scroll') : i18n.t('logs_resume_scroll'),
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        tooltip: query.isEmpty
-                            ? i18n.pick('复制全部日志', 'Copy All Logs')
-                            : i18n.pick('复制筛选后日志', 'Copy Filtered Logs'),
-                        icon: const Icon(Icons.copy_all_rounded, size: 20),
-                        onPressed: () {
-                          unawaited(Clipboard.setData(ClipboardData(text: displayLogs.join('\n'))));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                i18n.pick(
-                                  '已复制 ${displayLogs.length} 条日志到剪贴板',
-                                  'Copied ${displayLogs.length} log line(s)',
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 260),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.isSignal ? Icons.dns_rounded : Icons.terminal_rounded,
+                                color: widget.isSignal ? Colors.purpleAccent : Colors.blueAccent,
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Text(
+                                  widget.title,
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              duration: const Duration(seconds: 1),
+                            ],
+                          ),
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            SizedBox(
+                              width: 180,
+                              height: 36,
+                              child: TextField(
+                                controller: _searchCtrl,
+                                style: const TextStyle(fontSize: 12),
+                                decoration: InputDecoration(
+                                  hintText: i18n.t('logs_filter_hint'),
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  prefixIcon: const Icon(Icons.search, size: 16),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                ),
+                                onChanged: (_) => setState(() {}),
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                      IconButton(
-                        tooltip: i18n.pick('清空显示', 'Clear Logs'),
-                        icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-                        onPressed: () {
-                          state.clearLogs(widget.profileId);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(i18n.pick('已清空当前日志', 'Logs cleared')),
-                              duration: const Duration(seconds: 1),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _autoScroll ? Colors.green : Colors.orangeAccent,
+                                side: BorderSide(
+                                  color: _autoScroll
+                                      ? Colors.green.withValues(alpha: 0.5)
+                                      : Colors.orangeAccent,
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              ),
+                              onPressed: () => setState(() => _autoScroll = !_autoScroll),
+                              icon: Icon(
+                                _autoScroll
+                                    ? Icons.pause_circle_outline_rounded
+                                    : Icons.play_circle_outline_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                _autoScroll
+                                    ? i18n.t('logs_pause_scroll')
+                                    : i18n.t('logs_resume_scroll'),
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
                             ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        tooltip: i18n.t('common_close'),
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
+                            IconButton(
+                              tooltip: query.isEmpty
+                                  ? i18n.pick('复制全部日志', 'Copy All Logs')
+                                  : i18n.pick('复制筛选后日志', 'Copy Filtered Logs'),
+                              icon: const Icon(Icons.copy_all_rounded, size: 20),
+                              onPressed: () {
+                                unawaited(
+                                  Clipboard.setData(ClipboardData(text: displayLogs.join('\n'))),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      i18n.pick(
+                                        '已复制 ${displayLogs.length} 条日志到剪贴板',
+                                        'Copied ${displayLogs.length} log line(s)',
+                                      ),
+                                    ),
+                                    duration: const Duration(seconds: 1),
+                                  ),
+                                );
+                              },
+                            ),
+                            IconButton(
+                              tooltip: i18n.pick('清空显示', 'Clear Logs'),
+                              icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+                              onPressed: () {
+                                state.clearLogs(widget.profileId);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(i18n.pick('已清空当前日志', 'Logs cleared')),
+                                    duration: const Duration(seconds: 1),
+                                  ),
+                                );
+                              },
+                            ),
+                            IconButton(
+                              tooltip: i18n.t('common_close'),
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -213,18 +241,21 @@ class _LiveLogDialogState extends State<LiveLogDialog> {
                           color: Colors.orangeAccent,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          i18n.pick(
-                            '已暂停自动滚动：新日志到达不会强制跳至底部，可自由翻阅或点击单行日志复制。',
-                            'Auto-scroll paused. Scroll freely or click any log line to copy.',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Colors.orangeAccent,
-                            fontWeight: FontWeight.w500,
+                        Expanded(
+                          child: Text(
+                            i18n.pick(
+                              '已暂停自动滚动：新日志到达不会强制跳至底部，可自由翻阅或点击单行日志复制。',
+                              'Auto-scroll paused. Scroll freely or click any log line to copy.',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.orangeAccent,
+                              fontWeight: FontWeight.w500,
+                            ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         InkWell(
                           borderRadius: BorderRadius.circular(6),
                           onTap: () => setState(() => _autoScroll = true),

@@ -163,17 +163,12 @@ class ConfigRepository {
     } on SecretProtectionException catch (error) {
       _canWrite = false;
       lastLoadError = error.message;
-    } catch (_) {
-      final backupPath =
-          '${file.path}.unreadable-'
-          '${DateTime.now().microsecondsSinceEpoch}';
-      try {
-        await file.copy(backupPath);
-        lastLoadError = 'Could not load settings. Original saved to $backupPath';
-      } on FileSystemException {
-        _canWrite = false;
-        lastLoadError = 'Could not read or back up ${file.path}. Saving is disabled.';
-      }
+    } catch (error) {
+      _canWrite = false;
+      lastLoadError = AppI18n().pick(
+        '无法加载本地配置文件（$error）。已进入只读保护以防止覆盖原文件；请导入备份或在设置中保留备份并重置。',
+        'Could not load settings from ${file.path} ($error). Saving is disabled to protect the original file; import a backup or reset with backup in Settings.',
+      );
     }
   }
 
@@ -259,6 +254,20 @@ class ConfigRepository {
     }
   }
 
+  static Future<void> _writeSecretAwareFile(
+    File target,
+    String content, {
+    required bool protectPosixPermissions,
+  }) async {
+    if (protectPosixPermissions && !Platform.isWindows) {
+      // Pre-create empty file and lock down 0600 before writing plaintext secrets
+      // to eliminate the POSIX write-before-chmod TOCTOU window.
+      await target.writeAsBytes(const [], flush: true);
+      await applyPosixSecretPermissions(target.path);
+    }
+    await target.writeAsString(content, flush: true);
+  }
+
   Future<void> _writeConfig() async {
     final file = _configFile;
     final temporary = File('${file.path}.tmp');
@@ -271,10 +280,7 @@ class ConfigRepository {
       }
       final content = const JsonEncoder.withIndent('  ').convert(payload);
       await file.parent.create(recursive: true);
-      await temporary.writeAsString(content, flush: true);
-      if (!Platform.isWindows) {
-        await applyPosixSecretPermissions(temporary.path);
-      }
+      await _writeSecretAwareFile(temporary, content, protectPosixPermissions: true);
       await temporary.rename(file.path);
       lastSaveError = null;
     } on FileSystemException catch (error) {
@@ -439,12 +445,12 @@ class ConfigRepository {
     return ConfigCryptoService.encryptBundleMap(bundle, passphrase, kdfParams: kdfParams);
   }
 
-  Future<void> exportAllToFile(String targetPath, {bool includeSecrets = false}) async {
-    await File(targetPath).writeAsString(exportBundleJson(includeSecrets: includeSecrets));
-    if (includeSecrets) {
-      await applyPosixSecretPermissions(targetPath);
-    }
-  }
+  Future<void> exportAllToFile(String targetPath, {bool includeSecrets = false}) =>
+      _writeSecretAwareFile(
+        File(targetPath),
+        exportBundleJson(includeSecrets: includeSecrets),
+        protectPosixPermissions: includeSecrets,
+      );
 
   Future<void> exportAgentsToFile(String targetPath) => _exportJson(
     targetPath,
@@ -463,19 +469,19 @@ class ConfigRepository {
   }) async {
     final profile = getById(profileId);
     if (profile == null) throw StateError('Unknown profile.');
-    await File(targetPath).writeAsString(profile.toYamlString(includeSecrets: includeSecrets));
-    if (includeSecrets) {
-      await applyPosixSecretPermissions(targetPath);
-    }
+    await _writeSecretAwareFile(
+      File(targetPath),
+      profile.toYamlString(includeSecrets: includeSecrets),
+      protectPosixPermissions: includeSecrets,
+    );
   }
 
-  Future<void> exportUpstreamSignalYaml(String targetPath, {bool includeSecrets = false}) async {
-    await File(targetPath)
-        .writeAsString(_signalConfig.toYamlString(includeSecrets: includeSecrets));
-    if (includeSecrets) {
-      await applyPosixSecretPermissions(targetPath);
-    }
-  }
+  Future<void> exportUpstreamSignalYaml(String targetPath, {bool includeSecrets = false}) =>
+      _writeSecretAwareFile(
+        File(targetPath),
+        _signalConfig.toYamlString(includeSecrets: includeSecrets),
+        protectPosixPermissions: includeSecrets,
+      );
 
   Future<Map<String, dynamic>> importFromFile(
     String filePath, {

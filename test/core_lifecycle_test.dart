@@ -425,9 +425,22 @@ void main() {
         expect(plist, contains('WebRTC &amp; Gateway.app'));
 
         expect(
-          AutostartService.escapeDesktopExecArg(r'/opt/my "app"/$bin'),
-          r'/opt/my \"app\"/\$bin',
+          AutostartService.escapeDesktopExecArg(r'/opt/my "app"/$bin/100%\end'),
+          r'/opt/my \\"app\\"/\\$bin/100%%\\\\end',
         );
+        expect(
+          AutostartService.resolveLinuxAutostartDir(
+            environment: const {'XDG_CONFIG_HOME': '/custom/cfg', 'HOME': '/home/u'},
+          )?.path,
+          '/custom/cfg/autostart',
+        );
+        expect(
+          AutostartService.resolveLinuxAutostartDir(
+            environment: const {'XDG_CONFIG_HOME': 'relative/cfg', 'HOME': '/home/u'},
+          )?.path,
+          '/home/u/.config/autostart',
+        );
+        expect(AutostartService.resolveLinuxAutostartDir(environment: const {}), isNull);
       },
     );
 
@@ -516,7 +529,10 @@ void main() {
         expect(lockFile.existsSync(), isTrue);
         expect(lockFile.readAsStringSync().trim(), '$pid');
         await service.release();
-        expect(lockFile.existsSync(), isFalse);
+        // POSIX lock file inode is intentionally preserved to prevent unlink/inode races.
+        expect(lockFile.existsSync(), isTrue);
+        expect(await service.acquire(dir), isTrue);
+        await service.release();
       } else {
         await service.release();
       }

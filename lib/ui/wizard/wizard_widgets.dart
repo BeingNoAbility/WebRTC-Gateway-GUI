@@ -40,6 +40,7 @@ class WizardRoleChoiceCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
                     padding: const EdgeInsets.all(9),
@@ -49,16 +50,23 @@ class WizardRoleChoiceCard extends StatelessWidget {
                     ),
                     child: Icon(icon, color: accent, size: 22),
                   ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: accent),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        badge,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -370,11 +378,15 @@ class WizardDialogFooter extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
         child: Row(
           children: [
-            Text(
-              i18n.pick('随时可在左下角「配置向导」重新打开', 'Reopen anytime from "Setup Wizard" in the sidebar'),
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            Expanded(
+              child: Text(
+                i18n.pick('随时可在左下角「配置向导」重新打开', 'Reopen anytime from "Setup Wizard" in the sidebar'),
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            const Spacer(),
+            const SizedBox(width: 8),
             TextButton(onPressed: onDismiss, child: Text(i18n.pick('跳过，直接进入主界面', 'Skip for now'))),
           ],
         ),

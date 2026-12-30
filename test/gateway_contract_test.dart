@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
 import 'package:webrtc_gateway_gui/services/gateway_share_service.dart';
 import 'package:webrtc_gateway_gui/services/metrics_service.dart';
+import 'package:webrtc_gateway_gui/services/process_supervisor.dart';
 
 const agentMetrics = '''
 # TYPE webrtc_agent_active_sessions gauge
@@ -279,6 +281,160 @@ webrtc_gateway_ratelimit_rejected_total 4
             'Identity key error: permission denied',
           ),
         ),
+      );
+    });
+  });
+
+  group('Upstream v5.1.0 YAML & Fail-Closed CLI contracts', () {
+    test('SignalServerConfig.toYamlString omits origin fields in dev mode while CLI builders remain Fail-Closed', () {
+      final devDraft = SignalServerConfig(
+        addr: '127.0.0.1:8888',
+        dev: true,
+        portalOrigin: 'https://portal.example.com',
+        sandboxOrigin: 'https://*.sandbox.example.net',
+        allowSameSiteSandbox: true,
+        signalSecret: '0123456789abcdef',
+      );
+      final devYaml = devDraft.toYamlString(includeSecrets: true);
+      expect(devYaml, contains('dev: true'));
+      expect(devYaml, isNot(contains('portal_origin:')));
+      expect(devYaml, isNot(contains('sandbox_origin:')));
+      expect(devYaml, isNot(contains('allow_same_site_sandbox:')));
+
+      final prodYaml = SignalServerConfig(
+        addr: '127.0.0.1:8888',
+        dev: false,
+        portalOrigin: 'https://portal.example.com',
+        sandboxOrigin: 'https://*.sandbox.example.net',
+        allowSameSiteSandbox: true,
+        signalSecret: '0123456789abcdef',
+      ).toYamlString(includeSecrets: true);
+      expect(prodYaml, contains('portal_origin: "https://portal.example.com"'));
+      expect(prodYaml, contains('sandbox_origin: "https://*.sandbox.example.net"'));
+      expect(prodYaml, contains('allow_same_site_sandbox: true'));
+
+      // Fail-Closed: buildSignalArgs never silently strips nodeSecretsFile under allowAnonymousAgents,
+      // and buildAgentArgs never silently strips sni/insecureTarget in target mode.
+      final conflictSignalArgs = ProcessSupervisor.buildSignalArgs(
+        SignalServerConfig(allowAnonymousAgents: true, nodeSecretsFile: '/tmp/nodes.txt'),
+      );
+      expect(
+        conflictSignalArgs,
+        containsAll(['-allow-anonymous-agents', '-node-secrets-file', '/tmp/nodes.txt']),
+      );
+
+      final targetAgentArgs = ProcessSupervisor.buildAgentArgs(
+        AgentProfile(
+          id: 'a1',
+          name: 'A1',
+          nodeId: 'a1',
+          mode: TunnelMode.target,
+          target: 'http://127.0.0.1:8080',
+          sni: 'backend.local',
+          insecureTarget: true,
+          allowPublic: true,
+        ),
+        metricsPort: 0,
+      );
+      expect(targetAgentArgs, containsAll(['-sni', 'backend.local', '-insecure-target']));
+    });
+
+    test('real v5.1.0 signal & agent binaries accept exported YAML matrix via -check', () async {
+      final ext = Platform.isWindows ? '.exe' : '';
+      final signalBin = File(p.join(Directory.current.path, 'bin', 'signal$ext'));
+      final agentBin = File(p.join(Directory.current.path, 'bin', 'agent$ext'));
+      if (!signalBin.existsSync() || !agentBin.existsSync()) return;
+
+      final dir = await Directory.systemTemp.createTemp('gw_yaml_check_matrix_');
+      addTearDown(() => dir.delete(recursive: true));
+
+      final sampleFile = File(p.join(dir.path, 'sample.txt'))..writeAsStringSync('ok');
+      final boundKeys = p.join(dir.path, 'bound-keys.json');
+
+      Future<void> runCheck(File bin, String name, String yaml) async {
+        final cfg = File(p.join(dir.path, '$name.yaml'))..writeAsStringSync(yaml);
+        final res = await Process.run(bin.path, ['-config', cfg.path, '-check']);
+        expect(
+          res.exitCode,
+          0,
+          reason: '$name -check failed (exit ${res.exitCode}):\n${res.stderr}\nYAML:\n$yaml',
+        );
+      }
+
+      // Signal dev mode with stale prod origins in draft must pass real signal -check.
+      await runCheck(
+        signalBin,
+        'signal_dev',
+        SignalServerConfig(
+          addr: '127.0.0.1:8888',
+          dev: true,
+          portalOrigin: 'https://portal.example.com',
+          sandboxOrigin: 'https://*.sandbox.example.net',
+          allowSameSiteSandbox: true,
+          signalSecret: '0123456789abcdef',
+          boundKeysFile: boundKeys,
+        ).toYamlString(includeSecrets: true),
+      );
+
+      // Signal prod mode with explicit cross-site origins.
+      await runCheck(
+        signalBin,
+        'signal_prod',
+        SignalServerConfig(
+          addr: '127.0.0.1:8888',
+          dev: false,
+          portalOrigin: 'https://portal.example.com',
+          sandboxOrigin: 'https://*.sandbox.example.net',
+          signalSecret: '0123456789abcdef',
+          boundKeysFile: boundKeys,
+        ).toYamlString(includeSecrets: true),
+      );
+
+      // Agent target, dir, and file modes.
+      await runCheck(
+        agentBin,
+        'agent_target',
+        AgentProfile(
+          id: 't1',
+          name: 'T1',
+          nodeId: 'check-target',
+          mode: TunnelMode.target,
+          target: 'http://127.0.0.1:8080',
+          signalUrl: 'ws://127.0.0.1:8888/ws',
+          allowInsecureSignal: true,
+          accessSecret: 'visitor-pass-1234',
+          ephemeralIdentity: true,
+        ).toYamlString(includeSecrets: true),
+      );
+      await runCheck(
+        agentBin,
+        'agent_dir',
+        AgentProfile(
+          id: 'd1',
+          name: 'D1',
+          nodeId: 'check-dir',
+          mode: TunnelMode.dir,
+          dirPath: dir.path,
+          signalUrl: 'ws://127.0.0.1:8888/ws',
+          allowInsecureSignal: true,
+          accessSecret: 'visitor-pass-1234',
+          ephemeralIdentity: true,
+        ).toYamlString(includeSecrets: true),
+      );
+      await runCheck(
+        agentBin,
+        'agent_file',
+        AgentProfile(
+          id: 'f1',
+          name: 'F1',
+          nodeId: 'check-file',
+          mode: TunnelMode.file,
+          filePath: sampleFile.path,
+          signalUrl: 'ws://127.0.0.1:8888/ws',
+          allowInsecureSignal: true,
+          allowPublic: true,
+          ephemeralIdentity: true,
+        ).toYamlString(includeSecrets: true),
       );
     });
   });

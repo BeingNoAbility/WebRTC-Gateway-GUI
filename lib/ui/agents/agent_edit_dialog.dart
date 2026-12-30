@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +10,7 @@ import '../../core/ui_scale.dart';
 import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
 import '../../services/diagnostic_service.dart';
+import '../common/safe_file_picker.dart';
 import 'agent_advanced_section.dart';
 import 'agent_mode_section.dart';
 import 'agent_security_section.dart';
@@ -220,35 +220,35 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   }
 
   Future<void> _pickDirectory() async {
-    final uri = await FilePicker.pickDirectory();
+    final uri = await SafeFilePicker.pickDirectory(context: context);
     if (uri != null && mounted) {
       setState(() => _dirPathCtrl.text = uri.toFilePath());
     }
   }
 
   Future<void> _pickFile() async {
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null && mounted) {
       setState(() => _filePathCtrl.text = result.first.path!);
     }
   }
 
   Future<void> _pickIdentityKey() async {
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null && mounted) {
       setState(() => _identityKeyCtrl.text = result.first.path!);
     }
   }
 
   Future<void> _pickStateFile() async {
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null && mounted) {
       setState(() => _stateFileCtrl.text = result.first.path!);
     }
   }
 
   Future<void> _pickCustomBinary() async {
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null && mounted) {
       setState(() => _customBinaryCtrl.text = result.first.path!);
     }

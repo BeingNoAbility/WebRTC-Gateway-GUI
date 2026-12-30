@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +10,7 @@ import '../../services/desktop_service.dart';
 import '../../services/update_service.dart';
 import '../../state/app_state.dart';
 import '../common/config_transfer_dialogs.dart';
+import '../common/safe_file_picker.dart';
 import 'settings_binary_card.dart';
 import 'settings_display_and_backup_cards.dart';
 import 'settings_release_card.dart';
@@ -82,7 +82,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _chooseCustomAgentBinary() async {
     final state = context.read<AppState>();
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null) {
       await state.binaryManager.setCustomAgentPath(result.first.path);
       await _inspectBinaries();
@@ -99,7 +99,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _chooseCustomSignalBinary() async {
     final state = context.read<AppState>();
-    final result = await FilePicker.pickFiles();
+    final result = await SafeFilePicker.pickFiles(context: context);
     if (result.isNotEmpty && result.first.path != null) {
       await state.binaryManager.setCustomSignalPath(result.first.path);
       await _inspectBinaries();

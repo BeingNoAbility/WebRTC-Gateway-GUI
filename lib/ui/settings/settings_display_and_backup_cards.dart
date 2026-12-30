@@ -181,8 +181,8 @@ class SettingsBackupCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               i18n.pick(
-                '导出默认采用脱敏模式；跨设备无损迁移请选用口令加密迁移包（.enc.json），亦可按需导出含凭据明文配置（需风险确认）或上游 agent.yaml / server.yaml。所有导出均不含分享链接记录与本机核心路径。',
-                'Exports are sanitized by default. Use password-encrypted migration bundles (.enc.json) to move credentials safely across devices, or export plaintext configs with explicit confirmation and upstream agent.yaml / server.yaml. Issued shares and local core paths are never exported.',
+                '导出默认采用脱敏模式（省略密钥/密码，保留非敏感目录与证书路径）；跨设备无损迁移请选用口令加密迁移包（.enc.json），亦可按需导出含凭据明文配置（需风险确认）或上游 agent.yaml / server.yaml。所有导出均不含分享链接记录与自定义核心路径（custom_binary_path）。',
+                'Exports are sanitized by default (omits secrets/passwords while preserving non-secret directory and certificate paths). Use password-encrypted migration bundles (.enc.json) to move credentials safely across devices, or export plaintext configs with explicit confirmation and upstream agent.yaml / server.yaml. Issued shares and custom_binary_path are never exported.',
               ),
               style: TextStyle(color: muted, fontSize: 13),
             ),

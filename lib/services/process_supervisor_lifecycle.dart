@@ -396,8 +396,15 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
     _restartTimers[id] = Timer(delay, () {
       _restartTimers.remove(id);
       if (_shutdown != null) return;
-      final latest = resolveLatestProfile?.call(id) ?? profile;
-      if (!latest.autoRestart) return;
+      final resolver = resolveLatestProfile;
+      final latest = resolver != null ? resolver(id) : profile;
+      if (latest == null || !latest.autoRestart) {
+        state
+          ..status = ProcessStatus.stopped
+          ..lastError = null;
+        _stateChanges.add(id);
+        return;
+      }
       unawaited(startAgent(latest, isAutoRestart: true));
     });
   }

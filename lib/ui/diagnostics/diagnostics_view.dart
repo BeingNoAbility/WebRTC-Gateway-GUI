@@ -393,23 +393,26 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                           children: [
                             const Icon(Icons.network_ping_rounded, color: Colors.teal),
                             const SizedBox(width: 8),
-                            Text(
-                              i18n.t('diag_stun_title'),
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                            Flexible(
+                              child: Text(
+                                i18n.t('diag_stun_title'),
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
                             ),
                           ],
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (hasReachablePing && state.profiles.isNotEmpty) ...[
+                            if (hasReachablePing && state.profiles.isNotEmpty)
                               OutlinedButton.icon(
                                 onPressed: () => _applyBestStunToAll(state, i18n),
                                 icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
                                 label: Text(i18n.t('diag_apply_stun_btn')),
                               ),
-                              const SizedBox(width: 8),
-                            ],
                             FilledButton.icon(
                               onPressed: _pingingStun ? null : () => unawaited(_runStunPing(diag)),
                               icon: _pingingStun

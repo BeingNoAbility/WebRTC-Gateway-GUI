@@ -158,25 +158,59 @@ class DiagnosticService {
     'stun.freeswitch.org:3478',
   ];
 
-  /// Pings a STUN server via lightweight UDP probe and returns roundtrip latency in ms.
-  Future<StunLatencyResult> pingStunServer(String serverHostAndPort) async {
-    final cleaned = serverHostAndPort.replaceFirst(RegExp(r'^stuns?:'), '');
+  /// Parses a STUN/TURN `host[:port]` or `[ipv6][:port]` endpoint string.
+  static ({String host, int port, bool isIpv6Literal}) parseStunHostPort(
+    String serverHostAndPort, {
+    int defaultPort = 3478,
+  }) {
+    final cleaned = serverHostAndPort.trim().replaceFirst(RegExp(r'^stuns?:'), '');
+    if (cleaned.startsWith('[')) {
+      final close = cleaned.indexOf(']');
+      if (close > 1) {
+        final host = cleaned.substring(1, close).trim();
+        final tail = cleaned.substring(close + 1).trim();
+        final port = tail.startsWith(':')
+            ? int.tryParse(tail.substring(1)) ?? defaultPort
+            : defaultPort;
+        return (host: host, port: port, isIpv6Literal: true);
+      }
+    }
+    final literal = InternetAddress.tryParse(cleaned);
+    if (literal != null && literal.type == InternetAddressType.IPv6) {
+      return (host: cleaned, port: defaultPort, isIpv6Literal: true);
+    }
     final parts = cleaned.split(':');
     final host = parts[0].trim();
-    final port = parts.length > 1 ? int.tryParse(parts[1]) ?? 3478 : 3478;
+    final port = parts.length > 1 ? int.tryParse(parts[1]) ?? defaultPort : defaultPort;
+    return (host: host, port: port, isIpv6Literal: false);
+  }
+
+  /// Pings a STUN server via lightweight UDP probe and returns roundtrip latency in ms.
+  Future<StunLatencyResult> pingStunServer(String serverHostAndPort) async {
+    final parsed = parseStunHostPort(serverHostAndPort);
+    final host = parsed.host;
+    final port = parsed.port;
 
     RawDatagramSocket? socket;
     StreamSubscription<RawSocketEvent>? sub;
     try {
-      final addresses = await InternetAddress.lookup(
-        host,
-        type: InternetAddressType.IPv4,
-      ).timeout(const Duration(seconds: 2));
+      final addresses = parsed.isIpv6Literal
+          ? [InternetAddress(host)]
+          : await InternetAddress.lookup(
+              host,
+              type: InternetAddressType.any,
+            ).timeout(const Duration(seconds: 2));
       if (addresses.isEmpty) {
         return StunLatencyResult(server: serverHostAndPort, latencyMs: -1, available: false);
       }
-
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      final target = addresses.firstWhere(
+        (a) => a.type == InternetAddressType.IPv4,
+        orElse: () => addresses.first,
+      );
+      final bindAddr = target.type == InternetAddressType.IPv6
+          ? InternetAddress.anyIPv6
+          : InternetAddress.anyIPv4;
+      socket = await RawDatagramSocket.bind(bindAddr, 0);
       final req = buildBindingRequest();
       final completer = Completer<int>();
       final sw = Stopwatch();
@@ -194,7 +228,7 @@ class DiagnosticService {
       });
 
       sw.start();
-      socket.send(req.packet, addresses.first, port);
+      socket.send(req.packet, target, port);
 
       final latency = await completer.future.timeout(
         const Duration(seconds: 2),
@@ -508,9 +542,8 @@ class DiagnosticService {
     while (offset + 4 <= end) {
       final attrType = (bytes[offset] << 8) | bytes[offset + 1];
       final attrLen = (bytes[offset + 2] << 8) | bytes[offset + 3];
+      if (offset + 4 + attrLen > end || offset + 4 + attrLen > bytes.length) break;
       offset += 4;
-
-      if (offset + attrLen > bytes.length) break;
 
       if (attrType == 0x0020 && attrLen >= 8 && bytes[offset + 1] == 0x01) {
         final rawPort = (bytes[offset + 2] << 8) | bytes[offset + 3];
@@ -674,13 +707,14 @@ class DiagnosticService {
     final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp')).toLowerCase();
 
     if (scheme == 'turn' && transport == 'udp') {
-      final stunRes = await pingStunServer('$host:$port');
+      final target = host.contains(':') ? '[$host]:$port' : '$host:$port';
+      final stunRes = await pingStunServer(target);
       return SignalProbeResult(
         reachable: stunRes.available,
         latencyMs: stunRes.available ? stunRes.latencyMs : null,
         detail: stunRes.available
-            ? '$host:$port UDP (${stunRes.latencyMs} ms)'
-            : 'UDP STUN/TURN timeout on $host:$port',
+            ? '$target UDP (${stunRes.latencyMs} ms)'
+            : 'UDP STUN/TURN timeout on $target',
       );
     }
     final sw = Stopwatch()..start();

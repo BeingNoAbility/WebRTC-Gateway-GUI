@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +10,7 @@ import '../../models/runtime_state.dart';
 import '../../models/signal_profile.dart';
 import '../../state/app_state.dart';
 import '../common/config_transfer_dialogs.dart';
+import '../common/safe_file_picker.dart';
 import 'signal_advanced_section.dart';
 import 'signal_basic_options_section.dart';
 import 'signal_log_panel.dart';
@@ -25,6 +25,7 @@ class SignalServerView extends StatefulWidget {
 
 class _SignalServerViewState extends State<SignalServerView> {
   final _formKey = GlobalKey<FormState>();
+  final _advancedController = ExpansibleController();
 
   late TextEditingController _addrCtrl;
   late TextEditingController _staticCtrl;
@@ -119,6 +120,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   @override
   void dispose() {
     _syncDebounce?.cancel();
+    _advancedController.dispose();
     _addrCtrl.dispose();
     _staticCtrl.dispose();
     _metricsCtrl.dispose();
@@ -180,7 +182,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickStaticDir(AppState state) async {
-    final uri = await FilePicker.pickDirectory();
+    final uri = await SafeFilePicker.pickDirectory(context: context);
     if (uri != null && mounted) {
       setState(() => _staticCtrl.text = uri.toFilePath());
       _syncConfigNow(state);
@@ -188,7 +190,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickCert(AppState state) async {
-    final res = await FilePicker.pickFiles();
+    final res = await SafeFilePicker.pickFiles(context: context);
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsCertCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -196,7 +198,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickKey(AppState state) async {
-    final res = await FilePicker.pickFiles();
+    final res = await SafeFilePicker.pickFiles(context: context);
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsKeyCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -204,7 +206,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickNodeSecretsFile(AppState state) async {
-    final res = await FilePicker.pickFiles();
+    final res = await SafeFilePicker.pickFiles(context: context);
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _nodeSecretsFileCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -212,7 +214,7 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickBoundKeysFile(AppState state) async {
-    final res = await FilePicker.pickFiles();
+    final res = await SafeFilePicker.pickFiles(context: context);
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _boundKeysFileCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -244,64 +246,60 @@ class _SignalServerViewState extends State<SignalServerView> {
     }
   }
 
-  Future<void> _exportConfig(AppState state) async {
-    _syncConfigNow(state);
-    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.signalYaml);
-  }
-
-  Future<void> _importConfig(AppState state) async {
-    await importConfigWithDialog(
-      context,
-      state,
-      onImported: () {
-        if (!mounted || _syncedConfigRevision == state.signalConfigRevision) {
-          return;
-        }
-        _syncedConfigRevision = state.signalConfigRevision;
-        setState(() => _applyConfigToControllers(state.signalConfig));
-      },
-    );
-  }
-
-  void _handleStartOrStop(
-    AppState state, {
-    required bool canStop,
+  bool _validateBeforeAction({
     required bool anonymousSecretConflict,
     required bool sameSiteSandboxConflict,
   }) {
     final i18n = AppI18n();
-    if (canStop) {
-      unawaited(state.stopSignalServer());
-      return;
+    void revealAdvancedValidation() {
+      if (!_advancedController.isExpanded) {
+        _advancedController.expand();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+      }
     }
-    if (!(_formKey.currentState?.validate() ?? true)) return;
-    if (anonymousSecretConflict) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick(
-              '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
-              '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
-            ),
-          ),
+
+    if (!(_formKey.currentState?.validate() ?? true)) {
+      revealAdvancedValidation();
+      return false;
+    }
+
+    final portalText = _portalOriginCtrl.text.trim();
+    final sandboxText = _sandboxOriginCtrl.text.trim();
+    final conns = int.tryParse(_maxIpConnsCtrl.text.trim());
+    final msgs = int.tryParse(_maxIpMsgsCtrl.text.trim());
+
+    final String? advancedError = [
+      if (anonymousSecretConflict)
+        i18n.pick(
+          '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
+          '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
         ),
-      );
-      return;
-    }
-    if (sameSiteSandboxConflict) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            i18n.pick(
-              '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
-              '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
-            ),
-          ),
+      if (sameSiteSandboxConflict)
+        i18n.pick(
+          '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
+          '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
         ),
-      );
-      return;
-    }
-    for (final err in [
+      if (!_dev && portalText.isNotEmpty != sandboxText.isNotEmpty)
+        i18n.pick(
+          '-portal-origin 与 -sandbox-origin 必须成对配置',
+          '-portal-origin and -sandbox-origin must be configured as a pair.',
+        ),
+      if (!_dev)
+        GatewayValidators.validateSignalOrigin(portalText, allowWildcard: false, i18n: i18n),
+      if (!_dev)
+        GatewayValidators.validateSignalOrigin(sandboxText, allowWildcard: true, i18n: i18n),
+      if (conns == null || conns < 1 || conns > 10000)
+        i18n.pick(
+          '单 IP 最大并发连接 (-max-ip-conns) 需在 1～10000 之间',
+          '-max-ip-conns must be between 1 and 10000.',
+        ),
+      if (msgs == null || msgs < 1 || msgs > 100000)
+        i18n.pick(
+          '单 IP 每 10 秒最大消息 (-max-ip-msgs) 需在 1～100000 之间',
+          '-max-ip-msgs must be between 1 and 100000.',
+        ),
       if (!_tlsAuto)
         GatewayValidators.validateFilePathNotDir(
           _tlsCertCtrl.text,
@@ -328,11 +326,60 @@ class _SignalServerViewState extends State<SignalServerView> {
         fieldLabelEn: 'Bound keys file',
         i18n: i18n,
       ),
-    ]) {
-      if (err != null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
-        return;
-      }
+    ].whereType<String>().firstOrNull;
+
+    if (advancedError != null) {
+      revealAdvancedValidation();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(advancedError)));
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _exportConfig(
+    AppState state, {
+    required bool anonymousSecretConflict,
+    required bool sameSiteSandboxConflict,
+  }) async {
+    if (!_validateBeforeAction(
+      anonymousSecretConflict: anonymousSecretConflict,
+      sameSiteSandboxConflict: sameSiteSandboxConflict,
+    )) {
+      return;
+    }
+    _syncConfigNow(state);
+    await showConfigExportDialog(context, state: state, kind: ConfigExportKind.signalYaml);
+  }
+
+  Future<void> _importConfig(AppState state) async {
+    await importConfigWithDialog(
+      context,
+      state,
+      onImported: () {
+        if (!mounted || _syncedConfigRevision == state.signalConfigRevision) {
+          return;
+        }
+        _syncedConfigRevision = state.signalConfigRevision;
+        setState(() => _applyConfigToControllers(state.signalConfig));
+      },
+    );
+  }
+
+  void _handleStartOrStop(
+    AppState state, {
+    required bool canStop,
+    required bool anonymousSecretConflict,
+    required bool sameSiteSandboxConflict,
+  }) {
+    if (canStop) {
+      unawaited(state.stopSignalServer());
+      return;
+    }
+    if (!_validateBeforeAction(
+      anonymousSecretConflict: anonymousSecretConflict,
+      sameSiteSandboxConflict: sameSiteSandboxConflict,
+    )) {
+      return;
     }
     _syncConfigNow(state);
     unawaited(state.startSignalServer());
@@ -393,7 +440,13 @@ class _SignalServerViewState extends State<SignalServerView> {
             busy: busy,
             isStopping: runtime.status == ProcessStatus.stopping,
             isProbingHealth: _isProbingHealth,
-            onExport: () => unawaited(_exportConfig(state)),
+            onExport: () => unawaited(
+              _exportConfig(
+                state,
+                anonymousSecretConflict: anonymousSecretConflict,
+                sameSiteSandboxConflict: sameSiteSandboxConflict,
+              ),
+            ),
             onImport: () => unawaited(_importConfig(state)),
             onHealthCheck: () => unawaited(_runHealthCheck(state)),
             onToggleStartStop: () => _handleStartOrStop(
@@ -466,6 +519,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
                     const SizedBox(height: 16),
                     SignalAdvancedSection(
+                      controller: _advancedController,
                       busy: busy,
                       tlsAuto: _tlsAuto,
                       tlsCertCtrl: _tlsCertCtrl,

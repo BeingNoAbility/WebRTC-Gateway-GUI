@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +11,7 @@ import '../../services/config_crypto_service.dart';
 import '../../services/config_repository.dart';
 import '../../state/app_state.dart';
 import 'config_export_dialog.dart';
+import 'safe_file_picker.dart';
 
 export 'config_export_dialog.dart';
 
@@ -23,6 +23,11 @@ typedef ConfigSaveFileCallback = Future<Uri?> Function({
 
 typedef ConfigPickFileCallback = Future<String?> Function();
 typedef ConfigChmodCallback = Future<bool> Function(String filePath);
+typedef ConfigWriteBytesCallback = Future<void> Function(String filePath, Uint8List bytes);
+
+Future<void> _defaultWriteSecretFile(String filePath, Uint8List bytes) async {
+  await File(filePath).writeAsBytes(bytes, flush: true);
+}
 
 /// Unified export workflow for full GUI bundles (`.json` / `.enc.json`),
 /// upstream `agent.yaml`, and upstream `server.yaml`.
@@ -33,6 +38,7 @@ Future<bool> showConfigExportDialog(
   AgentProfile? fixedProfile,
   @visibleForTesting ConfigSaveFileCallback? saveFile,
   @visibleForTesting ConfigChmodCallback? applyPosixPermissions,
+  @visibleForTesting ConfigWriteBytesCallback? writeSecretFile,
   Argon2idParams kdfParams = Argon2idParams.defaultParams,
 }) async {
   final i18n = AppI18n();
@@ -55,15 +61,40 @@ Future<bool> showConfigExportDialog(
   );
   if (payload == null || !context.mounted) return false;
 
-  final saver = saveFile ?? FilePicker.saveFile;
+  final saver =
+      saveFile ??
+      ({required dialogTitle, required fileName, required bytes}) => SafeFilePicker.saveFile(
+        dialogTitle: dialogTitle,
+        fileName: fileName,
+        bytes: bytes,
+        rethrowOnError: true,
+      );
+  final isPlaintextPosix =
+      !Platform.isWindows && payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets;
 
-  final Uri? uri;
+  Uri? uri;
+  bool chmodOk = false;
+  String? filePath;
   try {
+    // On POSIX, create a 0-byte placeholder first via the native save dialog,
+    // lock permissions to 0600, and only then write secret bytes so plaintext
+    // credentials never exist on disk under a world-readable umask (TOCTOU fix).
     uri = await saver(
       dialogTitle: payload.dialogTitle,
       fileName: payload.fileName,
-      bytes: payload.bytes,
+      bytes: isPlaintextPosix ? Uint8List(0) : payload.bytes,
     );
+    if (uri == null) return false;
+
+    filePath = uri.scheme == 'file' ? uri.toFilePath() : null;
+    if (isPlaintextPosix) {
+      final chmodFn = applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
+      chmodOk = filePath != null && await chmodFn(filePath);
+      if (filePath != null) {
+        final writer = writeSecretFile ?? _defaultWriteSecretFile;
+        await writer(filePath, payload.bytes);
+      }
+    }
   } catch (error) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -79,17 +110,13 @@ Future<bool> showConfigExportDialog(
       payload.bytes.fillRange(0, payload.bytes.length, 0);
     }
   }
-  if (uri == null) return false;
 
-  final filePath = uri.scheme == 'file' ? uri.toFilePath() : null;
   final displayPath = filePath ?? uri.toString();
 
   String message;
   Color? snackColor;
   if (payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets) {
     if (!Platform.isWindows) {
-      final chmodFn = applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
-      final chmodOk = filePath != null && await chmodFn(filePath);
       if (!context.mounted) return true;
       if (chmodOk) {
         message = i18n.pick(
@@ -283,7 +310,8 @@ Future<Map<String, dynamic>?> importConfigWithDialog(
     if (pickFilePath != null) {
       selectedPath = await pickFilePath();
     } else {
-      final result = await FilePicker.pickFiles(
+      final result = await SafeFilePicker.pickFiles(
+        context: context,
         type: FileType.custom,
         allowedExtensions: ['yaml', 'yml', 'json'],
       );

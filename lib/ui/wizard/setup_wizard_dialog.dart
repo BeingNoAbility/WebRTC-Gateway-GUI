@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +10,7 @@ import '../../models/agent_profile.dart';
 import '../../services/binary_manager.dart';
 import '../../services/diagnostic_service.dart';
 import '../../state/app_state.dart';
+import '../common/safe_file_picker.dart';
 import 'wizard_agent_step.dart';
 import 'wizard_signal_step.dart';
 import 'wizard_validators.dart';
@@ -214,12 +214,12 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
 
   Future<void> _pickLocalPath() async {
     if (_agentMode == TunnelMode.dir) {
-      final uri = await FilePicker.pickDirectory();
+      final uri = await SafeFilePicker.pickDirectory(context: context);
       if (uri != null && mounted) {
         setState(() => _targetCtrl.text = uri.toFilePath());
       }
     } else if (_agentMode == TunnelMode.file) {
-      final files = await FilePicker.pickFiles();
+      final files = await SafeFilePicker.pickFiles(context: context);
       final path = files.isNotEmpty ? files.first.path : null;
       if (path != null && mounted) {
         setState(() => _targetCtrl.text = path);
@@ -375,138 +375,146 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
           children: [
             _buildHeader(i18n, cs),
             Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxBodyHeight),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!_checkingCore && (!_agentCoreReady || !_signalCoreReady))
-                      WizardCoreMissingBanner(
-                        agentReady: _agentCoreReady,
-                        signalReady: _signalCoreReady,
-                        onOpenSettings: () {
-                          final state = context.read<AppState>();
-                          state.setOnboardingCompleted(true);
-                          state.setTabIndex(5);
-                          Navigator.of(context).pop();
-                        },
-                      ),
-                    if (_errorText != null) ...[
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 14),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: cs.errorContainer.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(10),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxBodyHeight),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!_checkingCore && (!_agentCoreReady || !_signalCoreReady))
+                        WizardCoreMissingBanner(
+                          agentReady: _agentCoreReady,
+                          signalReady: _signalCoreReady,
+                          onOpenSettings: () {
+                            final state = context.read<AppState>();
+                            state.setOnboardingCompleted(true);
+                            state.setTabIndex(5);
+                            Navigator.of(context).pop();
+                          },
                         ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.error_outline_rounded, size: 18, color: cs.onErrorContainer),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _errorText!,
-                                style: TextStyle(fontSize: 13, color: cs.onErrorContainer),
+                      if (_errorText != null) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: cs.errorContainer.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 18,
+                                color: cs.onErrorContainer,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorText!,
+                                  style: TextStyle(fontSize: 13, color: cs.onErrorContainer),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                    if (_track == _WizardTrack.choose)
-                      WizardChooseStepView(
-                        onChooseAgent: () => setState(() {
-                          _track = _WizardTrack.agent;
-                          _step = 0;
-                          _errorText = null;
-                        }),
-                        onChooseSignal: () => setState(() {
-                          _track = _WizardTrack.signal;
-                          _step = 0;
-                          _errorText = null;
-                        }),
-                        onInitLoopbackDemo: _initLocalLoopbackDemo,
-                      )
-                    else if (_track == _WizardTrack.agent)
-                      WizardAgentStepView(
-                        step: _step,
-                        mode: _agentMode,
-                        targetCtrl: _targetCtrl,
-                        agentNameCtrl: _agentNameCtrl,
-                        nodeIdCtrl: _nodeIdCtrl,
-                        signalUrlCtrl: _signalUrlCtrl,
-                        portalUrlCtrl: _portalUrlCtrl,
-                        agentSignalSecretCtrl: _agentSignalSecretCtrl,
-                        accessSecretCtrl: _accessSecretCtrl,
-                        allowPublic: _allowPublic,
-                        autoStart: _agentAutoStart,
-                        autoRestart: _agentAutoRestart,
-                        obscureAccessSecret: _obscureAccessSecret,
-                        obscureAgentSignalSecret: _obscureAgentSignalSecret,
-                        probingTarget: _probingTarget,
-                        targetProbeResult: _targetProbeResult,
-                        probingSignal: _probingSignal,
-                        signalProbeResult: _probeResult,
-                        onModeChanged: (nextMode) {
-                          setState(() {
-                            _agentMode = nextMode;
+                      ],
+                      if (_track == _WizardTrack.choose)
+                        WizardChooseStepView(
+                          onChooseAgent: () => setState(() {
+                            _track = _WizardTrack.agent;
+                            _step = 0;
                             _errorText = null;
-                            _targetProbeResult = null;
-                            if (_agentMode == TunnelMode.target &&
-                                !_targetCtrl.text.startsWith('http')) {
-                              _targetCtrl.text = 'http://127.0.0.1:8080';
-                            } else if (_agentMode != TunnelMode.target &&
-                                _targetCtrl.text.startsWith('http')) {
-                              _targetCtrl.clear();
+                          }),
+                          onChooseSignal: () => setState(() {
+                            _track = _WizardTrack.signal;
+                            _step = 0;
+                            _errorText = null;
+                          }),
+                          onInitLoopbackDemo: _initLocalLoopbackDemo,
+                        )
+                      else if (_track == _WizardTrack.agent)
+                        WizardAgentStepView(
+                          step: _step,
+                          mode: _agentMode,
+                          targetCtrl: _targetCtrl,
+                          agentNameCtrl: _agentNameCtrl,
+                          nodeIdCtrl: _nodeIdCtrl,
+                          signalUrlCtrl: _signalUrlCtrl,
+                          portalUrlCtrl: _portalUrlCtrl,
+                          agentSignalSecretCtrl: _agentSignalSecretCtrl,
+                          accessSecretCtrl: _accessSecretCtrl,
+                          allowPublic: _allowPublic,
+                          autoStart: _agentAutoStart,
+                          autoRestart: _agentAutoRestart,
+                          obscureAccessSecret: _obscureAccessSecret,
+                          obscureAgentSignalSecret: _obscureAgentSignalSecret,
+                          probingTarget: _probingTarget,
+                          targetProbeResult: _targetProbeResult,
+                          probingSignal: _probingSignal,
+                          signalProbeResult: _probeResult,
+                          onModeChanged: (nextMode) {
+                            setState(() {
+                              _agentMode = nextMode;
+                              _errorText = null;
+                              _targetProbeResult = null;
+                              if (_agentMode == TunnelMode.target &&
+                                  !_targetCtrl.text.startsWith('http')) {
+                                _targetCtrl.text = 'http://127.0.0.1:8080';
+                              } else if (_agentMode != TunnelMode.target &&
+                                  _targetCtrl.text.startsWith('http')) {
+                                _targetCtrl.clear();
+                              }
+                            });
+                          },
+                          onPickLocalPath: () => unawaited(_pickLocalPath()),
+                          onProbeLocalTarget: () => unawaited(_probeLocalTarget()),
+                          onSelectPresetTarget: (url) => setState(() => _targetCtrl.text = url),
+                          onProbeSignal: () => unawaited(_probeSignal()),
+                          onToggleObscureSignalSecret: () => setState(
+                            () => _obscureAgentSignalSecret = !_obscureAgentSignalSecret,
+                          ),
+                          onGenerateVisitorPassword: () => setState(() {
+                            _accessSecretCtrl.text = generateVisitorPassword();
+                            _obscureAccessSecret = false;
+                            _errorText = null;
+                          }),
+                          onToggleObscureAccessSecret: () =>
+                              setState(() => _obscureAccessSecret = !_obscureAccessSecret),
+                          onAllowPublicChanged: (v) => setState(() {
+                            _allowPublic = v;
+                            _errorText = null;
+                          }),
+                          onAutoStartChanged: (v) => setState(() => _agentAutoStart = v),
+                          onAutoRestartChanged: (v) => setState(() => _agentAutoRestart = v),
+                        )
+                      else
+                        WizardSignalStepView(
+                          step: _step,
+                          sandboxTier: _sandboxTier,
+                          addrCtrl: _signalAddrCtrl,
+                          portalOriginCtrl: _signalPortalOriginCtrl,
+                          sandboxOriginCtrl: _signalSandboxOriginCtrl,
+                          secretCtrl: _signalSecretCtrl,
+                          autoStart: _signalAutoStart,
+                          proxyTemplateTab: _proxyTemplateTab,
+                          onSandboxTierChanged: (nextTier) => setState(() {
+                            _sandboxTier = nextTier;
+                            _errorText = null;
+                            if (_signalPortalOriginCtrl.text.trim().isNotEmpty) {
+                              _suggestSandboxOrigin();
                             }
-                          });
-                        },
-                        onPickLocalPath: () => unawaited(_pickLocalPath()),
-                        onProbeLocalTarget: () => unawaited(_probeLocalTarget()),
-                        onSelectPresetTarget: (url) => setState(() => _targetCtrl.text = url),
-                        onProbeSignal: () => unawaited(_probeSignal()),
-                        onToggleObscureSignalSecret: () =>
-                            setState(() => _obscureAgentSignalSecret = !_obscureAgentSignalSecret),
-                        onGenerateVisitorPassword: () => setState(() {
-                          _accessSecretCtrl.text = generateVisitorPassword();
-                          _obscureAccessSecret = false;
-                          _errorText = null;
-                        }),
-                        onToggleObscureAccessSecret: () =>
-                            setState(() => _obscureAccessSecret = !_obscureAccessSecret),
-                        onAllowPublicChanged: (v) => setState(() {
-                          _allowPublic = v;
-                          _errorText = null;
-                        }),
-                        onAutoStartChanged: (v) => setState(() => _agentAutoStart = v),
-                        onAutoRestartChanged: (v) => setState(() => _agentAutoRestart = v),
-                      )
-                    else
-                      WizardSignalStepView(
-                        step: _step,
-                        sandboxTier: _sandboxTier,
-                        addrCtrl: _signalAddrCtrl,
-                        portalOriginCtrl: _signalPortalOriginCtrl,
-                        sandboxOriginCtrl: _signalSandboxOriginCtrl,
-                        secretCtrl: _signalSecretCtrl,
-                        autoStart: _signalAutoStart,
-                        proxyTemplateTab: _proxyTemplateTab,
-                        onSandboxTierChanged: (nextTier) => setState(() {
-                          _sandboxTier = nextTier;
-                          _errorText = null;
-                          if (_signalPortalOriginCtrl.text.trim().isNotEmpty) {
-                            _suggestSandboxOrigin();
-                          }
-                        }),
-                        onSuggestSandboxOrigin: () => setState(_suggestSandboxOrigin),
-                        onRegenerateSecret: () =>
-                            setState(() => _signalSecretCtrl.text = generateSecureSecret()),
-                        onAutoStartChanged: (v) => setState(() => _signalAutoStart = v),
-                        onProxyTemplateTabChanged: (tab) => setState(() => _proxyTemplateTab = tab),
-                      ),
-                  ],
+                          }),
+                          onSuggestSandboxOrigin: () => setState(_suggestSandboxOrigin),
+                          onRegenerateSecret: () =>
+                              setState(() => _signalSecretCtrl.text = generateSecureSecret()),
+                          onAutoStartChanged: (v) => setState(() => _signalAutoStart = v),
+                          onProxyTemplateTabChanged: (tab) =>
+                              setState(() => _proxyTemplateTab = tab),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

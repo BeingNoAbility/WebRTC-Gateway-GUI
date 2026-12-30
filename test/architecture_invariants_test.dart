@@ -184,5 +184,100 @@ void main() {
       }
       expect(shas, isNotEmpty);
     });
+
+    test('CI macOS release signing applies Release.entitlements and the file exists', () {
+      final entitlements = File('macos/Runner/Release.entitlements');
+      expect(entitlements.existsSync(), isTrue);
+      final workflow = File('.github/workflows/build-and-release.yml').readAsStringSync();
+      expect(
+        workflow,
+        contains(
+          'codesign --force --sign - --entitlements macos/Runner/Release.entitlements "\$app"',
+        ),
+      );
+    });
+
+    test('macOS FilePicker entitlements bypass and SafeFilePicker boundary are enforced', () {
+      final mainSource = _stripDartComments(File('lib/main.dart').readAsStringSync());
+      final bindingIdx = mainSource.indexOf('WidgetsFlutterBinding.ensureInitialized()');
+      final bypassMatch = RegExp(
+        r'Platform\.isMacOS[\s\S]{0,160}FilePicker\.skipEntitlementsChecks\(\)',
+      ).firstMatch(mainSource);
+      expect(bindingIdx, greaterThanOrEqualTo(0));
+      expect(
+        bypassMatch,
+        isNotNull,
+        reason:
+            'lib/main.dart must call FilePicker.skipEntitlementsChecks() under Platform.isMacOS',
+      );
+      expect(bypassMatch!.start, greaterThan(bindingIdx));
+
+      final safePickerFile = File('lib/ui/common/safe_file_picker.dart');
+      expect(
+        safePickerFile.existsSync(),
+        isTrue,
+        reason: 'Missing lib/ui/common/safe_file_picker.dart wrapper',
+      );
+
+      final allowed = {'lib/main.dart', 'lib/ui/common/safe_file_picker.dart'};
+      final directCallRe = RegExp(r'\bFilePicker\.');
+      final rootPrefix = '${Directory.current.absolute.path.replaceAll(r'\', '/')}/';
+      final libFiles = Directory('lib')
+          .listSync(recursive: true, followLinks: false)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'));
+      for (final file in libFiles) {
+        final norm = file.absolute.path.replaceAll(r'\', '/');
+        final rel = norm.startsWith(rootPrefix) ? norm.substring(rootPrefix.length) : norm;
+        if (allowed.contains(rel)) continue;
+        final stripped = _stripDartComments(file.readAsStringSync());
+        expect(
+          directCallRe.hasMatch(stripped),
+          isFalse,
+          reason: 'Direct FilePicker. call forbidden outside SafeFilePicker/main.dart: $rel',
+        );
+      }
+    });
+
+    test('lib/main.dart acquires single-instance lock before ConfigRepository.init()', () {
+      final mainSource = _stripDartComments(File('lib/main.dart').readAsStringSync());
+      final resolveIdx = mainSource.indexOf('ConfigRepository.resolveDataDir(');
+      final acquireIdx = mainSource.indexOf('singleInstance.acquire(');
+      final initIdx = mainSource.indexOf('configRepo.init(');
+      expect(resolveIdx, greaterThanOrEqualTo(0), reason: 'Missing resolveDataDir() in main.dart');
+      expect(
+        acquireIdx,
+        greaterThan(resolveIdx),
+        reason: 'acquire() must run after resolveDataDir()',
+      );
+      expect(
+        initIdx,
+        greaterThan(acquireIdx),
+        reason: 'configRepo.init() must run after acquire()',
+      );
+    });
+
+    test('native desktop runners preserve --minimized and macOS lifecycle invariants', () {
+      final mainWindowSwift = File('macos/Runner/MainFlutterWindow.swift');
+      expect(mainWindowSwift.existsSync(), isTrue);
+      expect(mainWindowSwift.readAsStringSync(), contains('hiddenWindowAtLaunch('));
+
+      final appDelegateSwift = File('macos/Runner/AppDelegate.swift');
+      expect(appDelegateSwift.existsSync(), isTrue);
+      final appDelegateSource = appDelegateSwift.readAsStringSync();
+      expect(appDelegateSource, contains('applicationShouldTerminate'));
+      expect(appDelegateSource, isNot(contains('NSApp.windows.first')));
+
+      final linuxRunner = File('linux/runner/my_application.cc');
+      expect(linuxRunner.existsSync(), isTrue);
+      expect(linuxRunner.readAsStringSync(), contains('--minimized'));
+
+      final windowsRunner = File('windows/runner/flutter_window.cpp');
+      expect(windowsRunner.existsSync(), isTrue);
+      expect(windowsRunner.readAsStringSync(), contains('--minimized'));
+    });
   });
 }
+
+String _stripDartComments(String src) =>
+    src.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ').replaceAll(RegExp(r'//[^\n]*'), ' ');

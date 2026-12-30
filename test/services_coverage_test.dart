@@ -205,7 +205,7 @@ void main() {
         listenAddr: ':8888',
         separateCerts: false,
       );
-      expect(ngSplit, contains('listen 9443 ssl http2;'));
+      expect(ngSplit, contains('listen 9443 ssl;\n    http2 on;'));
 
       expect(_V.normalizeLogLevel('bad'), 'info');
       expect(_V.normalizeLogFormat('bad'), 'text');
@@ -278,7 +278,10 @@ void main() {
       const macExe = '/Applications/W.app/Contents/MacOS/gui';
       expect(AutostartService.resolveMacOSLoginItemPath(macExe), '/Applications/W.app');
       expect(AutostartService.resolveMacOSLoginItemPath('/usr/bin/gui'), '/usr/bin/gui');
-      expect(AutostartService.escapeDesktopExecArg(r'C:\a "b" $c `d`'), r'C:\\a \"b\" \$c \`d\`');
+      expect(
+        AutostartService.escapeDesktopExecArg(r'C:\a "b" $c `d` %f'),
+        r'C:\\\\a \\"b\\" \\$c \\`d\\` %%f',
+      );
       final plist = AutostartService.buildMacOSLaunchAgentPlist(
         "/A&B <1> \"2\" '3'.app/Contents/MacOS/gui",
       );
@@ -405,6 +408,52 @@ void main() {
         ..[2] = 0
         ..[3] = 0;
       expect(_D.parseBindingResponse(emptyHdr, tx), isNull);
+
+      // Truncated STUN attribute length claiming more bytes than msgLen/packet bounds must not throw.
+      final truncAttr = Uint8List.fromList([
+        0x01,
+        0x01,
+        0x00,
+        0x08,
+        0x21,
+        0x12,
+        0xA4,
+        0x42,
+        ...tx,
+        0x00,
+        0x20,
+        0x00,
+        0x20,
+        0x00,
+        0x01,
+        0x00,
+        0x00,
+      ]);
+      expect(_D.parseBindingResponse(truncAttr, tx), isNull);
+
+      // IPv6 bracketed STUN/TURN endpoint parsing.
+      final parsedV6 = _D.parseStunHostPort('[2001:db8::1]:3479');
+      expect(parsedV6.host, '2001:db8::1');
+      expect(parsedV6.port, 3479);
+      expect(parsedV6.isIpv6Literal, isTrue);
+      expect(_D.parseStunHostPort('[::1]').port, 3478);
+
+      // Live loopback IPv6 UDP TURN probe when host supports IPv6 loopback.
+      try {
+        final v6Srv = await RawDatagramSocket.bind(InternetAddress.loopbackIPv6, 0);
+        addTearDown(v6Srv.close);
+        v6Srv.listen((event) {
+          if (event != RawSocketEvent.read) return;
+          final dg = v6Srv.receive();
+          if (dg == null || dg.data.length < 20) return;
+          final reply = _stunResp(dg.data.sublist(8, 20), const [203, 0, 113, 11], dg.port);
+          v6Srv.send(reply, dg.address, dg.port);
+        });
+        final v6Turn = await _D().probeTurnEndpoint('turn:[::1]:${v6Srv.port}?transport=udp');
+        expect(v6Turn.reachable, isTrue);
+      } on SocketException {
+        // Host kernel has IPv6 loopback disabled.
+      }
 
       final diag = _D();
       final fast = await _mockStun();

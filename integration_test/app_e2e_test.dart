@@ -15,6 +15,7 @@ import 'package:webrtc_gateway_gui/models/agent_profile.dart';
 import 'package:webrtc_gateway_gui/models/app_settings.dart';
 import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
+import 'package:webrtc_gateway_gui/services/config_crypto_service.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
 import 'package:webrtc_gateway_gui/services/diagnostic_service.dart';
 import 'package:webrtc_gateway_gui/services/gateway_share_service.dart';
@@ -154,6 +155,7 @@ _mountRealApp(WidgetTester tester) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  tearDown(() => AppI18n().setLocale('zh'));
 
   testWidgets(
     'E2E-1: Navigation isolation, Settings binary probe, theme dropdown, font slider & locale roundtrip',
@@ -554,4 +556,57 @@ void main() {
     final jsonImportRes = await env.appState.importConfigFile(jsonBackupPath);
     expect(jsonImportRes['settings'], isTrue);
   });
+
+  testWidgets(
+    'E2E-4: Encrypted .enc.json migration bundle export, wrong passphrase rejection, and decrypted restore',
+    (WidgetTester tester) async {
+      final env = await _mountRealApp(tester);
+
+      final firstProfile = env.appState.profiles.first;
+      env.appState.updateProfile(
+        firstProfile.copyWith(
+          name: 'Encrypted NAS',
+          accessSecret: 'e2e-visitor-secret-999',
+          signalSecret: 'e2e-cluster-secret-0123456789',
+        ),
+      );
+      env.appState.signalConfig.signalSecret = 'e2e-cluster-secret-0123456789';
+      env.appState.syncSignalConfig();
+
+      final encPath = p.join(env.tempDir.path, 'migration_backup.enc.json');
+      final encJson = await env.appState.configRepo.exportEncryptedBundleJson(
+        'E2E-Migrate-Pass-2026!',
+        kdfParams: Argon2idParams.fastTestParams,
+      );
+      await File(encPath).writeAsString(encJson);
+      expect(encJson, isNot(contains('e2e-visitor-secret-999')));
+      expect(encJson, isNot(contains('e2e-cluster-secret-0123456789')));
+
+      // Mutate in-memory state so we can verify real decryption restores secrets.
+      env.appState.updateProfile(
+        env.appState.profiles.first.copyWith(name: 'Mutated', accessSecret: '', signalSecret: ''),
+      );
+      env.appState.signalConfig.signalSecret = '';
+
+      // Wrong passphrase must fail without modifying live state.
+      await expectLater(
+        () => env.appState.importConfigFile(
+          encPath,
+          onPassphraseRequired: () async => 'Wrong-Pass-0000!',
+        ),
+        throwsA(isA<EncryptedConfigAuthException>()),
+      );
+      expect(env.appState.profiles.first.accessSecret, isEmpty);
+
+      // Right passphrase decrypts and restores all credentials cleanly.
+      final imported = await env.appState.importConfigFile(
+        encPath,
+        onPassphraseRequired: () async => 'E2E-Migrate-Pass-2026!',
+      );
+      expect(imported['encrypted'], isTrue);
+      expect(env.appState.profiles.first.name, 'Encrypted NAS');
+      expect(env.appState.profiles.first.accessSecret, 'e2e-visitor-secret-999');
+      expect(env.appState.signalConfig.signalSecret, 'e2e-cluster-secret-0123456789');
+    },
+  );
 }

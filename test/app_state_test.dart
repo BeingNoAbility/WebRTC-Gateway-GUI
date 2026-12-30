@@ -26,6 +26,7 @@ class _FakeSupervisor extends ProcessSupervisor {
       StreamController<MapEntry<String, String>>.broadcast();
 
   final Set<String> runningIds = {};
+  final Set<String> pendingRestartIds = {};
   final List<String> startedAgents = [];
   final List<String> stoppedAgents = [];
   final List<String?> clearedLogs = [];
@@ -52,7 +53,14 @@ class _FakeSupervisor extends ProcessSupervisor {
   Stream<MapEntry<String, String>> get onLog => logController.stream;
 
   @override
-  bool get hasActiveProcesses => forceActiveProcesses || runningIds.isNotEmpty || signalRunning;
+  bool get hasActiveProcesses =>
+      forceActiveProcesses ||
+      runningIds.isNotEmpty ||
+      pendingRestartIds.isNotEmpty ||
+      signalRunning;
+
+  @override
+  bool hasPendingRestart(String profileId) => pendingRestartIds.contains(profileId);
 
   @override
   bool isRunning(String profileId) =>
@@ -89,6 +97,7 @@ class _FakeSupervisor extends ProcessSupervisor {
     final ok = gate != null ? await gate.future : stopAgentResult;
     if (ok) {
       runningIds.remove(profileId);
+      pendingRestartIds.remove(profileId);
       activeProfiles.remove(profileId);
       getOrCreateState(profileId).status = ProcessStatus.stopped;
     }
@@ -102,6 +111,7 @@ class _FakeSupervisor extends ProcessSupervisor {
       getOrCreateState(id).status = ProcessStatus.stopped;
     }
     runningIds.clear();
+    pendingRestartIds.clear();
     activeProfiles.clear();
     return Future<void>.value();
   }
@@ -412,6 +422,63 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'P1-3 & P1-6: pending restart is stoppable and stale selectedLogProfileId is sanitized',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('app_state_w1_');
+        addTearDown(() => tempDir.delete(recursive: true));
+        final h = await _buildHarness(baseDir: tempDir);
+        addTearDown(h.state.dispose);
+
+        final p1 = h.state.profiles.first;
+        final p2 = AgentProfile(id: 'p_log_del', name: 'Log Del', nodeId: 'log-del');
+        h.state.addProfile(p2);
+
+        // Pending restart makes hasPendingRestart and hasStoppableAgents true even when status is error.
+        h.supervisor.getOrCreateState(p1.id).status = ProcessStatus.error;
+        expect(h.state.hasPendingRestart(p1.id), isFalse);
+        expect(h.state.hasStoppableAgents, isFalse);
+
+        h.supervisor.pendingRestartIds.add(p1.id);
+        expect(h.state.hasPendingRestart(p1.id), isTrue);
+        expect(h.state.hasStoppableAgents, isTrue);
+
+        await h.state.stopAgent(p1.id);
+        expect(h.state.hasPendingRestart(p1.id), isFalse);
+        expect(h.state.hasStoppableAgents, isFalse);
+
+        // Deleting the selected log profile resets selectedLogProfileId to null, while preserving others.
+        h.state.setSelectedLogProfileId(p2.id);
+        await h.state.deleteProfile(p2.id);
+        expect(h.state.selectedLogProfileId, isNull);
+
+        h.state.setSelectedLogProfileId('__signal__');
+        final p3 = AgentProfile(id: 'p_keep_sig', name: 'Keep Sig', nodeId: 'keep-sig');
+        h.state.addProfile(p3);
+        await h.state.deleteProfile(p3.id);
+        expect(h.state.selectedLogProfileId, '__signal__');
+
+        // Importing a config bundle sanitizes any stale selectedLogProfileId.
+        h.state.setSelectedLogProfileId('stale_removed_profile');
+        final bundlePath = p.join(tempDir.path, 'replace_bundle.json');
+        await File(bundlePath).writeAsString(
+          jsonEncode({
+            'version': 3,
+            'agents': [
+              AgentProfile(id: 'fresh_1', name: 'Fresh Node', nodeId: 'fresh-node').toJson(),
+            ],
+          }),
+        );
+        await h.state.importConfigFile(bundlePath);
+        expect(h.state.selectedLogProfileId, isNull);
+
+        // resetUnreadableConfig clears stale selectedLogProfileId.
+        h.state.setSelectedLogProfileId('fresh_1');
+        await h.state.resetUnreadableConfig();
+        expect(h.state.selectedLogProfileId, isNull);
+      },
+    );
   });
 
   group('AppState share ledger and external revocation reconciliation', () {

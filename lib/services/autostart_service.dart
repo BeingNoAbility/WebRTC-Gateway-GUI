@@ -20,12 +20,30 @@ class AutostartService {
   }
 
   /// Escapes a path for XDG Desktop Entry `Exec=` values inside double quotes.
+  ///
+  /// Applies Exec argument + `%` field-code escaping followed by Desktop Entry
+  /// general string-value backslash escaping (Freedesktop Desktop Entry Spec).
   static String escapeDesktopExecArg(String raw) {
-    return raw
+    final execEscaped = raw
         .replaceAll(r'\', r'\\')
         .replaceAll('"', r'\"')
         .replaceAll(r'$', r'\$')
-        .replaceAll('`', r'\`');
+        .replaceAll('`', r'\`')
+        .replaceAll('%', '%%');
+    return execEscaped.replaceAll(r'\', r'\\');
+  }
+
+  /// Resolves the Linux XDG autostart directory, preferring an absolute
+  /// `$XDG_CONFIG_HOME` over `$HOME/.config/autostart`.
+  static Directory? resolveLinuxAutostartDir({Map<String, String>? environment}) {
+    final env = environment ?? Platform.environment;
+    final xdg = (env['XDG_CONFIG_HOME'] ?? '').trim();
+    if (xdg.isNotEmpty && p.posix.isAbsolute(xdg)) {
+      return Directory(p.posix.join(xdg, 'autostart'));
+    }
+    final home = (env['HOME'] ?? '').trim();
+    if (home.isEmpty) return null;
+    return Directory(p.posix.join(home, '.config', 'autostart'));
   }
 
   static String _escapeXml(String raw) => raw
@@ -77,8 +95,9 @@ class AutostartService {
         ]);
         return res.exitCode == 0;
       } else if (Platform.isLinux) {
-        final home = Platform.environment['HOME'] ?? '';
-        final file = File(p.join(home, '.config', 'autostart', 'webrtc-gateway-gui.desktop'));
+        final autostartDir = resolveLinuxAutostartDir();
+        if (autostartDir == null) return false;
+        final file = File(p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'));
         return await file.exists();
       } else if (Platform.isMacOS) {
         return await _macOSLaunchAgentFile().exists();
@@ -117,9 +136,8 @@ class AutostartService {
           return res.exitCode == 0 || res.exitCode == 1;
         }
       } else if (Platform.isLinux) {
-        final home = Platform.environment['HOME'] ?? '';
-        if (home.isEmpty) return false;
-        final autostartDir = Directory(p.join(home, '.config', 'autostart'));
+        final autostartDir = resolveLinuxAutostartDir();
+        if (autostartDir == null) return false;
         final file = File(p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'));
 
         if (enable) {
@@ -167,14 +185,6 @@ StartupNotify=false
           if (await plistFile.exists()) {
             await plistFile.delete();
           }
-          // Best-effort cleanup of legacy AppleScript login item if present.
-          try {
-            final escapedBundle = resolveMacOSLoginItemPath(exePath).replaceAll('"', r'\"');
-            await Process.run('osascript', [
-              '-e',
-              'tell application "System Events" to delete (every login item whose path contains "$escapedBundle")',
-            ]);
-          } catch (_) {}
           return true;
         }
       }

@@ -23,6 +23,8 @@ typedef _TraySnapshot = ({
 });
 
 class DesktopService with TrayListener, WindowListener {
+  static const MethodChannel lifecycleChannel = MethodChannel('webrtc_gateway_gui/lifecycle');
+
   final AppState appState;
 
   static VoidCallback? onRequestClosePrompt;
@@ -65,29 +67,30 @@ class DesktopService with TrayListener, WindowListener {
         size: Size(savedW ?? 1160, savedH ?? 720),
         minimumSize: const Size(840, 560),
         center: !hasSavedPos,
-        backgroundColor: Colors.transparent,
         skipTaskbar: false,
         title: 'WebRTC Gateway',
       );
 
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
-        if (_isDisposed) return;
-        await windowManager.setPreventClose(true);
-        if (_isDisposed) return;
-        if (hasSavedPos) {
-          try {
-            await windowManager.setPosition(Offset(savedX, savedY));
-          } catch (_) {}
-        }
-        if (_isDisposed) return;
-        if (startMinimized) {
-          appState.setWindowVisible(false);
-          await windowManager.hide();
-        } else {
-          appState.setWindowVisible(true);
-          await windowManager.show();
-          await windowManager.focus();
-        }
+        try {
+          if (_isDisposed) return;
+          await windowManager.setPreventClose(true);
+          if (_isDisposed) return;
+          if (hasSavedPos) {
+            try {
+              await windowManager.setPosition(Offset(savedX, savedY));
+            } catch (_) {}
+          }
+          if (_isDisposed) return;
+          if (startMinimized) {
+            appState.setWindowVisible(false);
+            await windowManager.hide();
+          } else {
+            appState.setWindowVisible(true);
+            await windowManager.show();
+            await windowManager.focus();
+          }
+        } catch (_) {}
       });
 
       if (!_isDisposed) {
@@ -96,6 +99,10 @@ class DesktopService with TrayListener, WindowListener {
     } catch (_) {}
 
     if (_isDisposed) return;
+
+    if (Platform.isMacOS) {
+      lifecycleChannel.setMethodCallHandler(handleLifecycleCall);
+    }
 
     try {
       trayManager.addListener(this);
@@ -331,7 +338,16 @@ class DesktopService with TrayListener, WindowListener {
     } catch (_) {}
   }
 
-  Future<void> shutdownAndExit() async {
+  @visibleForTesting
+  Future<Object?> handleLifecycleCall(MethodCall call) async {
+    if (call.method == 'requestTerminate') {
+      await shutdownAndExit(terminateProcess: false);
+      return true;
+    }
+    return null;
+  }
+
+  Future<void> shutdownAndExit({bool terminateProcess = true}) async {
     if (_isExiting) return;
     _isExiting = true;
     _boundsSaveTimer?.cancel();
@@ -340,17 +356,23 @@ class DesktopService with TrayListener, WindowListener {
       await onBeforeExit?.call();
     } catch (_) {
       _isExiting = false;
-      await showFromTray();
+      if (terminateProcess) {
+        await showFromTray();
+      }
       return;
     }
     await dispose();
     try {
       await trayManager.destroy();
     } catch (_) {}
-    try {
-      await windowManager.destroy();
-    } catch (_) {}
-    exit(0);
+    if (terminateProcess) {
+      // On macOS, window_manager's destroy() invokes NSApp.terminate(nil); skip it
+      // when AppDelegate.applicationShouldTerminate is already coordinating exit.
+      try {
+        await windowManager.destroy();
+      } catch (_) {}
+      exit(0);
+    }
   }
 
   @override
@@ -451,6 +473,9 @@ class DesktopService with TrayListener, WindowListener {
     _lastAppliedSnapshot = null;
     onBeforeExit = null;
     _boundsSaveTimer?.cancel();
+    if (Platform.isMacOS) {
+      lifecycleChannel.setMethodCallHandler(null);
+    }
     appState.removeListener(_onAppStateChanged);
     trayManager.removeListener(this);
     windowManager.removeListener(this);

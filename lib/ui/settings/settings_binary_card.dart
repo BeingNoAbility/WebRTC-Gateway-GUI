@@ -47,9 +47,12 @@ class SettingsBinaryCard extends StatelessWidget {
               children: [
                 const Icon(Icons.terminal_rounded, color: Colors.blueAccent),
                 const SizedBox(width: 8),
-                Text(
-                  i18n.pick('核心可执行程序管理', 'Core Binary Management'),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    i18n.pick('核心可执行程序管理', 'Core Binary Management'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),

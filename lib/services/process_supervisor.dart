@@ -90,7 +90,10 @@ class ProcessSupervisor {
 
   bool isSignalRunning() => isRunning(_signalId);
 
-  bool get hasActiveProcesses => _sessions.isNotEmpty || _commands.isNotEmpty;
+  bool get hasActiveProcesses =>
+      _sessions.isNotEmpty || _commands.isNotEmpty || _restartTimers.isNotEmpty;
+
+  bool hasPendingRestart(String id) => _restartTimers.containsKey(id);
 
   AgentProfile? activeAgentProfile(String profileId) => _sessions[profileId]?.agent;
 
@@ -466,12 +469,22 @@ class ProcessSupervisor {
 
   Future<bool> stopAgent(String profileId) async {
     if (profileId == _signalId) return false;
+    final hadPendingRestart = _restartTimers.containsKey(profileId);
     _cancelPendingRestart(profileId);
     _restartAttempts.remove(profileId);
     await Future.wait([
       _stopSession(profileId),
       if (_commands[profileId] case final operation?) operation.stop(),
     ]);
+    if (hadPendingRestart && !_sessions.containsKey(profileId)) {
+      final state = _states[profileId];
+      if (state != null) {
+        state
+          ..status = ProcessStatus.stopped
+          ..lastError = null;
+        _stateChanges.add(profileId);
+      }
+    }
     return true;
   }
 
@@ -487,8 +500,9 @@ class ProcessSupervisor {
   }
 
   Future<void> stopAllAgents() async {
-    final ids = {..._sessions.keys, ..._commands.keys}..remove(_signalId);
+    final ids = {..._sessions.keys, ..._commands.keys, ..._restartTimers.keys}..remove(_signalId);
     await Future.wait([for (final id in ids) stopAgent(id)]);
+    _restartAttempts.removeWhere((id, _) => id != _signalId);
   }
 
   Future<void> stopAll() async {
