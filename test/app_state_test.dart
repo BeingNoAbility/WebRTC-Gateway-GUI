@@ -201,6 +201,9 @@ _buildHarness({Directory? baseDir, bool enableAutoWizard = false}) async {
   final repo = baseDir == null
       ? ConfigRepository(inMemory: true)
       : ConfigRepository(baseDirOverride: baseDir);
+  if (baseDir != null) {
+    addTearDown(repo.flush);
+  }
   await repo.init();
   final binaryManager = BinaryManager(prefs, disableProcessProbe: true);
   final supervisor = _FakeSupervisor(binaryManager);
@@ -373,7 +376,9 @@ void main() {
 
     test('deleteProfile prevents concurrent delete and cleans optional data dir', () async {
       final tempDir = await Directory.systemTemp.createTemp('app_state_del_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
       final h = await _buildHarness(baseDir: tempDir);
       addTearDown(h.state.dispose);
 
@@ -468,7 +473,9 @@ void main() {
       'P1-3 & P1-6: pending restart is stoppable and stale selectedLogProfileId is sanitized',
       () async {
         final tempDir = await Directory.systemTemp.createTemp('app_state_w1_');
-        addTearDown(() => tempDir.delete(recursive: true));
+        addTearDown(() async {
+          if (await tempDir.exists()) await tempDir.delete(recursive: true);
+        });
         final h = await _buildHarness(baseDir: tempDir);
         addTearDown(h.state.dispose);
 
@@ -525,7 +532,9 @@ void main() {
   group('AppState share ledger and external revocation reconciliation', () {
     test('records, revokes, prunes, removes and reconciles shares', () async {
       final tempDir = await Directory.systemTemp.createTemp('app_state_share_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
       final h = await _buildHarness(baseDir: tempDir);
       addTearDown(h.state.dispose);
 
@@ -687,7 +696,9 @@ void main() {
   group('AppState export, import and unreadable config reset', () {
     test('exports config/YAML and handles import cancel, active guard and apply', () async {
       final tempDir = await Directory.systemTemp.createTemp('app_state_io_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
       final h = await _buildHarness(baseDir: tempDir);
       addTearDown(h.state.dispose);
 
@@ -750,7 +761,9 @@ void main() {
 
     test('resetUnreadableConfig backs up locked DPAPI file and restores defaults', () async {
       final tempDir = await Directory.systemTemp.createTemp('app_state_reset_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
       final configFile = File(p.join(tempDir.path, 'webrtc_gateway_config.json'));
       await configFile.writeAsString(
         jsonEncode({
