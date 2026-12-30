@@ -35,7 +35,7 @@ class DesktopService with TrayListener, WindowListener {
   bool _trayUpdatePending = false;
   bool _trayIconInitialized = false;
   bool _supportsTrayToolTip = true;
-  bool _isExiting = false;
+  Future<bool>? _shutdownCleanupFuture;
   bool _isDisposed = false;
   String? _cachedTrayIconPath;
   Timer? _boundsSaveTimer;
@@ -72,25 +72,32 @@ class DesktopService with TrayListener, WindowListener {
       );
 
       await windowManager.waitUntilReadyToShow(windowOptions, () async {
+        if (_isDisposed) return;
         try {
-          if (_isDisposed) return;
           await windowManager.setPreventClose(true);
-          if (_isDisposed) return;
-          if (hasSavedPos) {
-            try {
-              await windowManager.setPosition(Offset(savedX, savedY));
-            } catch (_) {}
-          }
-          if (_isDisposed) return;
-          if (startMinimized) {
-            appState.setWindowVisible(false);
-            await windowManager.hide();
-          } else {
-            appState.setWindowVisible(true);
-            await windowManager.show();
-            await windowManager.focus();
-          }
         } catch (_) {}
+        if (_isDisposed) return;
+        if (hasSavedPos) {
+          try {
+            await windowManager.setPosition(Offset(savedX, savedY));
+          } catch (_) {}
+        }
+        if (_isDisposed) return;
+        if (startMinimized) {
+          appState.setWindowVisible(false);
+          try {
+            await windowManager.hide();
+          } catch (_) {}
+        } else {
+          appState.setWindowVisible(true);
+          try {
+            await windowManager.show();
+          } catch (_) {}
+          if (_isDisposed) return;
+          try {
+            await windowManager.focus();
+          } catch (_) {}
+        }
       });
 
       if (!_isDisposed) {
@@ -347,24 +354,30 @@ class DesktopService with TrayListener, WindowListener {
     return null;
   }
 
-  Future<void> shutdownAndExit({bool terminateProcess = true}) async {
-    if (_isExiting) return;
-    _isExiting = true;
+  Future<bool> _runShutdownCleanup() async {
     _boundsSaveTimer?.cancel();
     try {
       await appState.shutdownForExit();
       await onBeforeExit?.call();
     } catch (_) {
-      _isExiting = false;
-      if (terminateProcess) {
-        await showFromTray();
-      }
-      return;
+      _shutdownCleanupFuture = null;
+      return false;
     }
     await dispose();
     try {
       await trayManager.destroy();
     } catch (_) {}
+    return true;
+  }
+
+  Future<void> shutdownAndExit({bool terminateProcess = true}) async {
+    final ok = await (_shutdownCleanupFuture ??= _runShutdownCleanup());
+    if (!ok) {
+      if (terminateProcess) {
+        await showFromTray();
+      }
+      return;
+    }
     if (terminateProcess) {
       // On macOS, window_manager's destroy() invokes NSApp.terminate(nil); skip it
       // when AppDelegate.applicationShouldTerminate is already coordinating exit.

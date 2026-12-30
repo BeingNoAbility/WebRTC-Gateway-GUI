@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+part 'diagnostic_stun_codec.dart';
+
 enum NatType {
   unknown,
   openInternet,
@@ -16,51 +18,29 @@ enum NatType {
 }
 
 extension NatTypeExt on NatType {
-  String get displayNameZh {
-    switch (this) {
-      case NatType.unknown:
-        return '尚未检测 (点击右侧开始诊断)';
-      case NatType.openInternet:
-        return '公网独立 IP (Open Internet)';
-      case NatType.fullCone:
-        return '全锥形 (Full Cone NAT / NAT 1) - 最佳穿透';
-      case NatType.restrictedCone:
-        return 'IP 受限锥形 (Restricted Cone / NAT 2) - 极佳';
-      case NatType.portRestricted:
-        return '端口受限锥形 (Port Restricted / NAT 3) - 良好';
-      case NatType.coneUnknown:
-        return '锥形 NAT (NAT 1~3) - 支持 P2P 直连';
-      case NatType.symmetric:
-        return '对称型 (Symmetric NAT / NAT 4) - 建议使用 TURN 中继';
-      case NatType.blocked:
-        return 'UDP 防火墙阻断 (Blocked)';
-      case NatType.detecting:
-        return '正在诊断检测中...';
-    }
-  }
+  String get displayNameZh => switch (this) {
+    NatType.unknown => '尚未检测 (点击右侧开始诊断)',
+    NatType.openInternet => '公网独立 IP (Open Internet)',
+    NatType.fullCone => '全锥形 (Full Cone NAT / NAT 1) - 最佳穿透',
+    NatType.restrictedCone => 'IP 受限锥形 (Restricted Cone / NAT 2) - 极佳',
+    NatType.portRestricted => '端口受限锥形 (Port Restricted / NAT 3) - 良好',
+    NatType.coneUnknown => '锥形 NAT (NAT 1~3) - 支持 P2P 直连',
+    NatType.symmetric => '对称型 (Symmetric NAT / NAT 4) - 建议使用 TURN 中继',
+    NatType.blocked => 'UDP 防火墙阻断 (Blocked)',
+    NatType.detecting => '正在诊断检测中...',
+  };
 
-  String get displayNameEn {
-    switch (this) {
-      case NatType.unknown:
-        return 'Not Detected Yet (Click to Start)';
-      case NatType.openInternet:
-        return 'Open Internet (Public IP)';
-      case NatType.fullCone:
-        return 'Full Cone NAT (NAT 1, Best P2P)';
-      case NatType.restrictedCone:
-        return 'Restricted Cone NAT (NAT 2, Great)';
-      case NatType.portRestricted:
-        return 'Port Restricted NAT (NAT 3, Good)';
-      case NatType.coneUnknown:
-        return 'Cone NAT (NAT 1-3, Direct P2P Ready)';
-      case NatType.symmetric:
-        return 'Symmetric NAT (NAT 4, Recommend TURN Relay)';
-      case NatType.blocked:
-        return 'UDP Blocked by Firewall';
-      case NatType.detecting:
-        return 'Detecting...';
-    }
-  }
+  String get displayNameEn => switch (this) {
+    NatType.unknown => 'Not Detected Yet (Click to Start)',
+    NatType.openInternet => 'Open Internet (Public IP)',
+    NatType.fullCone => 'Full Cone NAT (NAT 1, Best P2P)',
+    NatType.restrictedCone => 'Restricted Cone NAT (NAT 2, Great)',
+    NatType.portRestricted => 'Port Restricted NAT (NAT 3, Good)',
+    NatType.coneUnknown => 'Cone NAT (NAT 1-3, Direct P2P Ready)',
+    NatType.symmetric => 'Symmetric NAT (NAT 4, Recommend TURN Relay)',
+    NatType.blocked => 'UDP Blocked by Firewall',
+    NatType.detecting => 'Detecting...',
+  };
 
   bool get isDirectP2PRecommended =>
       this == NatType.fullCone ||
@@ -68,37 +48,6 @@ extension NatTypeExt on NatType {
       this == NatType.portRestricted ||
       this == NatType.coneUnknown ||
       this == NatType.openInternet;
-}
-
-class StunLatencyResult {
-  final String server;
-  final int latencyMs;
-  final bool available;
-
-  const StunLatencyResult({required this.server, required this.latencyMs, required this.available});
-}
-
-class StunMappedAddress {
-  final String ip;
-  final int port;
-  const StunMappedAddress(this.ip, this.port);
-
-  @override
-  String toString() => '$ip:$port';
-}
-
-class StunResponseParsed {
-  final StunMappedAddress? mappedAddress;
-  final StunMappedAddress? otherAddress;
-
-  const StunResponseParsed({this.mappedAddress, this.otherAddress});
-}
-
-class StunPacketResult {
-  final Uint8List packet;
-  final Uint8List transactionId;
-
-  const StunPacketResult(this.packet, this.transactionId);
 }
 
 class SignalProbeResult {
@@ -162,28 +111,7 @@ class DiagnosticService {
   static ({String host, int port, bool isIpv6Literal}) parseStunHostPort(
     String serverHostAndPort, {
     int defaultPort = 3478,
-  }) {
-    final cleaned = serverHostAndPort.trim().replaceFirst(RegExp(r'^stuns?:'), '');
-    if (cleaned.startsWith('[')) {
-      final close = cleaned.indexOf(']');
-      if (close > 1) {
-        final host = cleaned.substring(1, close).trim();
-        final tail = cleaned.substring(close + 1).trim();
-        final port = tail.startsWith(':')
-            ? int.tryParse(tail.substring(1)) ?? defaultPort
-            : defaultPort;
-        return (host: host, port: port, isIpv6Literal: true);
-      }
-    }
-    final literal = InternetAddress.tryParse(cleaned);
-    if (literal != null && literal.type == InternetAddressType.IPv6) {
-      return (host: cleaned, port: defaultPort, isIpv6Literal: true);
-    }
-    final parts = cleaned.split(':');
-    final host = parts[0].trim();
-    final port = parts.length > 1 ? int.tryParse(parts[1]) ?? defaultPort : defaultPort;
-    return (host: host, port: port, isIpv6Literal: false);
-  }
+  }) => _parseStunHostPort(serverHostAndPort, defaultPort: defaultPort);
 
   /// Pings a STUN server via lightweight UDP probe and returns roundtrip latency in ms.
   Future<StunLatencyResult> pingStunServer(String serverHostAndPort) async {
@@ -475,107 +403,19 @@ class DiagnosticService {
     bool changeIP = false,
     bool changePort = false,
     Uint8List? fixedTransactionId,
-  }) {
-    final txId =
-        fixedTransactionId ??
-        Uint8List.fromList(List<int>.generate(12, (_) => _random.nextInt(256)));
-    final hasChangeAttr = changeIP || changePort;
-    final packet = Uint8List(hasChangeAttr ? 28 : 20);
+  }) => _buildStunBindingRequest(
+    _random,
+    changeIP: changeIP,
+    changePort: changePort,
+    fixedTransactionId: fixedTransactionId,
+  );
 
-    // Message Type: 0x0001 Binding Request
-    packet[0] = 0x00;
-    packet[1] = 0x01;
-    // Message Length (excluding 20-byte header)
-    packet[2] = 0x00;
-    packet[3] = hasChangeAttr ? 0x08 : 0x00;
-    // Magic Cookie: 0x2112A442
-    packet[4] = 0x21;
-    packet[5] = 0x12;
-    packet[6] = 0xa4;
-    packet[7] = 0x42;
-    // 12-byte Transaction ID
-    for (var i = 0; i < 12; i++) {
-      packet[8 + i] = txId[i];
-    }
-
-    if (hasChangeAttr) {
-      // Attribute 0x0003 (CHANGE-REQUEST), length 4
-      packet[20] = 0x00;
-      packet[21] = 0x03;
-      packet[22] = 0x00;
-      packet[23] = 0x04;
-      var flags = 0;
-      if (changeIP) flags |= 0x04;
-      if (changePort) flags |= 0x02;
-      packet[27] = flags;
-    }
-
-    return StunPacketResult(packet, txId);
-  }
-
-  static bool matchesTransactionId(List<int> bytes, List<int> expectedTxId) {
-    if (bytes.length < 20 || expectedTxId.length != 12) return false;
-    for (var i = 0; i < 12; i++) {
-      if (bytes[8 + i] != expectedTxId[i]) return false;
-    }
-    return true;
-  }
+  static bool matchesTransactionId(List<int> bytes, List<int> expectedTxId) =>
+      _matchesStunTransactionId(bytes, expectedTxId);
 
   /// Parses STUN Binding Response (0x0101), verifying Magic Cookie and Transaction ID.
-  static StunResponseParsed? parseBindingResponse(List<int> bytes, List<int> expectedTxId) {
-    if (bytes.length < 20) return null;
-    final msgType = (bytes[0] << 8) | bytes[1];
-    if (msgType != 0x0101) return null;
-    if (bytes[4] != 0x21 || bytes[5] != 0x12 || bytes[6] != 0xa4 || bytes[7] != 0x42) {
-      return null;
-    }
-    if (!matchesTransactionId(bytes, expectedTxId)) return null;
-
-    final msgLen = (bytes[2] << 8) | bytes[3];
-    var offset = 20;
-    final end = min(bytes.length, 20 + msgLen);
-
-    StunMappedAddress? mapped;
-    StunMappedAddress? xorMapped;
-    StunMappedAddress? otherAddr;
-
-    while (offset + 4 <= end) {
-      final attrType = (bytes[offset] << 8) | bytes[offset + 1];
-      final attrLen = (bytes[offset + 2] << 8) | bytes[offset + 3];
-      if (offset + 4 + attrLen > end || offset + 4 + attrLen > bytes.length) break;
-      offset += 4;
-
-      if (attrType == 0x0020 && attrLen >= 8 && bytes[offset + 1] == 0x01) {
-        final rawPort = (bytes[offset + 2] << 8) | bytes[offset + 3];
-        final port = rawPort ^ 0x2112;
-        final ip1 = bytes[offset + 4] ^ 0x21;
-        final ip2 = bytes[offset + 5] ^ 0x12;
-        final ip3 = bytes[offset + 6] ^ 0xa4;
-        final ip4 = bytes[offset + 7] ^ 0x42;
-        xorMapped = StunMappedAddress('$ip1.$ip2.$ip3.$ip4', port);
-      } else if (attrType == 0x0001 && attrLen >= 8 && bytes[offset + 1] == 0x01) {
-        final port = (bytes[offset + 2] << 8) | bytes[offset + 3];
-        mapped = StunMappedAddress(
-          '${bytes[offset + 4]}.${bytes[offset + 5]}.${bytes[offset + 6]}.${bytes[offset + 7]}',
-          port,
-        );
-      } else if ((attrType == 0x802C || attrType == 0x0005) &&
-          attrLen >= 8 &&
-          bytes[offset + 1] == 0x01) {
-        final port = (bytes[offset + 2] << 8) | bytes[offset + 3];
-        otherAddr = StunMappedAddress(
-          '${bytes[offset + 4]}.${bytes[offset + 5]}.${bytes[offset + 6]}.${bytes[offset + 7]}',
-          port,
-        );
-      }
-
-      offset += (attrLen + 3) & ~3;
-    }
-
-    final effectiveMapped = xorMapped ?? mapped;
-    if (effectiveMapped == null) return null;
-    return StunResponseParsed(mappedAddress: effectiveMapped, otherAddress: otherAddr);
-  }
+  static StunResponseParsed? parseBindingResponse(List<int> bytes, List<int> expectedTxId) =>
+      _parseStunBindingResponse(bytes, expectedTxId);
 
   /// Verifies DNS + TCP/TLS reachability for a ws:// or wss:// signaling URL.
   Future<SignalProbeResult> probeSignalEndpoint(
@@ -687,24 +527,14 @@ class DiagnosticService {
     String rawTurnUrl, {
     Duration timeout = const Duration(seconds: 3),
   }) async {
-    final trimmed = rawTurnUrl.trim();
-    final match = RegExp(
-      r'^(turns?):(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::(\d{1,5}))?(?:\?transport=(udp|tcp))?$',
-      caseSensitive: false,
-    ).firstMatch(trimmed);
-    if (match == null) {
+    final parsed = _parseTurnEndpointUri(rawTurnUrl);
+    if (parsed == null) {
       return const SignalProbeResult(
         reachable: false,
         detail: 'Invalid RFC 7065 TURN URI (expected turn[s]:host[:port][?transport=udp|tcp])',
       );
     }
-    final scheme = match.group(1)!.toLowerCase();
-    var host = match.group(2)!;
-    if (host.startsWith('[') && host.endsWith(']')) {
-      host = host.substring(1, host.length - 1);
-    }
-    final port = int.tryParse(match.group(3) ?? '') ?? (scheme == 'turns' ? 5349 : 3478);
-    final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp')).toLowerCase();
+    final (:scheme, :host, :port, :transport) = parsed;
 
     if (scheme == 'turn' && transport == 'udp') {
       final target = host.contains(':') ? '[$host]:$port' : '$host:$port';

@@ -49,6 +49,9 @@ Future<File> _writeStub(Directory dir, String name, String body) async {
 void _addAttr(BytesBuilder b, int t, int port, List<int> ip) =>
     b.add([(t >> 8) & 0xFF, t & 0xFF, 0, 8, 0, 1, (port >> 8) & 0xFF, port & 0xFF, ...ip]);
 
+void _addAttrV6(BytesBuilder b, int t, int port, List<int> ip16) =>
+    b.add([(t >> 8) & 0xFF, t & 0xFF, 0, 20, 0, 2, (port >> 8) & 0xFF, port & 0xFF, ...ip16]);
+
 Uint8List _stunResp(List<int> tx, List<int> ip, int port, {bool xor = true, int? other}) {
   final b = BytesBuilder();
   if (xor) {
@@ -59,6 +62,38 @@ Uint8List _stunResp(List<int> tx, List<int> ip, int port, {bool xor = true, int?
   if (other != null) _addAttr(b, other, 3479, const [198, 51, 100, 2]);
   final body = b.takeBytes();
   final hdr = [1, 1, (body.length >> 8) & 0xFF, body.length & 0xFF, 0x21, 0x12, 0xA4, 0x42];
+  return Uint8List(20 + body.length)
+    ..setRange(0, 8, hdr)
+    ..setRange(8, 20, tx)
+    ..setRange(20, 20 + body.length, body);
+}
+
+Uint8List _stunRespV6(
+  List<int> tx,
+  List<int> ip16,
+  int port, {
+  bool xor = true,
+  int? other,
+  List<int>? otherIp16,
+}) {
+  final b = BytesBuilder();
+  const cookie = [0x21, 0x12, 0xA4, 0x42];
+  if (xor) {
+    final mask = [...cookie, ...tx];
+    _addAttrV6(b, 0x0020, port ^ 0x2112, [for (var i = 0; i < 16; i++) ip16[i] ^ mask[i]]);
+  } else {
+    _addAttrV6(b, 0x0001, port, ip16);
+  }
+  if (other != null) {
+    _addAttrV6(
+      b,
+      other,
+      3479,
+      otherIp16 ?? const [0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2],
+    );
+  }
+  final body = b.takeBytes();
+  final hdr = [1, 1, (body.length >> 8) & 0xFF, body.length & 0xFF, ...cookie];
   return Uint8List(20 + body.length)
     ..setRange(0, 8, hdr)
     ..setRange(8, 20, tx)
@@ -199,6 +234,8 @@ void main() {
         separateCerts: false,
       );
       expect(ngSingle, contains('portal.example.com *.sandbox.example.net;'));
+      expect(ngSingle, contains('listen 443 ssl;\n    http2 on;'));
+      expect(ngSingle, isNot(contains('ssl http2;')));
       final ngSplit = ReverseProxyTemplates.buildNginx(
         portalOrigin: 'https://portal.example.com:8443',
         sandboxOrigin: 'https://*.sandbox.example.net:9443',
@@ -431,14 +468,53 @@ void main() {
       ]);
       expect(_D.parseBindingResponse(truncAttr, tx), isNull);
 
-      // IPv6 bracketed STUN/TURN endpoint parsing.
+      // RFC 8489 §14.1–14.2 IPv6 (family 0x02, 20B) XOR-MAPPED-ADDRESS, MAPPED-ADDRESS,
+      // OTHER-ADDRESS, and CHANGED-ADDRESS decoding.
+      final v6Xor = _stunRespV6(
+        tx,
+        InternetAddress('2001:db8::1').rawAddress,
+        41234,
+        other: 0x802C,
+      );
+      final pXorV6 = _D.parseBindingResponse(v6Xor, tx);
+      expect(pXorV6?.mappedAddress?.ip, '2001:db8::1');
+      expect(pXorV6?.mappedAddress?.port, 41234);
+      expect(pXorV6?.mappedAddress?.toString(), '[2001:db8::1]:41234');
+      expect(pXorV6?.otherAddress?.toString(), '[2001:db8::2]:3479');
+
+      final v6Map = _stunRespV6(
+        tx,
+        InternetAddress('2001:db8:abcd::42').rawAddress,
+        5000,
+        xor: false,
+        other: 0x0005,
+      );
+      final pMapV6 = _D.parseBindingResponse(v6Map, tx);
+      expect(pMapV6?.mappedAddress?.ip, '2001:db8:abcd::42');
+      expect(pMapV6?.mappedAddress?.port, 5000);
+      expect(pMapV6?.otherAddress?.toString(), '[2001:db8::2]:3479');
+
+      // Truncated IPv6 attributes (declared attrLen < 20, or declared 20B cut off by packet end).
+      final truncV6ShortLen = Uint8List.fromList([
+        0x01, 0x01, 0x00, 0x10, 0x21, 0x12, 0xA4, 0x42, ...tx, //
+        0x00, 0x20, 0x00, 0x0C, 0x00, 0x02, 0x12, 0x34, 1, 2, 3, 4, 5, 6, 7, 8,
+      ]);
+      expect(_D.parseBindingResponse(truncV6ShortLen, tx), isNull);
+      final truncV6Oob = Uint8List.fromList([
+        0x01, 0x01, 0x00, 0x18, 0x21, 0x12, 0xA4, 0x42, ...tx, //
+        0x00, 0x01, 0x00, 0x14, 0x00, 0x02, 0x12, 0x34, 1, 2, 3, 4, 5, 6, 7, 8,
+      ]);
+      expect(_D.parseBindingResponse(truncV6Oob, tx), isNull);
+
+      // IPv6 bracketed & bare STUN/TURN endpoint parsing.
       final parsedV6 = _D.parseStunHostPort('[2001:db8::1]:3479');
       expect(parsedV6.host, '2001:db8::1');
       expect(parsedV6.port, 3479);
       expect(parsedV6.isIpv6Literal, isTrue);
       expect(_D.parseStunHostPort('[::1]').port, 3478);
+      expect(_D.parseStunHostPort('2001:db8::1').isIpv6Literal, isTrue);
 
-      // Live loopback IPv6 UDP TURN probe when host supports IPv6 loopback.
+      // Live loopback IPv6 UDP TURN probe returning real RFC 8489 family=0x02 IPv6 packet.
       try {
         final v6Srv = await RawDatagramSocket.bind(InternetAddress.loopbackIPv6, 0);
         addTearDown(v6Srv.close);
@@ -446,7 +522,11 @@ void main() {
           if (event != RawSocketEvent.read) return;
           final dg = v6Srv.receive();
           if (dg == null || dg.data.length < 20) return;
-          final reply = _stunResp(dg.data.sublist(8, 20), const [203, 0, 113, 11], dg.port);
+          final reply = _stunRespV6(
+            dg.data.sublist(8, 20),
+            InternetAddress.loopbackIPv6.rawAddress,
+            dg.port,
+          );
           v6Srv.send(reply, dg.address, dg.port);
         });
         final v6Turn = await _D().probeTurnEndpoint('turn:[::1]:${v6Srv.port}?transport=udp');

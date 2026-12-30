@@ -4,12 +4,12 @@
 
 ## 代码模块结构
 
-- `lib/models/`：数据模型与上游 YAML/JSON 序列化（`agent_profile.dart`、`signal_profile.dart`、`app_settings.dart`、`runtime_state.dart`、`issued_share_record.dart`）。
+- `lib/models/`：数据模型与上游 YAML/JSON 序列化（`agent_profile.dart`、`signal_profile.dart`、`app_settings.dart`、`runtime_state.dart`、`issued_share_record.dart`、`metrics_data.dart`）。
 - `lib/core/`：纯逻辑与无状态工具（`validators.dart`、`secret_utils.dart`、`log_line_parser.dart`、`proxy_templates.dart`、`i18n.dart`、`ui_scale.dart`、`format_utils.dart`）。
 - `lib/services/`：核心进程、存储、加密与系统集成层：
   - `process_supervisor.dart`（主库）+ `process_supervisor_helpers.dart` / `process_supervisor_lifecycle.dart`（Dart `part`，严格保持 `_sessions`、`_restartTimers`、`_redactor` 等并发与安全字段库私有）。
   - `config_repository.dart`（主库）+ `config_repository_secrets.dart` / `config_repository_transfer.dart`（Dart `part`，严格保持 `_protector`、`_canWrite`、`_activeSave` 库私有）。
-  - `config_crypto_service.dart`（`.enc.json` Argon2id + AES-256-GCM 加密迁移包）、`secret_protector.dart`（Windows DPAPI `crypt32.dll` FFI 保护器）、`binary_manager.dart`、`gateway_share_service.dart`、`diagnostic_service.dart`、`metrics_service.dart`、`single_instance_service.dart`、`autostart_service.dart`、`desktop_service.dart`、`update_service.dart`。
+  - `config_crypto_service.dart`（`.enc.json` Argon2id + AES-256-GCM 加密迁移包）、`secret_protector.dart`（Windows DPAPI `crypt32.dll` FFI 保护器）、`binary_manager.dart`、`gateway_share_service.dart`、`diagnostic_service.dart`（+ `diagnostic_stun_codec.dart` Dart `part` STUN 编解码）、`metrics_service.dart`、`single_instance_service.dart`、`autostart_service.dart`、`desktop_service.dart`、`update_service.dart`。
 - `lib/state/`：`app_state.dart` 统一桥接服务层与 UI 状态、日志节点选择兜底与待重启状态查询。
 - `lib/ui/`：模块化桌面界面，按功能域拆分为子组件（`main_window.dart` + `desktop_sidebar.dart`、`agents/`、`signal/`、`wizard/`、`share/`、`settings/`、`dashboard/`、`diagnostics/`、`logs/`、`common/`）；全仓文件选择调用统一收敛至 `lib/ui/common/safe_file_picker.dart`（`SafeFilePicker`），配合 `lib/main.dart` 在 macOS 启动时执行的 `FilePicker.skipEntitlementsChecks()` 防止临时签名崩溃及 Linux 缺少桌面门户崩溃。
 - `tool/`：零三方依赖的工程门禁脚本（`tool/check_repo_hygiene.dart` 与 `tool/check_coverage.dart`）。
@@ -25,7 +25,7 @@
   - **便携模式（`portable.flag`）**：写入相邻 `data/` 目录并有意以便携明文落盘（不绑定 Windows DPAPI 以便跨机拷贝，依赖宿主目录权限；POSIX 仍保持 `0600`）。
   - **加密迁移包（`.enc.json`）**：使用 **Argon2id（19,456 KiB / 2 iterations / parallelism 1）+ AES-256-GCM（带 AAD 绑定）**，支持安全跨机、跨操作系统迁移完整配置与凭据。
   - **导出边界**：默认 JSON / 上游 `agent.yaml` / `server.yaml` 导出自动剥离访客密码、集群密钥、TURN 密码、带账号的代理地址与自定义核心路径（`custom_binary_path`），保留非敏感目录/证书路径；显式选择明文含密导出时，POSIX 同样在写入内容前施加 `0600` 权限。
-  - **损坏/未知版本 Fail-Closed**：`ConfigRepository.init()` 遇到 JSON 损坏或未来 schema 版本时统一置 `_canWrite = false` 进入只读保护，不在启动时反复复制 `.unreadable-*` 文件，仅在用户于设置页显式调用 `resetUnreadableConfig()` 时备份并恢复写入。
+  - **损坏/未知版本 Fail-Closed**：`ConfigRepository.init()` 遇到 JSON 损坏或未来 schema 版本时统一置 `_canWrite = false` 进入只读保护，不在启动时反复复制 `.unreadable-*` 文件，仅在用户于设置页显式调用 `resetUnreadableConfig()` 或成功导入合法配置（`importFromFile()`）时备份原文件并恢复写入。
 - **单实例锁与三端原生生命周期**：`lib/main.dart` 先调用 `ConfigRepository.resolveDataDir()` 与 `SingleInstanceService.acquire(...)`，锁定成功后才执行 `configRepo.init()`。POSIX 单实例锁以 `FileMode.append` 打开后立即获取排他锁（`FileLock.exclusive`）再截断写入 PID，退出时解锁关闭句柄但**不删除锁文件 inode**，消除跨进程锁竞态。三端原生入口（`windows/runner/flutter_window.cpp`、`linux/runner/my_application.cc`、`macos/Runner/MainFlutterWindow.swift` 的 `hiddenWindowAtLaunch()`）均原生识别 `--minimized` 静默启动；`macos/Runner/AppDelegate.swift` 通过 `mainFlutterWindow?.makeKeyAndOrderFront` 处理 Dock 重开，并在 `applicationShouldTerminate` 中经 `MethodChannel` 触发 Flutter 侧 `shutdownAndExit()` 落盘并清理核心子进程。
 - **指标观测与表单校验**：Agent 由核心在回环接口分配指标端口，GUI 轮询 `/healthz` 与 `/metrics` 绘制近 40 次采样的实时 TX/RX 吞吐与并发流趋势。表单校验（`GatewayValidators`）与上游 v5.1.0 黄金向量（`test/fixtures/config_validation_vectors.json`）保持一致；`SignalServerConfig.toYamlString` 在 `dev: true` 模式下省略 `portal_origin` / `sandbox_origin` / `allow_same_site_sandbox`（与真实 `v5.1.0` `signal -check` 对齐），CLI 参数构造坚持 Fail-Closed，折叠进阶区通过 `maintainState: true` 与自动展开拦截冲突草稿。
 - **能力链接与本地信令**：能力链接通过核心 `-mint-link` 签发、`-revoke-cap` 吊销，GUI 只读解析核心 `<state_file>` 同步外部吊销状态并维护本地台账。本机 Signal 默认监听回环接口并启用 `-dev`，提供与上游对齐的 Caddy v2 / Nginx（`listen 443 ssl; http2 on;`）反代模板。

@@ -391,7 +391,6 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
     );
     state.lastError = notice;
     _log(state, '[GUI] $notice', sourceTag: profile.nodeId);
-    _stateChanges.add(id);
     _cancelPendingRestart(id);
     _restartTimers[id] = Timer(delay, () {
       _restartTimers.remove(id);
@@ -407,6 +406,7 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
       }
       unawaited(startAgent(latest, isAutoRestart: true));
     });
+    _stateChanges.add(id);
   }
 
   void _finishSession(_CoreSession session, String error) {

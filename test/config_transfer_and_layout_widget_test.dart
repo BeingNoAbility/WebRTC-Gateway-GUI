@@ -804,4 +804,129 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
     },
   );
+
+  testWidgets(
+    'showConfigExportDialog rejects non-file POSIX plaintext URI and zeroizes secrets on early unmount',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final appState = await createTestAppState();
+      addTearDown(appState.dispose);
+      AppI18n().setLocale('en');
+      appState.updateProfile(
+        appState.profiles.single.copyWith(accessSecret: 'super-secret-for-zeroize'),
+      );
+
+      final observer = _PopCaptureObserver();
+      late BuildContext hostCtx;
+      late StateSetter setHostState;
+      var mountHost = true;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [observer],
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (ctx, setState) {
+                setHostState = setState;
+                if (!mountHost) return const SizedBox.shrink();
+                return Builder(
+                  builder: (innerCtx) {
+                    hostCtx = innerCtx;
+                    return const SizedBox.shrink();
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      // 1. On POSIX, non-file URI for plaintext export fails loudly instead of 0-byte false success.
+      if (!Platform.isWindows) {
+        var chmodCalled = false;
+        var writeCalled = false;
+        final nonFileFuture = showConfigExportDialog(
+          hostCtx,
+          state: appState,
+          kind: ConfigExportKind.fullBundle,
+          applyPosixPermissions: (_) async {
+            chmodCalled = true;
+            return true;
+          },
+          writeSecretFile: (_, _) async {
+            writeCalled = true;
+          },
+          saveFile: ({required dialogTitle, required fileName, required bytes}) async =>
+              Uri.parse('content://portal/exported/$fileName'),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Plaintext with Credentials (High Risk)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(CheckboxListTile));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Continue & Save'));
+        await tester.pumpAndSettle();
+
+        expect(await nonFileFuture, isFalse);
+        expect(chmodCalled, isFalse);
+        expect(writeCalled, isFalse);
+        expect(find.textContaining('Failed to save exported file'), findsOneWidget);
+        expect(find.textContaining('non-file URI'), findsOneWidget);
+        expect(observer.lastPayload, isNotNull);
+        expect(observer.lastPayload!.bytes, isNotEmpty);
+        expect(observer.lastPayload!.bytes.every((b) => b == 0), isTrue);
+      }
+
+      // 2. If host context unmounts before the export dialog pops, plaintext bytes are still zeroized.
+      observer.lastPayload = null;
+      var saveCalled = false;
+      final unmountFuture = showConfigExportDialog(
+        hostCtx,
+        state: appState,
+        kind: ConfigExportKind.fullBundle,
+        saveFile: ({required dialogTitle, required fileName, required bytes}) async {
+          saveCalled = true;
+          return Uri.file('/tmp/$fileName');
+        },
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Plaintext with Credentials (High Risk)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+
+      // Unmount hostCtx while the modal dialog is still open on the root Navigator.
+      setHostState(() => mountHost = false);
+      await tester.pump();
+      expect(hostCtx.mounted, isFalse);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue & Save'));
+      await tester.pumpAndSettle();
+
+      expect(await unmountFuture, isFalse);
+      expect(saveCalled, isFalse);
+      expect(observer.lastPayload, isNotNull);
+      expect(observer.lastPayload!.bytes, isNotEmpty);
+      expect(observer.lastPayload!.bytes.every((b) => b == 0), isTrue);
+    },
+  );
+}
+
+class _PopCaptureObserver extends NavigatorObserver {
+  ConfigExportPayload? lastPayload;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    unawaited(
+      route.popped.then((Object? value) {
+        if (value is ConfigExportPayload) {
+          lastPayload = value;
+        }
+      }),
+    );
+  }
 }

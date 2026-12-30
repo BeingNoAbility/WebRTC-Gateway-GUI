@@ -221,9 +221,13 @@ extension _ConfigRepositoryTransfer on ConfigRepository {
     }
 
     SignalServerConfig parseUpstreamSignal(Map<String, dynamic> map) {
+      final rawAutoStart = map['auto_start'];
+      if (rawAutoStart != null && rawAutoStart is! bool) {
+        throw const FormatException('auto_start must be a boolean.');
+      }
       final result = SignalServerConfig.fromUpstreamMap(map);
-      if (map['auto_start'] is bool) {
-        result.autoStart = map['auto_start'] as bool;
+      if (rawAutoStart is bool) {
+        result.autoStart = rawAutoStart;
       }
       if (!result.allowAnonymousAgents && !map.containsKey('signal_secret')) {
         result.signalSecret = _signalConfig.signalSecret;

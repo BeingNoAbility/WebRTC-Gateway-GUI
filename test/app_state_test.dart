@@ -12,6 +12,7 @@ import 'package:webrtc_gateway_gui/models/issued_share_record.dart';
 import 'package:webrtc_gateway_gui/models/metrics_data.dart';
 import 'package:webrtc_gateway_gui/models/runtime_state.dart';
 import 'package:webrtc_gateway_gui/models/signal_profile.dart';
+import 'package:webrtc_gateway_gui/services/autostart_service.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
 import 'package:webrtc_gateway_gui/services/config_crypto_service.dart';
 import 'package:webrtc_gateway_gui/services/config_repository.dart';
@@ -611,8 +612,7 @@ void main() {
     });
 
     test('setStartOnBoot toggles Linux autostart entry cleanly without residue', () async {
-      final home = Platform.environment['HOME'] ?? '';
-      final autostartDir = Directory(p.join(home, '.config', 'autostart'));
+      final autostartDir = AutostartService.resolveLinuxAutostartDir()!;
       final desktopFile = File(p.join(autostartDir.path, 'webrtc-gateway-gui.desktop'));
       final dirExisted = await autostartDir.exists();
       final prevContent = await desktopFile.exists() ? await desktopFile.readAsString() : null;

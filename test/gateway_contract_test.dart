@@ -339,103 +339,107 @@ webrtc_gateway_ratelimit_rejected_total 4
       expect(targetAgentArgs, containsAll(['-sni', 'backend.local', '-insecure-target']));
     });
 
-    test('real v5.1.0 signal & agent binaries accept exported YAML matrix via -check', () async {
-      final ext = Platform.isWindows ? '.exe' : '';
-      final signalBin = File(p.join(Directory.current.path, 'bin', 'signal$ext'));
-      final agentBin = File(p.join(Directory.current.path, 'bin', 'agent$ext'));
-      if (!signalBin.existsSync() || !agentBin.existsSync()) return;
+    final ext = Platform.isWindows ? '.exe' : '';
+    final signalBin = File(p.join(Directory.current.path, 'bin', 'signal$ext'));
+    final agentBin = File(p.join(Directory.current.path, 'bin', 'agent$ext'));
+    test(
+      'real v5.1.0 signal & agent binaries accept exported YAML matrix via -check',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('gw_yaml_check_matrix_');
+        addTearDown(() => dir.delete(recursive: true));
 
-      final dir = await Directory.systemTemp.createTemp('gw_yaml_check_matrix_');
-      addTearDown(() => dir.delete(recursive: true));
+        final sampleFile = File(p.join(dir.path, 'sample.txt'))..writeAsStringSync('ok');
+        final boundKeys = p.join(dir.path, 'bound-keys.json');
 
-      final sampleFile = File(p.join(dir.path, 'sample.txt'))..writeAsStringSync('ok');
-      final boundKeys = p.join(dir.path, 'bound-keys.json');
+        Future<void> runCheck(File bin, String name, String yaml) async {
+          final cfg = File(p.join(dir.path, '$name.yaml'))..writeAsStringSync(yaml);
+          final res = await Process.run(bin.path, ['-config', cfg.path, '-check']);
+          expect(
+            res.exitCode,
+            0,
+            reason: '$name -check failed (exit ${res.exitCode}):\n${res.stderr}\nYAML:\n$yaml',
+          );
+        }
 
-      Future<void> runCheck(File bin, String name, String yaml) async {
-        final cfg = File(p.join(dir.path, '$name.yaml'))..writeAsStringSync(yaml);
-        final res = await Process.run(bin.path, ['-config', cfg.path, '-check']);
-        expect(
-          res.exitCode,
-          0,
-          reason: '$name -check failed (exit ${res.exitCode}):\n${res.stderr}\nYAML:\n$yaml',
+        // Signal dev mode with stale prod origins in draft must pass real signal -check.
+        await runCheck(
+          signalBin,
+          'signal_dev',
+          SignalServerConfig(
+            addr: '127.0.0.1:8888',
+            dev: true,
+            portalOrigin: 'https://portal.example.com',
+            sandboxOrigin: 'https://*.sandbox.example.net',
+            allowSameSiteSandbox: true,
+            signalSecret: '0123456789abcdef',
+            boundKeysFile: boundKeys,
+          ).toYamlString(includeSecrets: true),
         );
-      }
 
-      // Signal dev mode with stale prod origins in draft must pass real signal -check.
-      await runCheck(
-        signalBin,
-        'signal_dev',
-        SignalServerConfig(
-          addr: '127.0.0.1:8888',
-          dev: true,
-          portalOrigin: 'https://portal.example.com',
-          sandboxOrigin: 'https://*.sandbox.example.net',
-          allowSameSiteSandbox: true,
-          signalSecret: '0123456789abcdef',
-          boundKeysFile: boundKeys,
-        ).toYamlString(includeSecrets: true),
-      );
+        // Signal prod mode with explicit cross-site origins.
+        await runCheck(
+          signalBin,
+          'signal_prod',
+          SignalServerConfig(
+            addr: '127.0.0.1:8888',
+            dev: false,
+            portalOrigin: 'https://portal.example.com',
+            sandboxOrigin: 'https://*.sandbox.example.net',
+            signalSecret: '0123456789abcdef',
+            boundKeysFile: boundKeys,
+          ).toYamlString(includeSecrets: true),
+        );
 
-      // Signal prod mode with explicit cross-site origins.
-      await runCheck(
-        signalBin,
-        'signal_prod',
-        SignalServerConfig(
-          addr: '127.0.0.1:8888',
-          dev: false,
-          portalOrigin: 'https://portal.example.com',
-          sandboxOrigin: 'https://*.sandbox.example.net',
-          signalSecret: '0123456789abcdef',
-          boundKeysFile: boundKeys,
-        ).toYamlString(includeSecrets: true),
-      );
-
-      // Agent target, dir, and file modes.
-      await runCheck(
-        agentBin,
-        'agent_target',
-        AgentProfile(
-          id: 't1',
-          name: 'T1',
-          nodeId: 'check-target',
-          mode: TunnelMode.target,
-          target: 'http://127.0.0.1:8080',
-          signalUrl: 'ws://127.0.0.1:8888/ws',
-          allowInsecureSignal: true,
-          accessSecret: 'visitor-pass-1234',
-          ephemeralIdentity: true,
-        ).toYamlString(includeSecrets: true),
-      );
-      await runCheck(
-        agentBin,
-        'agent_dir',
-        AgentProfile(
-          id: 'd1',
-          name: 'D1',
-          nodeId: 'check-dir',
-          mode: TunnelMode.dir,
-          dirPath: dir.path,
-          signalUrl: 'ws://127.0.0.1:8888/ws',
-          allowInsecureSignal: true,
-          accessSecret: 'visitor-pass-1234',
-          ephemeralIdentity: true,
-        ).toYamlString(includeSecrets: true),
-      );
-      await runCheck(
-        agentBin,
-        'agent_file',
-        AgentProfile(
-          id: 'f1',
-          name: 'F1',
-          nodeId: 'check-file',
-          mode: TunnelMode.file,
-          filePath: sampleFile.path,
-          signalUrl: 'ws://127.0.0.1:8888/ws',
-          allowInsecureSignal: true,
-          allowPublic: true,
-          ephemeralIdentity: true,
-        ).toYamlString(includeSecrets: true),
-      );
-    });
+        // Agent target, dir, and file modes.
+        await runCheck(
+          agentBin,
+          'agent_target',
+          AgentProfile(
+            id: 't1',
+            name: 'T1',
+            nodeId: 'check-target',
+            mode: TunnelMode.target,
+            target: 'http://127.0.0.1:8080',
+            signalUrl: 'ws://127.0.0.1:8888/ws',
+            allowInsecureSignal: true,
+            accessSecret: 'visitor-pass-1234',
+            ephemeralIdentity: true,
+          ).toYamlString(includeSecrets: true),
+        );
+        await runCheck(
+          agentBin,
+          'agent_dir',
+          AgentProfile(
+            id: 'd1',
+            name: 'D1',
+            nodeId: 'check-dir',
+            mode: TunnelMode.dir,
+            dirPath: dir.path,
+            signalUrl: 'ws://127.0.0.1:8888/ws',
+            allowInsecureSignal: true,
+            accessSecret: 'visitor-pass-1234',
+            ephemeralIdentity: true,
+          ).toYamlString(includeSecrets: true),
+        );
+        await runCheck(
+          agentBin,
+          'agent_file',
+          AgentProfile(
+            id: 'f1',
+            name: 'F1',
+            nodeId: 'check-file',
+            mode: TunnelMode.file,
+            filePath: sampleFile.path,
+            signalUrl: 'ws://127.0.0.1:8888/ws',
+            allowInsecureSignal: true,
+            allowPublic: true,
+            ephemeralIdentity: true,
+          ).toYamlString(includeSecrets: true),
+        );
+      },
+      skip: !signalBin.existsSync() || !agentBin.existsSync()
+          ? 'Requires compiled v5.1.0 binaries under bin/signal$ext and bin/agent$ext'
+          : null,
+    );
   });
 }

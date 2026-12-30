@@ -165,6 +165,39 @@ end_of_record
       expect(res.exitCode, 1);
       expect('${res.stderr}', contains('LCOV file not found'));
     });
+
+    test('normalizes LCOV SF paths containing /var/lib/ parent directories', () async {
+      writeLines('lib/models/m.dart', 5);
+      writeLines('lib/core/c.dart', 5);
+      writeLines('lib/services/s.dart', 5);
+      writeLines('lib/state/st.dart', 5);
+      writeLines('lib/ui/u.dart', 5);
+
+      final lcovPath = p.join(tempDir.path, 'lcov.info');
+      File(lcovPath).writeAsStringSync(
+        buildLcov({
+          '/var/lib/runner/work/repo/lib/models/m.dart': (hit: 9, found: 10),
+          '/var/lib/buildkite/lib/work/lib/core/c.dart': (hit: 17, found: 20),
+          r'C:\var\lib\runner\repo\lib\services\s.dart': (hit: 16, found: 20),
+          '/var/lib/ci/lib/state/st.dart': (hit: 8, found: 10),
+          '/var/lib/runner/symlinked/lib/ui/u.dart': (hit: 13, found: 20),
+        }),
+      );
+
+      final res = await Process.run('dart', [
+        'run',
+        'tool/check_coverage.dart',
+        '--root',
+        tempDir.path,
+        '--lcov',
+        lcovPath,
+        '--platform',
+        'linux',
+      ]);
+      expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
+      expect('${res.stdout}', contains('0 invisible'));
+      expect('${res.stdout}', contains('[PASS] overall'));
+    });
   });
 
   group('tool/check_repo_hygiene.dart', () {

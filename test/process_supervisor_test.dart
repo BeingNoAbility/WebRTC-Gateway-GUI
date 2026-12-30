@@ -995,7 +995,7 @@ exit 1
     final supB = ProcessSupervisor(
       manager,
       dataDirectory: dir.path,
-      restartBackoffs: const [Duration(milliseconds: 120)],
+      restartBackoffs: const [Duration(milliseconds: 450)],
       resolveLatestProfile: (id) => liveProfiles[id],
     );
     addTearDown(supB.dispose);
@@ -1009,7 +1009,11 @@ exit 1
 
     // Simulate deleting the profile while the backoff timer is armed.
     liveProfiles.remove(profileB.id);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+    final clearDeadlineB = DateTime.now().add(const Duration(seconds: 3));
+    while (supB.hasPendingRestart(profileB.id) && DateTime.now().isBefore(clearDeadlineB)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
 
     expect(supB.hasPendingRestart(profileB.id), isFalse);
     expect(supB.isRunning(profileB.id), isFalse);

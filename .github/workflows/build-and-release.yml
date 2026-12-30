@@ -229,7 +229,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          output=$(flutter test --no-pub --plain-name "WindowsDpapiProtector real crypt32.dll" -r expanded)
+          output=$(flutter test --no-pub --plain-name "WindowsDpapiProtector real crypt32.dll" -r expanded test/dpapi_storage_test.dart)
           printf '%s\n' "$output"
           if ! printf '%s\n' "$output" | grep -qE '\+[1-9][0-9]*: All tests passed!'; then
             echo "Expected WindowsDpapiProtector real crypt32.dll test to execute and pass (not skip)!" >&2

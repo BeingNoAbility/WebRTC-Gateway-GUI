@@ -192,7 +192,7 @@ Map<String, ({int hit, int found})> _parseLcov(File lcovFile, Directory rootDir)
       var sf = _normalizePath(line.substring(3).trim());
       if (sf.startsWith(rootPrefix)) sf = sf.substring(rootPrefix.length);
       if (sf.startsWith('./')) sf = sf.substring(2);
-      final libIdx = sf.indexOf('/lib/');
+      final libIdx = sf.lastIndexOf('/lib/');
       if (!sf.startsWith('lib/') && libIdx >= 0) {
         sf = sf.substring(libIdx + 1);
       }

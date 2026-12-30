@@ -44,8 +44,9 @@ class AppDelegate: FlutterAppDelegate {
       sender.reply(toApplicationShouldTerminate: true)
     }
 
-    // Failsafe timeout so macOS termination/logout can never hang indefinitely.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+    // Failsafe timeout so macOS termination/logout can never hang indefinitely,
+    // while still covering core 6s SIGKILL escalation + output drain + config flush.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) {
       finishTerminate()
     }
 

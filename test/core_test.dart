@@ -70,6 +70,19 @@ void main() {
         'signal_secret': 'cluster-test-secret',
       });
       expect(imported.portalWebUrl, imported.portalOrigin);
+      final devWithStaleOrigin = SignalServerConfig(
+        addr: '0.0.0.0:8888',
+        dev: true,
+        portalOrigin: 'https://stale.example.com',
+      );
+      expect(devWithStaleOrigin.portalWebUrl, 'http://127.0.0.1:8888');
+      final devTlsWithStaleOrigin = SignalServerConfig(
+        addr: '127.0.0.1:8443',
+        dev: true,
+        tlsAuto: true,
+        portalOrigin: 'https://stale.example.com',
+      );
+      expect(devTlsWithStaleOrigin.portalWebUrl, 'https://127.0.0.1:8443');
       final yaml = loadYaml(imported.toYamlString()) as YamlMap;
       expect(yaml['sandbox_origin'], imported.sandboxOrigin);
       expect(yaml['static_dir'], imported.staticDir);
@@ -303,10 +316,19 @@ void main() {
           }
         }
 
-        // Single-signal JSON rejects unknown keys while permitting auto_start.
+        // Single-signal JSON rejects unknown keys and non-boolean auto_start while permitting bool.
         final rogueSignal = File(p.join(tempDir.path, 'rogue_signal.json'));
         await rogueSignal.writeAsString(jsonEncode({'addr': '127.0.0.1:8888', 'rogue_key': true}));
         await expectLater(repo.importFromFile(rogueSignal.path), throwsFormatException);
+
+        for (final badAutoStart in <Object>['yes', 1]) {
+          final badAutoSignal = File(p.join(tempDir.path, 'bad_auto_signal.json'));
+          await badAutoSignal.writeAsString(
+            jsonEncode({'addr': '127.0.0.1:8889', 'dev': true, 'auto_start': badAutoStart}),
+          );
+          await expectLater(repo.importFromFile(badAutoSignal.path), throwsFormatException);
+        }
+        expect(repo.signalConfig.addr, '127.0.0.1:8888');
 
         final validSignal = File(p.join(tempDir.path, 'valid_signal.json'));
         await validSignal.writeAsString(

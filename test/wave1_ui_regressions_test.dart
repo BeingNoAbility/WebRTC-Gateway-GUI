@@ -59,6 +59,9 @@ class _Wave1Supervisor extends ProcessSupervisor {
   final List<String> stoppedAgentIds = [];
   int startSignalCalls = 0;
   bool shutdownCalled = false;
+  int shutdownCallCount = 0;
+  Completer<void>? shutdownGate;
+  bool throwOnNextShutdown = false;
 
   _Wave1Supervisor(super.binaryManager);
 
@@ -91,7 +94,16 @@ class _Wave1Supervisor extends ProcessSupervisor {
 
   @override
   Future<void> shutdown() async {
+    shutdownCallCount++;
     shutdownCalled = true;
+    if (throwOnNextShutdown) {
+      throwOnNextShutdown = false;
+      throw StateError('simulated shutdown failure');
+    }
+    final gate = shutdownGate;
+    if (gate != null) {
+      await gate.future;
+    }
   }
 }
 
@@ -150,13 +162,13 @@ void main() {
       final picked = await SafeFilePicker.pickFiles(context: hostCtx);
       expect(picked.single.name, 'demo.json');
       final dir = await SafeFilePicker.pickDirectory(context: hostCtx);
-      expect(dir?.toFilePath(), '/tmp/demo/');
+      expect(dir, Uri.directory('/tmp/demo'));
       final saved = await SafeFilePicker.saveFile(
         context: hostCtx,
         fileName: 'out.log',
         bytes: Uint8List.fromList([1, 2, 3]),
       );
-      expect(saved?.toFilePath(), '/tmp/out.log');
+      expect(saved, Uri.file('/tmp/out.log'));
 
       // 2. Failure paths catch exceptions and surface actionable SnackBar
       SafeFilePicker.pickFilesOverride = ({dialogTitle, type = FileType.any, allowedExtensions}) =>
@@ -454,6 +466,166 @@ void main() {
         expect(beforeExitCalled, isTrue);
         expect(trayDestroyed, isTrue);
         expect(windowDestroyed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'init(startMinimized: false) still shows and focuses window when setPreventClose throws',
+      (WidgetTester tester) async {
+        const trayChannel = MethodChannel('tray_manager');
+        const windowChannel = MethodChannel('window_manager');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+        var setPreventCloseCalled = false;
+        var showCalls = 0;
+        var focusCalls = 0;
+        var hideCalls = 0;
+
+        messenger.setMockMethodCallHandler(windowChannel, (call) async {
+          switch (call.method) {
+            case 'setPreventClose':
+              setPreventCloseCalled = true;
+              throw PlatformException(code: 'WM_ERR', message: 'setPreventClose failed');
+            case 'show':
+              showCalls++;
+              return null;
+            case 'focus':
+              focusCalls++;
+              return null;
+            case 'hide':
+              hideCalls++;
+              return null;
+            case 'isFullScreen':
+            case 'isMaximized':
+            case 'isMinimized':
+              return false;
+            case 'getBounds':
+              return {'x': 0.0, 'y': 0.0, 'width': 1160.0, 'height': 720.0};
+            default:
+              return null;
+          }
+        });
+        messenger.setMockMethodCallHandler(trayChannel, (_) async => true);
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(trayChannel, null);
+          messenger.setMockMethodCallHandler(windowChannel, null);
+        });
+
+        final env = await _createWave1State();
+        addTearDown(env.state.dispose);
+        env.state.appSettings
+          ..windowX = 100
+          ..windowY = 100;
+        final desktop = DesktopService(env.state);
+        addTearDown(desktop.dispose);
+
+        await desktop.init(startMinimized: false);
+        await tester.pump();
+
+        expect(setPreventCloseCalled, isTrue);
+        expect(showCalls, 1);
+        expect(focusCalls, 1);
+        expect(hideCalls, 0);
+        expect(env.state.isWindowVisible, isTrue);
+      },
+    );
+
+    testWidgets(
+      'concurrent requestTerminate awaits in-flight shutdownAndExit cleanup and retries after failure',
+      (WidgetTester tester) async {
+        const trayChannel = MethodChannel('tray_manager');
+        const windowChannel = MethodChannel('window_manager');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+        var showCalls = 0;
+        var trayDestroyCalls = 0;
+        var windowDestroyCalls = 0;
+
+        messenger.setMockMethodCallHandler(windowChannel, (call) async {
+          switch (call.method) {
+            case 'isMinimized':
+              return false;
+            case 'show':
+              showCalls++;
+              return null;
+            case 'destroy':
+              windowDestroyCalls++;
+              return null;
+            default:
+              return null;
+          }
+        });
+        messenger.setMockMethodCallHandler(trayChannel, (call) async {
+          if (call.method == 'destroy') {
+            trayDestroyCalls++;
+          }
+          return true;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(trayChannel, null);
+          messenger.setMockMethodCallHandler(windowChannel, null);
+        });
+
+        final env = await _createWave1State();
+        addTearDown(env.state.dispose);
+
+        var beforeExitCalls = 0;
+        final desktop = DesktopService(env.state)
+          ..onBeforeExit = () async {
+            beforeExitCalls++;
+          };
+        addTearDown(desktop.dispose);
+
+        // 1. Failure resets _shutdownCleanupFuture, restores window for terminateProcess: true,
+        //    and allows subsequent retry.
+        env.supervisor.throwOnNextShutdown = true;
+        await desktop.shutdownAndExit(terminateProcess: true);
+        expect(env.supervisor.shutdownCallCount, 1);
+        expect(showCalls, 1);
+        expect(beforeExitCalls, 0);
+        expect(trayDestroyCalls, 0);
+        expect(windowDestroyCalls, 0);
+
+        // 2. In-flight shutdownAndExit blocks concurrent requestTerminate until cleanup finishes.
+        final gate = Completer<void>();
+        env.supervisor.shutdownGate = gate;
+
+        var firstDone = false;
+        final firstExit = desktop.shutdownAndExit(terminateProcess: false).then((_) {
+          firstDone = true;
+        });
+        await tester.pump();
+        expect(env.supervisor.shutdownCallCount, 2);
+        expect(firstDone, isFalse);
+
+        var terminateDone = false;
+        Object? terminateResult;
+        final terminateFuture = desktop
+            .handleLifecycleCall(const MethodCall('requestTerminate'))
+            .then((res) {
+              terminateResult = res;
+              terminateDone = true;
+            });
+
+        // Must NOT return early at 0ms while shutdownForExit is still running.
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump();
+        expect(terminateDone, isFalse);
+        expect(firstDone, isFalse);
+        expect(env.supervisor.shutdownCallCount, 2);
+        expect(beforeExitCalls, 0);
+        expect(trayDestroyCalls, 0);
+
+        gate.complete();
+        await firstExit;
+        await terminateFuture;
+        expect(firstDone, isTrue);
+        expect(terminateDone, isTrue);
+        expect(terminateResult, isTrue);
+        expect(env.supervisor.shutdownCallCount, 2);
+        expect(beforeExitCalls, 1);
+        expect(trayDestroyCalls, 1);
+        expect(windowDestroyCalls, 0);
       },
     );
   });

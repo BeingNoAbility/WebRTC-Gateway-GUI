@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:webrtc_gateway_gui/core/i18n.dart';
 import 'package:webrtc_gateway_gui/services/binary_manager.dart';
 import 'package:webrtc_gateway_gui/services/update_service.dart';
@@ -54,13 +55,70 @@ void main() {
       },
     );
 
-    test('CI workflow enforces top-level read-only permissions and persist-credentials: false', () {
-      final workflow = File('.github/workflows/build-and-release.yml').readAsStringSync();
-      expect(
-        RegExp(r'^permissions:\s*\n\s+contents:\s*read\b', multiLine: true).hasMatch(workflow),
-        isTrue,
-      );
-      expect(workflow, contains('persist-credentials: false'));
+    test('all CI workflows enforce top-level read-only permissions and persist-credentials: false on every checkout step', () {
+      final workflowDir = Directory('.github/workflows');
+      expect(workflowDir.existsSync(), isTrue);
+      final files =
+          workflowDir
+              .listSync()
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.yml') || f.path.endsWith('.yaml'))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      expect(files, isNotEmpty);
+
+      var totalCheckouts = 0;
+      for (final file in files) {
+        final content = file.readAsStringSync();
+        final doc = loadYaml(content) as YamlMap;
+        final Object? permissions = doc['permissions'];
+        if (permissions is! YamlMap) {
+          fail('${file.path} must declare top-level permissions');
+        }
+        expect(
+          permissions['contents'],
+          equals('read'),
+          reason: '${file.path} must set top-level permissions.contents: read',
+        );
+        for (final entry in permissions.entries) {
+          expect(
+            entry.value,
+            anyOf(equals('read'), equals('none')),
+            reason:
+                '${file.path} top-level permission ${entry.key} must be read or none, got ${entry.value}',
+          );
+        }
+
+        final audit = _auditWorkflowCheckouts(content, file.path);
+        expect(audit.violations, isEmpty, reason: audit.violations.join('\n'));
+        totalCheckouts += audit.checkoutCount;
+      }
+      expect(totalCheckouts, greaterThan(0));
+
+      // Self-check: ensure any checkout step omitting persist-credentials: false is caught.
+      final missingAudit = _auditWorkflowCheckouts('''
+jobs:
+  first:
+    steps:
+      - name: Safe checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+  second:
+    steps:
+      - name: Unsafe checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+  third:
+    steps:
+      - name: Explicit true checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: true
+''', 'synthetic.yml');
+      expect(missingAudit.checkoutCount, 3);
+      expect(missingAudit.violations, hasLength(2));
+      expect(missingAudit.violations[0], contains('second'));
+      expect(missingAudit.violations[1], contains('third'));
     });
 
     test('AppI18n zh and en translation tables have symmetric non-empty keys', () {
@@ -118,11 +176,16 @@ void main() {
         expect(decoded[section], isA<Map<String, dynamic>>(), reason: 'Missing section $section');
       }
 
-      final upstreamFile = File(
-        '/home/agent/webrtc-gateway/test/fixtures/config_validation_vectors.json',
-      );
-      if (upstreamFile.existsSync()) {
-        expect(localBytes, equals(upstreamFile.readAsBytesSync()));
+      final envUpstreamDir = Platform.environment['WEBRTC_GATEWAY_UPSTREAM_DIR']?.trim();
+      final upstreamDir = envUpstreamDir != null && envUpstreamDir.isNotEmpty
+          ? Directory(envUpstreamDir)
+          : Directory(p.join('..', 'webrtc-gateway'));
+      final upstreamBytes = _readPinnedUpstreamVectors(upstreamDir);
+      if (upstreamBytes != null) {
+        expect(
+          utf8.decode(localBytes).replaceAll('\r\n', '\n'),
+          equals(utf8.decode(upstreamBytes).replaceAll('\r\n', '\n')),
+        );
       }
     });
 
@@ -185,9 +248,16 @@ void main() {
       expect(shas, isNotEmpty);
     });
 
-    test('CI macOS release signing applies Release.entitlements and the file exists', () {
+    test('CI macOS release signing applies Release.entitlements with app-sandbox disabled', () {
       final entitlements = File('macos/Runner/Release.entitlements');
       expect(entitlements.existsSync(), isTrue);
+      final entitlementsXml = entitlements.readAsStringSync();
+      expect(
+        RegExp(r'<key>com\.apple\.security\.app-sandbox</key>\s*<false\s*/>')
+            .hasMatch(entitlementsXml),
+        isTrue,
+        reason: 'macos/Runner/Release.entitlements must declare com.apple.security.app-sandbox as <false/>',
+      );
       final workflow = File('.github/workflows/build-and-release.yml').readAsStringSync();
       expect(
         workflow,
@@ -276,8 +346,194 @@ void main() {
       expect(windowsRunner.existsSync(), isTrue);
       expect(windowsRunner.readAsStringSync(), contains('--minimized'));
     });
+
+    test('_stripDartComments preserves code after string URLs and strips nested comments', () {
+      const sample = '''
+final u1 = 'https://example.com'; FilePicker.platform.pickFiles(); // trailing comment
+final u2 = "https://example.com /* not comment */"; FilePicker.platform;
+final u3 = \'\'\'line1 // keep
+/* keep */\'\'\'; FilePicker.platform;
+final u4 = """line1 // keep
+/* keep */"""; FilePicker.platform;
+final r1 = r'https://raw\\'; FilePicker.platform;
+final r2 = r"/* raw */"; FilePicker.platform;
+final r3 = r\'\'\'// raw\'\'\'; FilePicker.platform;
+final r4 = r"""/* raw */"""; FilePicker.platform;
+final esc = 'it\\'s // still string'; FilePicker.platform;
+final interp = 'pre \${/* drop */ FilePicker.platform} // keep' // drop end
+/* outer /* nested */ FilePicker.platform */ final kept = 1;
+''';
+      final stripped = _stripDartComments(sample);
+      expect(stripped, isNot(contains('trailing comment')));
+      expect(stripped, isNot(contains('drop end')));
+      expect(stripped, isNot(contains('/* drop */')));
+      expect(stripped, isNot(contains('/* nested */')));
+      expect(stripped, contains('final kept = 1;'));
+      expect(RegExp(r'\bFilePicker\.').allMatches(stripped).length, 10);
+    });
   });
 }
 
-String _stripDartComments(String src) =>
-    src.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), ' ').replaceAll(RegExp(r'//[^\n]*'), ' ');
+({int checkoutCount, List<String> violations}) _auditWorkflowCheckouts(
+  String yamlContent,
+  String sourceName,
+) {
+  final Object? doc = loadYaml(yamlContent);
+  if (doc is! YamlMap) {
+    return (checkoutCount: 0, violations: ['$sourceName: root YAML document is not a map']);
+  }
+  final Object? jobs = doc['jobs'];
+  if (jobs is! YamlMap) {
+    return (checkoutCount: 0, violations: ['$sourceName: missing jobs map']);
+  }
+  var checkoutCount = 0;
+  final violations = <String>[];
+  for (final jobEntry in jobs.entries) {
+    final jobName = '${jobEntry.key}';
+    final Object? job = jobEntry.value;
+    if (job is! YamlMap) continue;
+    final Object? steps = job['steps'];
+    if (steps is! YamlList) continue;
+    for (var i = 0; i < steps.length; i++) {
+      final Object? step = steps[i];
+      if (step is! YamlMap) continue;
+      final Object? uses = step['uses'];
+      if (uses is! String) continue;
+      final trimmedUses = uses.trim();
+      if (!trimmedUses.startsWith('actions/checkout@') && trimmedUses != 'actions/checkout') {
+        continue;
+      }
+      checkoutCount++;
+      final Object? withMap = step['with'];
+      final Object? persist = withMap is YamlMap ? withMap['persist-credentials'] : null;
+      if (persist is! bool || persist) {
+        final stepName = step['name'] is String ? ' ("${step['name']}")' : '';
+        violations.add(
+          '$sourceName job "$jobName" step #${i + 1}$stepName ($trimmedUses) '
+          'must explicitly set with.persist-credentials: false',
+        );
+      }
+    }
+  }
+  return (checkoutCount: checkoutCount, violations: violations);
+}
+
+List<int>? _readPinnedUpstreamVectors(Directory upstreamDir) {
+  if (!upstreamDir.existsSync()) return null;
+  final isGitRepo =
+      Directory(p.join(upstreamDir.path, '.git')).existsSync() ||
+      File(p.join(upstreamDir.path, '.git')).existsSync();
+  if (isGitRepo) {
+    try {
+      final result = Process.runSync('git', [
+        '-C',
+        upstreamDir.path,
+        'show',
+        '${BinaryManager.supportedReleaseTag}:test/fixtures/config_validation_vectors.json',
+      ], stdoutEncoding: null);
+      final Object? stdoutBytes = result.stdout;
+      if (result.exitCode == 0 && stdoutBytes is List<int>) {
+        return stdoutBytes;
+      }
+    } on ProcessException {
+      return null;
+    }
+    return null;
+  }
+  final upstreamFile = File(
+    p.join(upstreamDir.path, 'test', 'fixtures', 'config_validation_vectors.json'),
+  );
+  return upstreamFile.existsSync() ? upstreamFile.readAsBytesSync() : null;
+}
+
+final _dartIdentCharRe = RegExp(r'[A-Za-z0-9_$]');
+
+String? _matchStringDelim(String src, int index) {
+  for (final delim in const ["'''", '"""', "'", '"']) {
+    if (src.startsWith(delim, index)) return delim;
+  }
+  return null;
+}
+
+String _stripDartComments(String src) {
+  final out = StringBuffer();
+  final stack = <({String delim, bool raw, int interpDepth})>[];
+  var i = 0;
+
+  while (i < src.length) {
+    if (stack.isNotEmpty && stack.last.interpDepth == 0) {
+      final top = stack.last;
+      if (src.startsWith(top.delim, i)) {
+        out.write(top.delim);
+        i += top.delim.length;
+        stack.removeLast();
+      } else if (!top.raw && src.codeUnitAt(i) == 0x5C && i + 1 < src.length) {
+        out.writeCharCode(src.codeUnitAt(i++));
+        out.writeCharCode(src.codeUnitAt(i++));
+      } else if (!top.raw && src.startsWith(r'${', i)) {
+        out.write(r'${');
+        i += 2;
+        stack[stack.length - 1] = (delim: top.delim, raw: top.raw, interpDepth: 1);
+      } else {
+        out.writeCharCode(src.codeUnitAt(i++));
+      }
+      continue;
+    }
+
+    if (src.startsWith('//', i)) {
+      out.write(' ');
+      i += 2;
+      while (i < src.length && src.codeUnitAt(i) != 0x0A) {
+        i++;
+      }
+    } else if (src.startsWith('/*', i)) {
+      out.write(' ');
+      i += 2;
+      var depth = 1;
+      while (i < src.length && depth > 0) {
+        if (src.startsWith('/*', i)) {
+          depth++;
+          i += 2;
+        } else if (src.startsWith('*/', i)) {
+          depth--;
+          i += 2;
+        } else {
+          if (src.codeUnitAt(i) == 0x0A) out.writeCharCode(0x0A);
+          i++;
+        }
+      }
+    } else {
+      final c = src.codeUnitAt(i);
+      final isRawPrefix = c == 0x72 && (i == 0 || !_dartIdentCharRe.hasMatch(src[i - 1]));
+      final rawDelim = isRawPrefix ? _matchStringDelim(src, i + 1) : null;
+      final delim = rawDelim ?? _matchStringDelim(src, i);
+      if (delim != null) {
+        if (rawDelim != null) {
+          out.writeCharCode(src.codeUnitAt(i++));
+        }
+        out.write(delim);
+        i += delim.length;
+        stack.add((delim: delim, raw: rawDelim != null, interpDepth: 0));
+      } else if (stack.isNotEmpty && stack.last.interpDepth > 0) {
+        final top = stack.last;
+        if (c == 0x7B) {
+          stack[stack.length - 1] = (
+            delim: top.delim,
+            raw: top.raw,
+            interpDepth: top.interpDepth + 1,
+          );
+        } else if (c == 0x7D) {
+          stack[stack.length - 1] = (
+            delim: top.delim,
+            raw: top.raw,
+            interpDepth: top.interpDepth - 1,
+          );
+        }
+        out.writeCharCode(src.codeUnitAt(i++));
+      } else {
+        out.writeCharCode(src.codeUnitAt(i++));
+      }
+    }
+  }
+  return out.toString();
+}

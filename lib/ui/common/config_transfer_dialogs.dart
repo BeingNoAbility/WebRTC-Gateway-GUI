@@ -59,23 +59,24 @@ Future<bool> showConfigExportDialog(
       kdfParams: kdfParams,
     ),
   );
-  if (payload == null || !context.mounted) return false;
-
-  final saver =
-      saveFile ??
-      ({required dialogTitle, required fileName, required bytes}) => SafeFilePicker.saveFile(
-        dialogTitle: dialogTitle,
-        fileName: fileName,
-        bytes: bytes,
-        rethrowOnError: true,
-      );
-  final isPlaintextPosix =
-      !Platform.isWindows && payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets;
+  if (payload == null) return false;
 
   Uri? uri;
   bool chmodOk = false;
   String? filePath;
   try {
+    if (!context.mounted) return false;
+    final saver =
+        saveFile ??
+        ({required dialogTitle, required fileName, required bytes}) => SafeFilePicker.saveFile(
+          dialogTitle: dialogTitle,
+          fileName: fileName,
+          bytes: bytes,
+          rethrowOnError: true,
+        );
+    final isPlaintextPosix =
+        !Platform.isWindows &&
+        payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets;
     // On POSIX, create a 0-byte placeholder first via the native save dialog,
     // lock permissions to 0600, and only then write secret bytes so plaintext
     // credentials never exist on disk under a world-readable umask (TOCTOU fix).
@@ -88,12 +89,18 @@ Future<bool> showConfigExportDialog(
 
     filePath = uri.scheme == 'file' ? uri.toFilePath() : null;
     if (isPlaintextPosix) {
-      final chmodFn = applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
-      chmodOk = filePath != null && await chmodFn(filePath);
-      if (filePath != null) {
-        final writer = writeSecretFile ?? _defaultWriteSecretFile;
-        await writer(filePath, payload.bytes);
+      if (filePath == null) {
+        throw StateError(
+          i18n.pick(
+            '无法向非本地文件路径写入明文凭据：$uri',
+            'Cannot write plaintext credentials to non-file URI: $uri',
+          ),
+        );
       }
+      final chmodFn = applyPosixPermissions ?? ConfigRepository.applyPosixSecretPermissions;
+      chmodOk = await chmodFn(filePath);
+      final writer = writeSecretFile ?? _defaultWriteSecretFile;
+      await writer(filePath, payload.bytes);
     }
   } catch (error) {
     if (context.mounted) {
@@ -111,13 +118,13 @@ Future<bool> showConfigExportDialog(
     }
   }
 
+  if (!context.mounted) return true;
   final displayPath = filePath ?? uri.toString();
 
   String message;
   Color? snackColor;
   if (payload.securityMode == ConfigExportSecurityMode.plaintextWithSecrets) {
     if (!Platform.isWindows) {
-      if (!context.mounted) return true;
       if (chmodOk) {
         message = i18n.pick(
           '已导出明文含凭据配置到: $displayPath（已设 0600 权限）',
@@ -131,20 +138,17 @@ Future<bool> showConfigExportDialog(
         );
       }
     } else {
-      if (!context.mounted) return true;
       message = i18n.pick(
         '已导出明文含凭据配置到: $displayPath（请妥善保管）',
         'Exported plaintext config with credentials to: $displayPath (keep it secure)',
       );
     }
   } else if (payload.securityMode == ConfigExportSecurityMode.encryptedBundle) {
-    if (!context.mounted) return true;
     message = i18n.pick(
       '已成功导出加密迁移包到: $displayPath',
       'Exported encrypted migration bundle to: $displayPath',
     );
   } else {
-    if (!context.mounted) return true;
     message = i18n.pick('已成功导出到: $displayPath', 'Exported to: $displayPath');
   }
 

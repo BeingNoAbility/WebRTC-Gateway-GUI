@@ -222,7 +222,7 @@ class SignalServerConfig {
   }
 
   String get portalWebUrl {
-    if (portalOrigin.isNotEmpty) return portalOrigin;
+    if (!dev && portalOrigin.isNotEmpty) return portalOrigin;
     final hostPort = normalizeLoopbackHostPort(addr);
     final scheme = usesTls ? 'https' : 'http';
     return '$scheme://$hostPort';
