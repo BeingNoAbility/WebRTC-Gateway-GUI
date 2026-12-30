@@ -29,6 +29,7 @@ class MainWindow extends StatefulWidget {
 
 class _MainWindowState extends State<MainWindow> {
   bool _wizardScheduled = false;
+  bool _isCloseDialogOpen = false;
 
   @override
   void initState() {
@@ -58,17 +59,29 @@ class _MainWindowState extends State<MainWindow> {
   }
 
   void _showCloseConfirmDialog() {
-    if (!mounted) return;
+    if (!mounted || _isCloseDialogOpen) return;
+    _isCloseDialogOpen = true;
     final state = context.read<AppState>();
-    final i18n = AppI18n();
-    var remember = false;
-
     unawaited(
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx) => _buildCloseConfirmDialog(state),
+      ).whenComplete(() {
+        _isCloseDialogOpen = false;
+      }),
+    );
+  }
+
+  Widget _buildCloseConfirmDialog(AppState state) {
+    final i18n = AppI18n();
+    var remember = false;
+    return StatefulBuilder(
+      builder: (ctx, setDialogState) => CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(ctx).pop()},
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
             scrollable: true,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
@@ -218,8 +231,13 @@ class _MainWindowState extends State<MainWindow> {
             state.setTabIndex(4),
         SingleActivator(LogicalKeyboardKey.digit6, control: !useMeta, meta: useMeta): () =>
             state.setTabIndex(5),
+        SingleActivator(LogicalKeyboardKey.keyF, control: !useMeta, meta: useMeta): () {
+          if (state.selectedTabIndex == 4) {
+            state.requestLogSearchFocus();
+          }
+        },
       },
-      child: Focus(
+      child: FocusScope(
         autofocus: true,
         child: Scaffold(
           body: LayoutBuilder(

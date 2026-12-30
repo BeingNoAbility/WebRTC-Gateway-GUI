@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/i18n.dart';
@@ -101,6 +102,33 @@ class ProcessSupervisor {
     final config = _sessions[_signalId]?.signal;
     return config == null ? null : SignalServerConfig.fromJson(config.toJson());
   }
+
+  /// Resets a stale [ProcessStatus.error] state on an idle agent profile.
+  void clearProfileError(String id) {
+    if (id == _signalId) return;
+    _clearErrorFor(id);
+  }
+
+  /// Resets a stale [ProcessStatus.error] state on an idle signal server.
+  void clearSignalError() => _clearErrorFor(_signalId);
+
+  void _clearErrorFor(String id) {
+    if (_sessions.containsKey(id) ||
+        _commands.containsKey(id) ||
+        hasPendingRestart(id) ||
+        isRunning(id)) {
+      return;
+    }
+    final state = _states[id];
+    if (state == null || state.status != ProcessStatus.error) return;
+    state
+      ..status = ProcessStatus.stopped
+      ..lastError = null;
+    if (!_stateChanges.isClosed) _stateChanges.add(id);
+  }
+
+  @visibleForTesting
+  static String Function(String) createRedactor(Map<String, String> secrets) => _redactor(secrets);
 
   void clearLogs([String? profileId]) {
     if (profileId == null) {
@@ -220,10 +248,12 @@ class ProcessSupervisor {
     try {
       final agent = session.agent;
       final signal = session.signal;
-      final signalUri = signal == null ? null : _signalHealthUri(signal);
       if (signal != null) {
+        final draftErr = GatewayValidators.validateSignalConfigDraft(signal, i18n: i18n);
+        if (draftErr != null) throw FormatException(draftErr.message);
         _loopbackMetricsAddr(signal.metricsAddr);
       }
+      final signalUri = signal == null ? null : _signalHealthUri(signal);
       final logLevelErr = GatewayValidators.validateLogLevel(
         agent?.logLevel ?? signal!.logLevel,
         i18n: i18n,
@@ -246,7 +276,7 @@ class ProcessSupervisor {
 
       final secrets = _profileSecrets(agent, signal);
       final environment = BinaryManager.coreEnvironment(profileSecrets: secrets);
-      final redact = _redactor(secrets.values);
+      final redact = _redactor(secrets);
 
       final binaryInfo = await _resolveCheckedBinary(
         session,

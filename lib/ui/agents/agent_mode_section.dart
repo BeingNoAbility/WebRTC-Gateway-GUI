@@ -83,22 +83,7 @@ class AgentModeSection extends StatelessWidget {
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.link_rounded),
                 ),
-                validator: (v) {
-                  final text = v?.trim() ?? '';
-                  if (text.isEmpty) {
-                    return i18n.pick('请输入目标 URL', 'Target URL is required');
-                  }
-                  final uri = Uri.tryParse(text);
-                  if (uri == null ||
-                      (uri.scheme != 'http' && uri.scheme != 'https') ||
-                      uri.host.isEmpty) {
-                    return i18n.pick(
-                      '请输入合法的 http:// 或 https:// 地址',
-                      'Enter a valid http:// or https:// URL',
-                    );
-                  }
-                  return null;
-                },
+                validator: (v) => GatewayValidators.validateTargetUrl(v, i18n: i18n),
               ),
             ),
             const SizedBox(width: 8),
@@ -169,6 +154,7 @@ class AgentModeSection extends StatelessWidget {
               '可选，用于本地 Nginx/Caddy 虚拟主机（RFC 9110 host[:port]，不含协议和路径）',
               'Optional RFC 9110 host[:port] override for local virtual hosts',
             ),
+            helperMaxLines: 2,
             border: const OutlineInputBorder(),
             prefixIcon: const Icon(Icons.dns_outlined),
           ),
@@ -187,8 +173,13 @@ class AgentModeSection extends StatelessWidget {
               controller: proxyCtrl,
               enabled: !readOnly,
               decoration: InputDecoration(
-                labelText: i18n.pick('目标出站代理 (-proxy)', 'Target Outbound Proxy (-proxy)'),
+                labelText: i18n.pick('目标出站代理', 'Outbound Proxy'),
                 hintText: 'socks5://127.0.0.1:1080',
+                helperText: i18n.pick(
+                  '-proxy · 例如 socks5://127.0.0.1:1080',
+                  '-proxy · e.g. socks5://127.0.0.1:1080',
+                ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
               ),
               validator: (v) => GatewayValidators.validateProxyUrl(v, i18n: i18n),
@@ -197,17 +188,17 @@ class AgentModeSection extends StatelessWidget {
               controller: sniCtrl,
               enabled: !readOnly,
               decoration: InputDecoration(
-                labelText: i18n.pick('HTTPS 目标 TLS SNI (-sni)', 'Target TLS SNI (-sni)'),
+                labelText: i18n.pick('目标 TLS SNI', 'Target TLS SNI'),
                 hintText: 'app.internal.example',
+                helperText: i18n.pick(
+                  '-sni · 仅限 https:// 目标纯主机名（不含端口）',
+                  '-sni · DNS hostname for https:// targets only (no port)',
+                ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
               ),
               validator: (v) {
-                final err = GatewayValidators.validateHostPort(
-                  v,
-                  fieldLabelZh: 'TLS SNI',
-                  fieldLabelEn: 'TLS SNI',
-                  i18n: i18n,
-                );
+                final err = GatewayValidators.validateSni(v, i18n: i18n);
                 if (err != null) return err;
                 if ((v ?? '').trim().isNotEmpty && !isHttpsTarget) {
                   return i18n.pick(
@@ -247,10 +238,14 @@ class AgentModeSection extends StatelessWidget {
   }
 
   Widget _buildStaticFields(AppI18n i18n) {
+    final isDirMode = mode == TunnelMode.dir;
+    final showHideDotfiles = isDirMode || !hideDotfiles;
+    final showFollowSymlinks = isDirMode || followSymlinks;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (mode == TunnelMode.dir)
+        if (isDirMode)
           Row(
             children: [
               Expanded(
@@ -262,9 +257,18 @@ class AgentModeSection extends StatelessWidget {
                     border: const OutlineInputBorder(),
                     prefixIcon: const Icon(Icons.folder_shared_outlined),
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? i18n.pick('请选择目录', 'Please select a directory')
-                      : null,
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) {
+                      return i18n.pick('请选择目录', 'Please select a directory');
+                    }
+                    return GatewayValidators.validateLocalPathType(
+                      v,
+                      expectDirectory: true,
+                      fieldLabelZh: '静态目录路径',
+                      fieldLabelEn: 'Directory path',
+                      i18n: i18n,
+                    );
+                  },
                 ),
               ),
               const SizedBox(width: 8),
@@ -291,8 +295,9 @@ class AgentModeSection extends StatelessWidget {
                     if (v == null || v.trim().isEmpty) {
                       return i18n.pick('请选择文件', 'Please select a file');
                     }
-                    return GatewayValidators.validateFilePathNotDir(
+                    return GatewayValidators.validateLocalPathType(
                       v,
+                      expectDirectory: false,
                       fieldLabelZh: '单文件路径',
                       fieldLabelEn: 'File path',
                       i18n: i18n,
@@ -309,42 +314,64 @@ class AgentModeSection extends StatelessWidget {
             ],
           ),
         const SizedBox(height: 8),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            i18n.pick(
-              '隐藏点文件及指向点文件的符号链接 (-hide-dotfiles)',
-              'Hide dotfiles & dotfile symlinks (-hide-dotfiles)',
+        if (showHideDotfiles)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              isDirMode
+                  ? i18n.pick(
+                      '隐藏点文件及指向点文件的符号链接 (-hide-dotfiles)',
+                      'Hide dotfiles & dotfile symlinks (-hide-dotfiles)',
+                    )
+                  : i18n.pick(
+                      '隐藏指向点文件的符号链接 (-hide-dotfiles)',
+                      'Hide dotfile symlink targets (-hide-dotfiles)',
+                    ),
             ),
-          ),
-          subtitle: Text(
-            i18n.pick(
-              '默认开启，防止意外暴露 .git / .env 等隐藏文件',
-              'Enabled by default to protect hidden files like .git or .env',
+            subtitle: Text(
+              isDirMode
+                  ? i18n.pick(
+                      '默认开启，防止意外暴露 .git / .env 等隐藏文件',
+                      'Enabled by default to protect hidden files like .git or .env',
+                    )
+                  : i18n.pick(
+                      '当前单文件配置显式关闭了默认隐藏点文件策略；勾选可恢复默认安全行为',
+                      'Imported single-file config disabled dotfile hiding; check to restore Fail-Closed default',
+                    ),
             ),
+            value: hideDotfiles,
+            onChanged: readOnly ? null : (v) => onHideDotfilesChanged(v ?? true),
           ),
-          value: hideDotfiles,
-          onChanged: readOnly ? null : (v) => onHideDotfilesChanged(v ?? true),
-        ),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: Text(
-            i18n.pick(
-              '允许跟随根目录内的符号链接 (-follow-symlinks)',
-              'Follow in-root symlinks (-follow-symlinks)',
+        if (showFollowSymlinks)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              isDirMode
+                  ? i18n.pick(
+                      '允许跟随根目录内的符号链接 (-follow-symlinks)',
+                      'Follow in-root symlinks (-follow-symlinks)',
+                    )
+                  : i18n.pick(
+                      '允许跟随符号链接（所选单文件为软链接时生效）(-follow-symlinks)',
+                      'Follow symlinks when selected file is a symlink (-follow-symlinks)',
+                    ),
             ),
-          ),
-          subtitle: Text(
-            i18n.pick(
-              '默认关闭（Fail-Closed O_NOFOLLOW）',
-              'Disabled by default (Fail-Closed O_NOFOLLOW)',
+            subtitle: Text(
+              isDirMode
+                  ? i18n.pick(
+                      '默认关闭（Fail-Closed O_NOFOLLOW）',
+                      'Disabled by default (Fail-Closed O_NOFOLLOW)',
+                    )
+                  : i18n.pick(
+                      '当前单文件配置显式启用了符号链接跟随；取消勾选可恢复默认 Fail-Closed (O_NOFOLLOW)',
+                      'Imported single-file config enabled symlink following; uncheck to restore Fail-Closed O_NOFOLLOW',
+                    ),
             ),
+            value: followSymlinks,
+            onChanged: readOnly ? null : (v) => onFollowSymlinksChanged(v ?? false),
           ),
-          value: followSymlinks,
-          onChanged: readOnly ? null : (v) => onFollowSymlinksChanged(v ?? false),
-        ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           dense: true,

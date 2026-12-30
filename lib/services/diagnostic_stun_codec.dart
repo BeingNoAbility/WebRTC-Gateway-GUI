@@ -74,7 +74,17 @@ class StunPacketResult {
   if (host.startsWith('[') && host.endsWith(']')) {
     host = host.substring(1, host.length - 1);
   }
-  final port = int.tryParse(match.group(3) ?? '') ?? (scheme == 'turns' ? 5349 : 3478);
+  final rawPort = match.group(3);
+  final int port;
+  if (rawPort != null) {
+    final parsedPort = int.tryParse(rawPort);
+    if (rawPort.startsWith('0') || parsedPort == null || parsedPort < 1 || parsedPort > 65535) {
+      return null;
+    }
+    port = parsedPort;
+  } else {
+    port = scheme == 'turns' ? 5349 : 3478;
+  }
   final transport = (match.group(4) ?? (scheme == 'turns' ? 'tcp' : 'udp')).toLowerCase();
   return (scheme: scheme, host: host, port: port, transport: transport);
 }

@@ -153,7 +153,7 @@ class AppI18n {
       'signal_health_btn': 'Health Check',
       'signal_open_portal': 'Open Web Portal',
 
-      'logs_all_nodes': 'All Nodes (All)',
+      'logs_all_nodes': 'All Nodes',
       'logs_signal_node': 'Local Signal Server',
       'logs_filter_hint': 'Filter keyword...',
       'logs_pause_scroll': 'Pause Auto-Scroll',

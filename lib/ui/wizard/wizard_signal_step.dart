@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n.dart';
 import '../../core/proxy_templates.dart';
+import '../../services/binary_manager.dart';
 
 enum WizardSandboxTier { tier1Wildcard, tier2SameSite, tier2Fixed }
 
 class WizardSignalStepView extends StatelessWidget {
   final int step;
+  final bool signalBusy;
   final WizardSandboxTier sandboxTier;
   final TextEditingController addrCtrl;
   final TextEditingController portalOriginCtrl;
@@ -26,6 +28,7 @@ class WizardSignalStepView extends StatelessWidget {
   const WizardSignalStepView({
     super.key,
     required this.step,
+    this.signalBusy = false,
     required this.sandboxTier,
     required this.addrCtrl,
     required this.portalOriginCtrl,
@@ -196,6 +199,34 @@ class WizardSignalStepView extends StatelessWidget {
     );
   }
 
+  Widget _buildSignalRunningBanner(AppI18n i18n, ColorScheme cs) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.errorContainer.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.error.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 19, color: cs.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              i18n.pick(
+                '本地信令服务正在运行（或启停中），向导已禁用保存覆盖以免影响运行中服务。请先停止信令服务后再修改配置。',
+                'Local Signal Server is running (or starting/stopping). Saving is disabled to avoid overwriting active configuration. Stop it first.',
+              ),
+              style: TextStyle(fontSize: 12.5, height: 1.4, color: cs.onErrorContainer),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildStep2(BuildContext context, AppI18n i18n, ColorScheme cs) {
     final snippet = proxyTemplateTab == 0
         ? ReverseProxyTemplates.buildCaddy(
@@ -214,8 +245,8 @@ class WizardSignalStepView extends StatelessWidget {
       children: [
         Text(
           i18n.pick(
-            '3. HTTPS / WSS 反向代理参考（与上游 v5.1.0 对齐）',
-            '3. HTTPS / WSS Reverse Proxy Reference (Upstream v5.1.0 Parity)',
+            '3. HTTPS / WSS 反向代理参考（与上游 ${BinaryManager.supportedReleaseTag} 对齐）',
+            '3. HTTPS / WSS Reverse Proxy Reference (Upstream ${BinaryManager.supportedReleaseTag} Parity)',
           ),
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
@@ -276,8 +307,15 @@ class WizardSignalStepView extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = AppI18n();
     final cs = Theme.of(context).colorScheme;
-    if (step == 0) return _buildStep0(i18n);
-    if (step == 1) return _buildStep1(context, i18n, cs);
-    return _buildStep2(context, i18n, cs);
+    final body = step == 0
+        ? _buildStep0(i18n)
+        : step == 1
+        ? _buildStep1(context, i18n, cs)
+        : _buildStep2(context, i18n, cs);
+    if (!signalBusy) return body;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_buildSignalRunningBanner(i18n, cs), body],
+    );
   }
 }

@@ -452,14 +452,14 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
     if (_shutdown != null ||
         _commands.containsKey(id) ||
         live != null && (!live.ready || live.isStopping)) {
-      throw StateError(
+      throw GatewayShareException(
         i18n.pick('节点正在变更状态，请稍后重试', 'Agent is changing state; please try again shortly'),
       );
     }
 
     final snapshot = live?.agent ?? _agentSnapshot(profile);
     if (snapshot.ephemeralIdentity) {
-      throw StateError(
+      throw GatewayShareException(
         i18n.pick(
           '临时身份模式 (-ephemeral-identity) 不支持签发或撤销持久化能力链接',
           'Ephemeral identity mode (-ephemeral-identity) does not support minting or revoking persistent capability links',
@@ -468,7 +468,7 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
     }
     if (snapshot.nodeId != profile.nodeId ||
         snapshot.resolvedPortalBaseUrl != profile.resolvedPortalBaseUrl) {
-      throw StateError(
+      throw GatewayShareException(
         i18n.pick(
           '节点配置已变更，请重新打开分享窗口',
           'Agent configuration changed; please reopen the share dialog',
@@ -510,7 +510,7 @@ extension _ProcessSupervisorLifecycle on ProcessSupervisor {
       operation.ensureActive();
       return ProcessResult(child.process.pid, code, '$stdout', '$stderr');
     } on _StartCancelled {
-      throw StateError(i18n.pick('链接命令已停止', 'Capability link command was cancelled'));
+      throw GatewayShareException(i18n.pick('链接命令已停止', 'Capability link command was cancelled'));
     } finally {
       await operation.child?.terminate();
       await operation.child?.drainOutput();

@@ -243,92 +243,76 @@ extension _ConfigRepositoryTransfer on ConfigRepository {
       return result;
     }
 
-    try {
-      if (effectiveRaw is List) {
-        type = 'agent_list';
-        final imported = _asProfileMaps(effectiveRaw);
-        _checkProfiles(imported.map(AgentProfile.fromJson).toList());
-        for (final map in imported) {
+    if (effectiveRaw is List) {
+      type = 'agent_list';
+      final imported = _asProfileMaps(effectiveRaw);
+      _checkProfiles(imported.map(AgentProfile.fromJson).toList());
+      for (final map in imported) {
+        mergeProfile(map, upstream: false);
+      }
+    } else {
+      final map = _asMap(effectiveRaw);
+      if (map.containsKey('protected_secrets')) {
+        throw FormatException(
+          AppI18n().pick(
+            '无法直接导入包含 protected_secrets 的配置文件。',
+            'Cannot import a configuration containing protected_secrets.',
+          ),
+        );
+      }
+      if (map.containsKey('signal_url') ||
+          (map.containsKey('node_id') && map['signal'] is String)) {
+        final isGuiAgentJson =
+            effectiveIsJson &&
+            !map.containsKey('signal_url') &&
+            (map.containsKey('mode') ||
+                map.containsKey('id') ||
+                map.containsKey('name') ||
+                map.containsKey('auto_start') ||
+                map.containsKey('auto_restart') ||
+                map.containsKey('custom_binary_path') ||
+                map.containsKey('sign_link'));
+        if (isGuiAgentJson) {
+          type = 'agent';
+          _checkProfiles([AgentProfile.fromJson(map)]);
           mergeProfile(map, upstream: false);
-        }
-      } else {
-        final map = _asMap(effectiveRaw);
-        if (map.containsKey('protected_secrets')) {
-          throw FormatException(
-            AppI18n().pick(
-              '无法直接导入包含 protected_secrets 的配置文件。',
-              'Cannot import a configuration containing protected_secrets.',
-            ),
-          );
-        }
-        if (map.containsKey('signal_url') ||
-            (map.containsKey('node_id') && map['signal'] is String)) {
-          final isGuiAgentJson =
-              effectiveIsJson &&
-              !map.containsKey('signal_url') &&
-              (map.containsKey('mode') ||
-                  map.containsKey('id') ||
-                  map.containsKey('name') ||
-                  map.containsKey('auto_start') ||
-                  map.containsKey('auto_restart') ||
-                  map.containsKey('custom_binary_path') ||
-                  map.containsKey('sign_link'));
-          if (isGuiAgentJson) {
-            type = 'agent';
-            _checkProfiles([AgentProfile.fromJson(map)]);
-            mergeProfile(map, upstream: false);
-          } else {
-            type = 'upstream_agent';
-            _checkAllowedKeys(map, _agentYamlKeys, isJson: effectiveIsJson);
-            if (map.containsKey('ready_file')) ignoredReadyFile = true;
-            mergeProfile(map, upstream: true);
-          }
-        } else if (map.containsKey('addr')) {
-          type = 'upstream_signal';
-          _checkAllowedKeys(
-            map,
-            effectiveIsJson ? _signalJsonKeys : _signalYamlKeys,
-            isJson: effectiveIsJson,
-          );
-          if (map.containsKey('ready_file')) ignoredReadyFile = true;
-          signal = parseUpstreamSignal(map);
         } else {
-          _checkImportBundleVersion(map);
-          if (map.containsKey('agents')) {
-            final imported = _asProfileMaps(map['agents']);
-            _checkProfiles(imported.map(AgentProfile.fromJson).toList());
-            for (final profile in imported) {
-              mergeProfile(profile, upstream: false);
-            }
+          type = 'upstream_agent';
+          _checkAllowedKeys(map, _agentYamlKeys, isJson: effectiveIsJson);
+          if (map.containsKey('ready_file')) ignoredReadyFile = true;
+          mergeProfile(map, upstream: true);
+        }
+      } else if (map.containsKey('addr')) {
+        type = 'upstream_signal';
+        _checkAllowedKeys(
+          map,
+          effectiveIsJson ? _signalJsonKeys : _signalYamlKeys,
+          isJson: effectiveIsJson,
+        );
+        if (map.containsKey('ready_file')) ignoredReadyFile = true;
+        signal = parseUpstreamSignal(map);
+      } else {
+        _checkImportBundleVersion(map);
+        if (map.containsKey('agents')) {
+          final imported = _asProfileMaps(map['agents']);
+          _checkProfiles(imported.map(AgentProfile.fromJson).toList());
+          for (final profile in imported) {
+            mergeProfile(profile, upstream: false);
           }
-          if (map.containsKey('signal')) {
-            signal = parseBundleSignal(_asMap(map['signal']));
-          }
-          if (map.containsKey('settings')) {
-            settings = AppSettings.fromJson(_asMap(map['settings']));
-          }
-          if (!map.containsKey('agents') && signal == null && settings == null) {
-            throw const FormatException('Unrecognized configuration structure.');
-          }
+        }
+        if (map.containsKey('signal')) {
+          signal = parseBundleSignal(_asMap(map['signal']));
+        }
+        if (map.containsKey('settings')) {
+          settings = AppSettings.fromJson(_asMap(map['settings']));
+        }
+        if (!map.containsKey('agents') && signal == null && settings == null) {
+          throw const FormatException('Unrecognized configuration structure.');
         }
       }
-
-      _checkProfiles(stagedProfiles);
-    } on TypeError {
-      throw FormatException(
-        AppI18n().pick(
-          '配置文件包含类型错误的字段，请检查内容后重试。',
-          'Configuration contains fields with invalid types; please check the file and try again.',
-        ),
-      );
-    } on ArgumentError {
-      throw FormatException(
-        AppI18n().pick(
-          '配置文件包含无效的参数值，请检查内容后重试。',
-          'Configuration contains invalid parameter values; please check the file and try again.',
-        ),
-      );
     }
+
+    _checkProfiles(stagedProfiles);
     beforeApply?.call();
     if (!_canWrite) {
       if (!inMemory) {

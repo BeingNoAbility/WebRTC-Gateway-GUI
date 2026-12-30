@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n.dart';
+import '../../services/binary_manager.dart';
 
 class WizardRoleChoiceCard extends StatelessWidget {
   final IconData icon;
@@ -145,6 +146,34 @@ class WizardCoreMissingBanner extends StatelessWidget {
   }
 }
 
+class WizardErrorBanner extends StatelessWidget {
+  final String message;
+
+  const WizardErrorBanner({super.key, required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.errorContainer.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline_rounded, size: 18, color: cs.onErrorContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(message, style: TextStyle(fontSize: 13, color: cs.onErrorContainer)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class WizardProbeStatusBox extends StatelessWidget {
   final bool reachable;
   final String message;
@@ -232,8 +261,8 @@ class WizardChooseStepView extends StatelessWidget {
           'Configures Portal + Sandbox isolation & strong secret',
         ),
         i18n.pick(
-          '附带与上游 v5.1.0 对齐的 Caddy / Nginx 反代模板',
-          'Includes upstream v5.1.0 aligned Caddy / Nginx templates',
+          '附带与上游 ${BinaryManager.supportedReleaseTag} 对齐的 Caddy / Nginx 反代模板',
+          'Includes upstream ${BinaryManager.supportedReleaseTag} aligned Caddy / Nginx templates',
         ),
       ],
       onTap: onChooseSignal,
@@ -290,7 +319,7 @@ class WizardDialogHeader extends StatelessWidget {
   final String title;
   final String badge;
   final bool isSignalTrack;
-  final VoidCallback onClose;
+  final VoidCallback? onClose;
 
   const WizardDialogHeader({
     super.key,
@@ -350,6 +379,7 @@ class WizardDialogFooter extends StatelessWidget {
   final bool isAgentTrack;
   final int step;
   final bool submitting;
+  final bool disableSave;
   final VoidCallback onDismiss;
   final VoidCallback onBack;
   final VoidCallback onNext;
@@ -362,6 +392,7 @@ class WizardDialogFooter extends StatelessWidget {
     required this.isAgentTrack,
     required this.step,
     required this.submitting,
+    this.disableSave = false,
     required this.onDismiss,
     required this.onBack,
     required this.onNext,
@@ -387,7 +418,10 @@ class WizardDialogFooter extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            TextButton(onPressed: onDismiss, child: Text(i18n.pick('跳过，直接进入主界面', 'Skip for now'))),
+            TextButton(
+              onPressed: submitting ? null : onDismiss,
+              child: Text(i18n.pick('跳过，直接进入主界面', 'Skip for now')),
+            ),
           ],
         ),
       );
@@ -412,12 +446,12 @@ class WizardDialogFooter extends StatelessWidget {
             )
           else ...[
             OutlinedButton(
-              onPressed: submitting ? null : onSaveOnly,
+              onPressed: submitting || disableSave ? null : onSaveOnly,
               child: Text(i18n.pick('仅保存配置', 'Save Only')),
             ),
             const SizedBox(width: 10),
             FilledButton.icon(
-              onPressed: submitting ? null : onSaveAndStart,
+              onPressed: submitting || disableSave ? null : onSaveAndStart,
               icon: const Icon(Icons.rocket_launch_rounded, size: 16),
               label: Text(
                 isAgentTrack

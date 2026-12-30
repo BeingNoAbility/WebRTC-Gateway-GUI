@@ -6,6 +6,7 @@ import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
 
 class AgentAdvancedSection extends StatelessWidget {
+  final ExpansibleController? controller;
   final bool readOnly;
   final double dialogContentWidth;
   final TunnelMode mode;
@@ -41,6 +42,7 @@ class AgentAdvancedSection extends StatelessWidget {
 
   const AgentAdvancedSection({
     super.key,
+    this.controller,
     required this.readOnly,
     required this.dialogContentWidth,
     required this.mode,
@@ -87,6 +89,8 @@ class AgentAdvancedSection extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
+          controller: controller,
+          maintainState: true,
           initiallyExpanded: false,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           childrenPadding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
@@ -161,23 +165,29 @@ class AgentAdvancedSection extends StatelessWidget {
                     controller: identityKeyCtrl,
                     enabled: !readOnly && !ephemeralIdentity,
                     decoration: InputDecoration(
-                      labelText: i18n.pick(
-                        '持久化 Ed25519 身份私钥路径 (-identity-key)',
-                        'Persistent Ed25519 Key Path (-identity-key)',
-                      ),
+                      labelText: i18n.pick('Ed25519 身份私钥路径', 'Ed25519 Identity Key'),
                       hintText: i18n.pick(
                         '留空自动在 GUI 数据目录生成并持久化',
                         'Empty auto-manages key in GUI data directory',
                       ),
+                      helperText: i18n.pick(
+                        '-identity-key · 持久化身份私钥文件路径',
+                        '-identity-key · Persistent Ed25519 private key file path',
+                      ),
+                      helperMaxLines: 2,
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.key_outlined),
                     ),
-                    validator: (v) => GatewayValidators.validateFilePathNotDir(
-                      v,
-                      fieldLabelZh: '身份私钥路径',
-                      fieldLabelEn: 'Identity key path',
-                      i18n: i18n,
-                    ),
+                    validator: (v) {
+                      if (ephemeralIdentity) return null;
+                      return GatewayValidators.validateLocalPathType(
+                        v,
+                        expectDirectory: false,
+                        fieldLabelZh: '身份私钥路径',
+                        fieldLabelEn: 'Identity key path',
+                        i18n: i18n,
+                      );
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -195,19 +205,22 @@ class AgentAdvancedSection extends StatelessWidget {
                     controller: stateFileCtrl,
                     enabled: !readOnly,
                     decoration: InputDecoration(
-                      labelText: i18n.pick(
-                        '能力链接撤销状态文件路径 (-state-file)',
-                        'Capability Revocation State File (-state-file)',
-                      ),
+                      labelText: i18n.pick('能力撤销状态文件', 'Capability State File'),
                       hintText: i18n.pick(
                         '留空自动使用 <identity-key>.state.json',
                         'Empty defaults to <identity-key>.state.json',
                       ),
+                      helperText: i18n.pick(
+                        '-state-file · 能力链接撤销状态文件路径',
+                        '-state-file · Capability revocation state file path',
+                      ),
+                      helperMaxLines: 2,
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.fact_check_outlined),
                     ),
-                    validator: (v) => GatewayValidators.validateFilePathNotDir(
+                    validator: (v) => GatewayValidators.validateLocalPathType(
                       v,
+                      expectDirectory: false,
                       fieldLabelZh: '能力状态文件路径',
                       fieldLabelEn: 'State file path',
                       i18n: i18n,
@@ -328,40 +341,47 @@ class AgentAdvancedSection extends StatelessWidget {
               controller: stunServersCtrl,
               enabled: !readOnly,
               decoration: InputDecoration(
-                labelText: i18n.pick(
-                  '自定义 STUN 服务器列表 (-stun-servers)',
-                  'STUN Servers (-stun-servers)',
-                ),
+                labelText: i18n.pick('STUN 服务器列表', 'STUN Servers'),
                 hintText: AgentProfile.defaultStunServers.join(','),
                 helperText: i18n.pick(
-                  '逗号分隔的 STUN 地址，填 none 可禁用（也可在“网络诊断”测速后一键应用）',
-                  'Comma-separated STUN URLs, or "none" to disable',
+                  '-stun-servers · 逗号分隔的 STUN 地址，填 none 可禁用（也可在“网络诊断”测速应用）',
+                  '-stun-servers · Comma-separated STUN URIs, or "none" to disable',
                 ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
               ),
               validator: (v) => GatewayValidators.validateStunServers(v, i18n: i18n),
             ),
             const SizedBox(height: 12),
+            TextFormField(
+              controller: turnUrlCtrl,
+              enabled: !readOnly,
+              decoration: InputDecoration(
+                labelText: i18n.pick('TURN 中继地址', 'TURN Relay URL'),
+                hintText: 'turn:relay.example.com:3478?transport=udp',
+                helperText: i18n.pick(
+                  '-turn-url · RFC 7065 中继地址（例如 turn:host:3478?transport=udp）',
+                  '-turn-url · RFC 7065 relay URI (e.g. turn:host:3478?transport=udp)',
+                ),
+                helperMaxLines: 2,
+                border: const OutlineInputBorder(),
+              ),
+              validator: (v) => GatewayValidators.validateTurnUrl(v, i18n: i18n),
+            ),
+            const SizedBox(height: 12),
             AdaptiveFieldRow(
               availableWidth: dialogContentWidth,
-              flexes: const [2, 1, 1],
-              minItemWidth: 160,
               children: [
-                TextFormField(
-                  controller: turnUrlCtrl,
-                  enabled: !readOnly,
-                  decoration: InputDecoration(
-                    labelText: i18n.pick('TURN 中继 URL (-turn-url)', 'TURN URL (-turn-url)'),
-                    hintText: 'turn:relay.example.com:3478?transport=udp',
-                    border: const OutlineInputBorder(),
-                  ),
-                  validator: (v) => GatewayValidators.validateTurnUrl(v, i18n: i18n),
-                ),
                 TextFormField(
                   controller: turnUserCtrl,
                   enabled: !readOnly,
                   decoration: InputDecoration(
-                    labelText: i18n.pick('TURN 用户名 (-turn-user)', 'TURN User'),
+                    labelText: i18n.pick('TURN 用户名', 'TURN Username'),
+                    helperText: i18n.pick(
+                      '-turn-user · 配置 TURN 地址时必填',
+                      '-turn-user · Required when TURN URL is set',
+                    ),
+                    helperMaxLines: 2,
                     border: const OutlineInputBorder(),
                   ),
                   validator: (v) {
@@ -376,7 +396,12 @@ class AgentAdvancedSection extends StatelessWidget {
                   enabled: !readOnly,
                   obscureText: !showTurnPass,
                   decoration: InputDecoration(
-                    labelText: i18n.pick('TURN 凭证 (-turn-pass)', 'TURN Pass'),
+                    labelText: i18n.pick('TURN 凭证', 'TURN Credential'),
+                    helperText: i18n.pick(
+                      '-turn-pass · 配置 TURN 地址时必填',
+                      '-turn-pass · Required when TURN URL is set',
+                    ),
+                    helperMaxLines: 2,
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -475,10 +500,12 @@ class AgentAdvancedSection extends StatelessWidget {
                     controller: customBinaryCtrl,
                     enabled: !readOnly,
                     decoration: InputDecoration(
-                      labelText: i18n.pick(
-                        '为该节点指定专属 agent 可执行文件 (留空使用全局)',
-                        'Custom agent binary path for this node (optional)',
+                      labelText: i18n.pick('专属 agent 核心路径', 'Custom Agent Binary'),
+                      helperText: i18n.pick(
+                        '可选，指定专属 agent 可执行文件（留空使用全局配置）',
+                        'Optional per-node agent executable (leave blank for global)',
                       ),
+                      helperMaxLines: 2,
                       border: const OutlineInputBorder(),
                       prefixIcon: const Icon(Icons.terminal_rounded),
                     ),

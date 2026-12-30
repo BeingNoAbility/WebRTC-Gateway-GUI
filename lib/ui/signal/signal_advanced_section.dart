@@ -145,12 +145,25 @@ class SignalAdvancedSection extends StatelessWidget {
                         hintText: r'/etc/webrtc-gateway/certs/fullchain.pem',
                         border: const OutlineInputBorder(),
                       ),
-                      validator: (v) => GatewayValidators.validateFilePathNotDir(
-                        v,
-                        fieldLabelZh: 'TLS 证书路径',
-                        fieldLabelEn: 'TLS cert path',
-                        i18n: i18n,
-                      ),
+                      validator: (v) {
+                        final pathErr = GatewayValidators.validateLocalPathType(
+                          v,
+                          expectDirectory: false,
+                          fieldLabelZh: 'TLS 证书路径',
+                          fieldLabelEn: 'TLS cert path',
+                          i18n: i18n,
+                        );
+                        if (pathErr != null) return pathErr;
+                        if (!tlsAuto &&
+                            (v ?? '').trim().isEmpty &&
+                            tlsKeyCtrl.text.trim().isNotEmpty) {
+                          return i18n.pick(
+                            'TLS 证书 (-tls-cert) 与私钥 (-tls-key) 必须成对配置',
+                            '-tls-cert and -tls-key must be paired',
+                          );
+                        }
+                        return null;
+                      },
                       onChanged: (_) => onTextFieldChanged(),
                     ),
                   ),
@@ -173,12 +186,25 @@ class SignalAdvancedSection extends StatelessWidget {
                         hintText: r'/etc/webrtc-gateway/certs/privkey.pem',
                         border: const OutlineInputBorder(),
                       ),
-                      validator: (v) => GatewayValidators.validateFilePathNotDir(
-                        v,
-                        fieldLabelZh: 'TLS 私钥路径',
-                        fieldLabelEn: 'TLS key path',
-                        i18n: i18n,
-                      ),
+                      validator: (v) {
+                        final pathErr = GatewayValidators.validateLocalPathType(
+                          v,
+                          expectDirectory: false,
+                          fieldLabelZh: 'TLS 私钥路径',
+                          fieldLabelEn: 'TLS key path',
+                          i18n: i18n,
+                        );
+                        if (pathErr != null) return pathErr;
+                        if (!tlsAuto &&
+                            (v ?? '').trim().isEmpty &&
+                            tlsCertCtrl.text.trim().isNotEmpty) {
+                          return i18n.pick(
+                            'TLS 证书 (-tls-cert) 与私钥 (-tls-key) 必须成对配置',
+                            '-tls-cert and -tls-key must be paired',
+                          );
+                        }
+                        return null;
+                      },
                       onChanged: (_) => onTextFieldChanged(),
                     ),
                   ),
@@ -219,8 +245,9 @@ class SignalAdvancedSection extends StatelessWidget {
                       border: const OutlineInputBorder(),
                     ),
                     validator: (v) {
-                      final pathErr = GatewayValidators.validateFilePathNotDir(
+                      final pathErr = GatewayValidators.validateLocalPathType(
                         v,
+                        expectDirectory: false,
                         fieldLabelZh: '节点密钥文件路径',
                         fieldLabelEn: 'Node secrets file',
                         i18n: i18n,
@@ -262,8 +289,9 @@ class SignalAdvancedSection extends StatelessWidget {
                       ),
                       border: const OutlineInputBorder(),
                     ),
-                    validator: (v) => GatewayValidators.validateFilePathNotDir(
+                    validator: (v) => GatewayValidators.validateLocalPathType(
                       v,
+                      expectDirectory: false,
                       fieldLabelZh: '节点公钥绑定文件路径',
                       fieldLabelEn: 'Bound keys file',
                       i18n: i18n,

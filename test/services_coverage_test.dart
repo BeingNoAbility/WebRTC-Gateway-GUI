@@ -340,8 +340,8 @@ void main() {
       expect(UpdateService.compareSemVer('v2.0.0', 'v1.9.9'), greaterThan(0));
       expect(UpdateService.compareSemVer('1.8.1', 'v1.8.0'), greaterThan(0));
       expect(UpdateService.compareSemVer('beta', 'alpha'), greaterThan(0));
-      expect(UpdateService.isNewerVersion('v1.9.0'), isTrue);
-      expect(UpdateService.isNewerVersion('v1.8.0'), isFalse);
+      expect(UpdateService.isNewerVersion('v2.0.0'), isTrue);
+      expect(UpdateService.isNewerVersion(UpdateService.currentGuiVersion), isFalse);
     });
 
     test('BinaryManager overrides, persistence, disableProcessProbe, and inspectBinary', () async {
@@ -592,7 +592,10 @@ void main() {
         (_, _) async => ProcessResult(1, 1, '', 'level=ERROR msg="denied" err="expired"\n'),
       );
       const fiveM = Duration(minutes: 5);
-      await expectLater(() => fail.mint(prof, lifetime: fiveM), throwsA(isA<StateError>()));
+      await expectLater(
+        () => fail.mint(prof, lifetime: fiveM),
+        throwsA(isA<GatewayShareException>()),
+      );
       await expectLater(() => fail.mint(prof, lifetime: Duration.zero), throwsFormatException);
       await expectLater(
         () => fail.mint(prof, lifetime: fiveM, path: '/a/../b'),
@@ -604,7 +607,7 @@ void main() {
       final sUrl = 'https://p.ex/#mynode?pk=$pk&cap=$payload.${'A' * 86}';
       final parsed = GatewayShareService.parseShare(prof, sUrl);
       final emptyErr = GatewayShareService((_, _) async => ProcessResult(1, 1, '', ''));
-      await expectLater(() => emptyErr.revoke(prof, parsed), throwsA(isA<StateError>()));
+      await expectLater(() => emptyErr.revoke(prof, parsed), throwsA(isA<GatewayShareException>()));
 
       final dirArgs = ProcessSupervisor.buildAgentArgs(
         prof.copyWith(
@@ -727,7 +730,7 @@ void main() {
       );
       await expectLater(
         () => sup.runAgentCommand(prof.copyWith(ephemeralIdentity: true), mint),
-        throwsStateError,
+        throwsA(isA<GatewayShareException>()),
       );
       await expectLater(() => sup.runAgentCommand(prof, const ['-bad', '1']), throwsArgumentError);
 

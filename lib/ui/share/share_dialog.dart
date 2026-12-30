@@ -8,6 +8,7 @@ import '../../core/i18n.dart';
 import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
 import '../../models/issued_share_record.dart';
+import '../../models/runtime_state.dart';
 import '../../services/gateway_share_service.dart';
 import '../../state/app_state.dart';
 import 'share_dialog_panels.dart';
@@ -37,6 +38,8 @@ class _ShareDialogState extends State<ShareDialog> {
   final _customHours = TextEditingController(text: '48');
   final _previousLink = TextEditingController();
   final _ledgerSearch = TextEditingController();
+  final _leftScrollCtrl = ScrollController();
+  final _rightScrollCtrl = ScrollController();
 
   CapabilityShare? _share;
   String? _error;
@@ -64,6 +67,8 @@ class _ShareDialogState extends State<ShareDialog> {
     _customHours.dispose();
     _previousLink.dispose();
     _ledgerSearch.dispose();
+    _leftScrollCtrl.dispose();
+    _rightScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -136,7 +141,7 @@ class _ShareDialogState extends State<ShareDialog> {
       }
     } on FormatException catch (error) {
       if (mounted) setState(() => _error = error.message);
-    } on StateError catch (error) {
+    } on GatewayShareException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
@@ -207,7 +212,7 @@ class _ShareDialogState extends State<ShareDialog> {
       });
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(i18n.pick('已撤销链接', 'Link revoked'))));
-    } on StateError catch (error) {
+    } on GatewayShareException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) {
@@ -244,6 +249,144 @@ class _ShareDialogState extends State<ShareDialog> {
     }
   }
 
+  Future<void> _startOfflineNode(AppState state, AgentProfile profile) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final ok = await state.startAgent(profile);
+      if (!ok && mounted) {
+        final err = state.getRuntimeState(profile.id).lastError;
+        setState(() {
+          _error =
+              err ??
+              AppI18n().pick(
+                '无法启动节点，请检查节点配置与日志。',
+                'Could not start node. Check node settings and logs.',
+              );
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildHeader(AppI18n i18n, ColorScheme colorScheme, AgentProfile profile) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 14, 14, 10),
+      child: Row(
+        children: [
+          const Icon(Icons.qr_code_2_rounded, color: Colors.blueAccent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${i18n.t("share_dialog_title")} · ${profile.name} (${profile.nodeId})',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  i18n.t('share_tip'),
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: i18n.t('common_close'),
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfflineBanner(AppI18n i18n, AppState state, AgentProfile profile, bool isStarting) {
+    final hasAccessControl = profile.accessSecret.trim().isNotEmpty || profile.allowPublic;
+    final accent = Colors.amber.shade800;
+    return ColoredBox(
+      color: Colors.amber.withValues(alpha: 0.14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline_rounded, size: 18, color: accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                hasAccessControl
+                    ? i18n.pick(
+                        '当前节点尚未运行，访客打开链接将无法连接。',
+                        'Node is not running; visitors cannot connect via this link.',
+                      )
+                    : i18n.pick(
+                        '当前节点尚未运行，访客打开链接将无法连接。请先配置访客密码或公开访问后再启动。',
+                        'Node is not running; visitors cannot connect. Set a password or public access first.',
+                      ),
+                style: TextStyle(fontSize: 12.5, color: accent, fontWeight: FontWeight.w500),
+              ),
+            ),
+            if (hasAccessControl) ...[
+              const SizedBox(width: 10),
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                ),
+                onPressed: (_busy || isStarting)
+                    ? null
+                    : () => unawaited(_startOfflineNode(state, profile)),
+                icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                label: Text(i18n.pick('立即启动', 'Start Now'), style: const TextStyle(fontSize: 12)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(AppI18n i18n, ColorScheme cs, String message) {
+    return ColoredBox(
+      color: cs.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.error_outline_rounded, size: 18, color: cs.onErrorContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  color: cs.onErrorContainer,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: i18n.pick('关闭提示', 'Dismiss'),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              icon: Icon(Icons.close_rounded, size: 16, color: cs.onErrorContainer),
+              onPressed: () => setState(() => _error = null),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
@@ -252,6 +395,7 @@ class _ShareDialogState extends State<ShareDialog> {
     final activeProfile = state.supervisor.activeAgentProfile(id);
     final profile = activeProfile ?? widget.profile;
     final runtime = state.getRuntimeState(id);
+    final isNodeRunning = state.isRunning(id);
     final pin = activeProfile != null
         ? GatewayShareService.pinnedAccessUrl(activeProfile, runtime.pinnedPortalUrl)
         : GatewayShareService.pinnedUrlFromPkHash(profile, runtime.lastKnownPkHash);
@@ -280,6 +424,7 @@ class _ShareDialogState extends State<ShareDialog> {
         ? (viewport.width * 0.84).clamp(760.0, 960.0)
         : (viewport.width * 0.90).clamp(320.0, 560.0);
     final maxBodyHeight = (viewport.height * 0.72).clamp(340.0, 620.0);
+    final qrSize = viewport.height < 760 ? 148.0 : 172.0;
 
     final leftPanel = ShareLinkPanel(
       profile: profile,
@@ -290,6 +435,7 @@ class _ShareDialogState extends State<ShareDialog> {
       formattedExpiry: formattedExpiry,
       hasIssuedShare: share != null,
       busy: _busy,
+      qrSize: qrSize,
       onCopy: (text) => unawaited(_copy(text)),
       onRevokeCurrent: () {
         if (share != null) unawaited(_revoke(profile, shares, issued: share));
@@ -331,6 +477,7 @@ class _ShareDialogState extends State<ShareDialog> {
       ],
     );
 
+    final colorScheme = Theme.of(context).colorScheme;
     return PopScope(
       canPop: !_busy,
       child: Dialog(
@@ -342,43 +489,12 @@ class _ShareDialogState extends State<ShareDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Fixed header (never scrolls out of view)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 16, 14, 12),
-                child: Row(
-                  children: [
-                    const Icon(Icons.qr_code_2_rounded, color: Colors.blueAccent),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${i18n.t("share_dialog_title")} · ${profile.name} (${profile.nodeId})',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            i18n.t('share_tip'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: i18n.t('common_close'),
-                      onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
-              ),
+              _buildHeader(i18n, colorScheme, profile),
               const Divider(height: 1),
+              if (!isNodeRunning) ...[
+                _buildOfflineBanner(i18n, state, profile, runtime.status == ProcessStatus.starting),
+                const Divider(height: 1),
+              ],
               Flexible(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxHeight: maxBodyHeight),
@@ -388,37 +504,48 @@ class _ShareDialogState extends State<ShareDialog> {
                           children: [
                             SizedBox(
                               width: dialogWidth * 0.42,
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(20),
-                                child: leftPanel,
+                              child: Scrollbar(
+                                controller: _leftScrollCtrl,
+                                thumbVisibility: true,
+                                child: SingleChildScrollView(
+                                  controller: _leftScrollCtrl,
+                                  padding: const EdgeInsets.all(20),
+                                  child: leftPanel,
+                                ),
                               ),
                             ),
                             const VerticalDivider(width: 1),
                             Expanded(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.all(20),
-                                child: rightPanel,
+                              child: Scrollbar(
+                                controller: _rightScrollCtrl,
+                                thumbVisibility: true,
+                                child: SingleChildScrollView(
+                                  controller: _rightScrollCtrl,
+                                  padding: const EdgeInsets.all(20),
+                                  child: rightPanel,
+                                ),
                               ),
                             ),
                           ],
                         )
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [leftPanel, const Divider(height: 24), rightPanel],
+                      : Scrollbar(
+                          controller: _leftScrollCtrl,
+                          thumbVisibility: true,
+                          child: SingleChildScrollView(
+                            controller: _leftScrollCtrl,
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [leftPanel, const Divider(height: 24), rightPanel],
+                            ),
                           ),
                         ),
                 ),
               ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12.5),
-                  ),
-                ),
+              if (_error != null) ...[
+                const Divider(height: 1),
+                _buildErrorBanner(i18n, colorScheme, _error!),
+              ],
               if (_busy) const LinearProgressIndicator(),
               const Divider(height: 1),
               Padding(

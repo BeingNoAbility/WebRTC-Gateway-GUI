@@ -336,7 +336,7 @@ void main() {
       await tester.ensureVisible(signalField);
       await tester.enterText(signalField, 'ws://127.0.0.1:${env.signalPort}/ws');
 
-      final sharedSecret = fieldByLabel('集群准入密钥 (-signal-secret)');
+      final sharedSecret = fieldByLabel('集群准入密钥');
       await tester.ensureVisible(sharedSecret);
       await tester.enterText(sharedSecret, _clusterSecret);
       await tester.pumpAndSettle();

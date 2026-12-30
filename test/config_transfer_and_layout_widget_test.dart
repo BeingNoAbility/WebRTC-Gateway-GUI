@@ -171,6 +171,8 @@ void main() {
       if (!Platform.isWindows) {
         ScaffoldMessenger.of(hostContext).clearSnackBars();
         await tester.pumpAndSettle();
+        appState.signalConfig.signalSecret = 'widget-signal-secret-0123456789';
+        appState.syncSignalConfig();
         final sigPath = p.join(tempDir.path, 'server.yaml');
         bool? sigSaved;
         int? sigSavedInputLen;

@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/i18n.dart';
+import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
 import '../../services/config_crypto_service.dart';
 import '../../state/app_state.dart';
@@ -96,11 +97,17 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     return null;
   }
 
+  ({String message, bool isAdvanced})? get _signalDraftIssue =>
+      widget.kind == ConfigExportKind.signalYaml
+      ? GatewayValidators.validateSignalConfigDraft(widget.state.signalConfig)
+      : null;
+
   bool get _canConfirm {
     if (_isDeriving) return false;
     if (widget.kind == ConfigExportKind.agentYaml && _resolvedProfile == null) {
       return false;
     }
+    if (_signalDraftIssue != null) return false;
     return switch (_mode) {
       ConfigExportSecurityMode.sanitized => true,
       ConfigExportSecurityMode.plaintextWithSecrets => _acknowledgePlaintextRisk,
@@ -114,6 +121,16 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     if (!_canConfirm) return;
     final i18n = AppI18n();
     final includeSecrets = _mode == ConfigExportSecurityMode.plaintextWithSecrets;
+    if (widget.kind == ConfigExportKind.signalYaml) {
+      final issue = GatewayValidators.validateSignalConfigDraft(
+        widget.state.signalConfig,
+        i18n: i18n,
+      );
+      if (issue != null) {
+        setState(() => _deriveError = issue.message);
+        return;
+      }
+    }
 
     if (_mode == ConfigExportSecurityMode.encryptedBundle) {
       setState(() {
@@ -284,11 +301,45 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
     );
   }
 
+  Widget _buildErrorBanner(ColorScheme colorScheme, String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded, size: 18, color: colorScheme.onErrorContainer),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                color: colorScheme.onErrorContainer,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
     final colorScheme = Theme.of(context).colorScheme;
     final muted = colorScheme.onSurfaceVariant;
+    final signalIssue = _signalDraftIssue;
+    final activeError = signalIssue?.message ?? _deriveError;
 
     final title = switch (widget.kind) {
       ConfigExportKind.fullBundle => i18n.pick('导出完整配置', 'Export Full Configuration'),
@@ -298,135 +349,150 @@ class _ConfigExportDialogState extends State<ConfigExportDialog> {
 
     return PopScope(
       canPop: !_isDeriving,
-      child: AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.save_alt_rounded, color: Colors.blueAccent),
-            const SizedBox(width: 10),
-            Expanded(child: Text(title)),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 500),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (!_isDeriving) Navigator.of(context).pop();
+          },
+        },
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Row(
               children: [
-                if (widget.kind == ConfigExportKind.agentYaml &&
-                    widget.fixedProfile == null &&
-                    widget.state.profiles.length > 1) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedProfileId,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: i18n.pick('选择要导出的穿透节点', 'Select Agent Node'),
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: widget.state.profiles
-                        .map(
-                          (profile) => DropdownMenuItem<String>(
-                            value: profile.id,
-                            child: Text(
-                              '${profile.name} (${profile.nodeId})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _isDeriving ? null : (id) => setState(() => _selectedProfileId = id),
-                  ),
-                  const SizedBox(height: 14),
-                ],
-                _ExportModeTile(
-                  selected: _mode == ConfigExportSecurityMode.sanitized,
-                  enabled: !_isDeriving,
-                  icon: Icons.shield_outlined,
-                  accentColor: Colors.green,
-                  title: i18n.pick('脱敏导出（默认）', 'Sanitized Export (Default)'),
-                  subtitle: i18n.pick(
-                    '省略所有密钥、访问密码、TURN 密码、含认证代理与自定义核心路径（custom_binary_path）；非敏感目录/证书路径仍会保留。',
-                    'Omits passwords, cluster secrets, credentialed proxies, and custom core binary paths (custom_binary_path); non-secret directory and certificate paths are preserved.',
-                  ),
-                  onTap: () => setState(() {
-                    _mode = ConfigExportSecurityMode.sanitized;
-                    _acknowledgePlaintextRisk = false;
-                    _deriveError = null;
-                  }),
-                ),
-                if (widget.kind == ConfigExportKind.fullBundle) ...[
-                  const SizedBox(height: 10),
-                  _ExportModeTile(
-                    selected: _mode == ConfigExportSecurityMode.encryptedBundle,
-                    enabled: !_isDeriving,
-                    icon: Icons.enhanced_encryption_rounded,
-                    accentColor: Colors.blueAccent,
-                    title: i18n.pick(
-                      '口令加密迁移包（.enc.json，推荐跨设备迁移）',
-                      'Encrypted Migration Bundle (.enc.json)',
-                    ),
-                    subtitle: i18n.pick(
-                      '使用 Argon2id + AES-256-GCM 加密全部凭据，支持跨平台无损迁移（不含分享记录与自定义核心路径 custom_binary_path）。',
-                      'Encrypts all credentials with Argon2id + AES-256-GCM for cross-platform migration (omits issued shares and custom_binary_path).',
-                    ),
-                    onTap: () => setState(() {
-                      _mode = ConfigExportSecurityMode.encryptedBundle;
-                      _acknowledgePlaintextRisk = false;
-                      _deriveError = null;
-                    }),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                _ExportModeTile(
-                  selected: _mode == ConfigExportSecurityMode.plaintextWithSecrets,
-                  enabled: !_isDeriving,
-                  icon: Icons.warning_amber_rounded,
-                  accentColor: Colors.orange.shade800,
-                  title: i18n.pick('明文含凭据导出（高风险）', 'Plaintext with Credentials (High Risk)'),
-                  subtitle: i18n.pick(
-                    '在导出文件中以可读明文写入密钥与密码（不含分享记录与自定义核心路径 custom_binary_path），请仅在受信任环境使用。',
-                    'Writes secrets and passwords in readable plaintext (omits issued shares and custom_binary_path). Use only in trusted environments.',
-                  ),
-                  onTap: () => setState(() {
-                    _mode = ConfigExportSecurityMode.plaintextWithSecrets;
-                    _deriveError = null;
-                  }),
-                ),
-                if (_mode == ConfigExportSecurityMode.encryptedBundle)
-                  _buildEncryptedFields(i18n, muted),
-                if (_mode == ConfigExportSecurityMode.plaintextWithSecrets)
-                  _buildPlaintextAcknowledgement(i18n),
-                if (_deriveError != null) ...[
-                  const SizedBox(height: 10),
-                  Text(_deriveError!, style: TextStyle(color: colorScheme.error, fontSize: 12)),
-                ],
+                const Icon(Icons.save_alt_rounded, color: Colors.blueAccent),
+                const SizedBox(width: 10),
+                Expanded(child: Text(title)),
               ],
             ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 500),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.kind == ConfigExportKind.agentYaml &&
+                        widget.fixedProfile == null &&
+                        widget.state.profiles.length > 1) ...[
+                      DropdownButtonFormField<String>(
+                        initialValue: _selectedProfileId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: i18n.pick('选择要导出的穿透节点', 'Select Agent Node'),
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: widget.state.profiles
+                            .map(
+                              (profile) => DropdownMenuItem<String>(
+                                value: profile.id,
+                                child: Text(
+                                  '${profile.name} (${profile.nodeId})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _isDeriving
+                            ? null
+                            : (id) => setState(() => _selectedProfileId = id),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    _ExportModeTile(
+                      selected: _mode == ConfigExportSecurityMode.sanitized,
+                      enabled: !_isDeriving,
+                      icon: Icons.shield_outlined,
+                      accentColor: Colors.green,
+                      title: i18n.pick('脱敏导出（默认）', 'Sanitized Export (Default)'),
+                      subtitle: i18n.pick(
+                        '省略所有密钥、访问密码、TURN 密码、含认证代理与自定义核心路径（custom_binary_path）；非敏感目录/证书路径仍会保留。',
+                        'Omits passwords, cluster secrets, credentialed proxies, and custom core binary paths (custom_binary_path); non-secret directory and certificate paths are preserved.',
+                      ),
+                      onTap: () => setState(() {
+                        _mode = ConfigExportSecurityMode.sanitized;
+                        _acknowledgePlaintextRisk = false;
+                        _deriveError = null;
+                      }),
+                    ),
+                    if (widget.kind == ConfigExportKind.fullBundle) ...[
+                      const SizedBox(height: 10),
+                      _ExportModeTile(
+                        selected: _mode == ConfigExportSecurityMode.encryptedBundle,
+                        enabled: !_isDeriving,
+                        icon: Icons.enhanced_encryption_rounded,
+                        accentColor: Colors.blueAccent,
+                        title: i18n.pick(
+                          '口令加密迁移包（.enc.json，推荐跨设备迁移）',
+                          'Encrypted Migration Bundle (.enc.json)',
+                        ),
+                        subtitle: i18n.pick(
+                          '使用 Argon2id + AES-256-GCM 加密全部凭据，支持跨平台无损迁移（不含分享记录与自定义核心路径 custom_binary_path）。',
+                          'Encrypts all credentials with Argon2id + AES-256-GCM for cross-platform migration (omits issued shares and custom_binary_path).',
+                        ),
+                        onTap: () => setState(() {
+                          _mode = ConfigExportSecurityMode.encryptedBundle;
+                          _acknowledgePlaintextRisk = false;
+                          _deriveError = null;
+                        }),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    _ExportModeTile(
+                      selected: _mode == ConfigExportSecurityMode.plaintextWithSecrets,
+                      enabled: !_isDeriving,
+                      icon: Icons.warning_amber_rounded,
+                      accentColor: Colors.orange.shade800,
+                      title: i18n.pick('明文含凭据导出（高风险）', 'Plaintext with Credentials (High Risk)'),
+                      subtitle: i18n.pick(
+                        '在导出文件中以可读明文写入密钥与密码（不含分享记录与自定义核心路径 custom_binary_path），请仅在受信任环境使用。',
+                        'Writes secrets and passwords in readable plaintext (omits issued shares and custom_binary_path). Use only in trusted environments.',
+                      ),
+                      onTap: () => setState(() {
+                        _mode = ConfigExportSecurityMode.plaintextWithSecrets;
+                        _deriveError = null;
+                      }),
+                    ),
+                    if (_mode == ConfigExportSecurityMode.encryptedBundle)
+                      _buildEncryptedFields(i18n, muted),
+                    if (_mode == ConfigExportSecurityMode.plaintextWithSecrets)
+                      _buildPlaintextAcknowledgement(i18n),
+                    if (activeError != null) ...[
+                      const SizedBox(height: 12),
+                      _buildErrorBanner(colorScheme, activeError),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: _isDeriving ? null : () => Navigator.of(context).pop(),
+                child: Text(i18n.t('common_cancel')),
+              ),
+              FilledButton.icon(
+                onPressed: _canConfirm ? () => unawaited(_submit()) : null,
+                icon: _isDeriving
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: colorScheme.onPrimary,
+                        ),
+                      )
+                    : const Icon(Icons.save_alt_rounded, size: 16),
+                label: Text(
+                  _isDeriving
+                      ? i18n.pick('正在加密...', 'Encrypting...')
+                      : i18n.pick('下一步并保存', 'Continue & Save'),
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: _isDeriving ? null : () => Navigator.of(context).pop(),
-            child: Text(i18n.t('common_cancel')),
-          ),
-          FilledButton.icon(
-            onPressed: _canConfirm ? () => unawaited(_submit()) : null,
-            icon: _isDeriving
-                ? SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onPrimary),
-                  )
-                : const Icon(Icons.save_alt_rounded, size: 16),
-            label: Text(
-              _isDeriving
-                  ? i18n.pick('正在加密...', 'Encrypting...')
-                  : i18n.pick('下一步并保存', 'Continue & Save'),
-            ),
-          ),
-        ],
       ),
     );
   }

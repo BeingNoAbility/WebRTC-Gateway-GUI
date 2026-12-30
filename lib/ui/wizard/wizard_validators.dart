@@ -49,17 +49,21 @@ String? validateWizardAgentStep0({
     );
   }
   if (mode == TunnelMode.target) {
-    final uri = Uri.tryParse(trimmedTarget);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
-      return i18n.pick(
-        '目标地址须为合法的 http:// 或 https:// 地址。',
-        'Target URL must be a valid http:// or https:// URL.',
-      );
-    }
+    return GatewayValidators.validateTargetUrl(trimmedTarget, i18n: i18n);
+  }
+  if (mode == TunnelMode.dir) {
+    return GatewayValidators.validateLocalPathType(
+      trimmedTarget,
+      expectDirectory: true,
+      fieldLabelZh: '本地目录路径',
+      fieldLabelEn: 'Directory path',
+      i18n: i18n,
+    );
   }
   if (mode == TunnelMode.file) {
-    return GatewayValidators.validateFilePathNotDir(
+    return GatewayValidators.validateLocalPathType(
       trimmedTarget,
+      expectDirectory: false,
       fieldLabelZh: '单文件路径',
       fieldLabelEn: 'File path',
       i18n: i18n,
@@ -75,13 +79,14 @@ String? validateWizardAgentStep1({
   required AppI18n i18n,
 }) {
   final sig = signalUrl.trim();
-  final uri = Uri.tryParse(sig);
-  if (sig.isEmpty || uri == null || uri.host.isEmpty || !const {'ws', 'wss'}.contains(uri.scheme)) {
+  if (sig.isEmpty) {
     return i18n.pick(
       '请输入有效的信令 WebSocket 地址（例如 wss://portal.example.com/ws）。',
       'Enter a valid signaling WebSocket URL (e.g. wss://portal.example.com/ws).',
     );
   }
+  final sigErr = GatewayValidators.validateSignalUrl(sig, i18n: i18n);
+  if (sigErr != null) return sigErr;
   final portalErr = GatewayValidators.validatePortalUrl(portalUrl, i18n: i18n);
   if (portalErr != null) return portalErr;
 

@@ -31,9 +31,11 @@ class WizardAgentStepView extends StatelessWidget {
   final bool probingSignal;
   final SignalProbeResult? signalProbeResult;
   final ValueChanged<TunnelMode> onModeChanged;
+  final VoidCallback onTargetChanged;
   final VoidCallback onPickLocalPath;
   final VoidCallback onProbeLocalTarget;
   final ValueChanged<String> onSelectPresetTarget;
+  final VoidCallback onSignalUrlChanged;
   final VoidCallback onProbeSignal;
   final VoidCallback onToggleObscureSignalSecret;
   final VoidCallback onGenerateVisitorPassword;
@@ -63,9 +65,11 @@ class WizardAgentStepView extends StatelessWidget {
     required this.probingSignal,
     required this.signalProbeResult,
     required this.onModeChanged,
+    required this.onTargetChanged,
     required this.onPickLocalPath,
     required this.onProbeLocalTarget,
     required this.onSelectPresetTarget,
+    required this.onSignalUrlChanged,
     required this.onProbeSignal,
     required this.onToggleObscureSignalSecret,
     required this.onGenerateVisitorPassword,
@@ -112,6 +116,7 @@ class WizardAgentStepView extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: targetCtrl,
+                onChanged: (_) => onTargetChanged(),
                 decoration: InputDecoration(
                   labelText: mode == TunnelMode.target
                       ? i18n.pick('本地服务地址 (-target)', 'Local Target URL (-target)')
@@ -244,6 +249,7 @@ class WizardAgentStepView extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: signalUrlCtrl,
+                onChanged: (_) => onSignalUrlChanged(),
                 decoration: InputDecoration(
                   labelText: i18n.pick('公网信令地址 (-signal)', 'Signaling URL (-signal)'),
                   hintText: 'wss://portal.example.com/ws',

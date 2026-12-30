@@ -364,56 +364,87 @@ class AgentProfile {
   }
 
   factory AgentProfile.fromJson(Map<String, dynamic> json) {
-    final mode = json['mode'] as String? ?? 'target';
-    final accessSecret = json['access_secret'] as String? ?? '';
-    final wasSignedOnly =
-        accessSecret.isEmpty && ((json['sign_link'] as String?)?.trim().isNotEmpty ?? false);
-    final ephemeral = json['ephemeral_identity'] as bool? ?? false;
+    String? optStr(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! String) throw FormatException('$key must be a string.');
+      return raw;
+    }
+
+    bool optBool(String key, {required bool fallback}) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      if (raw is! bool) throw FormatException('$key must be a boolean.');
+      return raw;
+    }
+
+    int optInt(String key, {required int fallback}) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      if (raw is! int) throw FormatException('$key must be an integer.');
+      return raw;
+    }
+
+    List<String>? parseStunServers(Object? raw) {
+      if (raw == null) return null;
+      if (raw is! List) throw const FormatException('stun_servers must be a list of strings.');
+      final result = <String>[];
+      for (final item in raw) {
+        if (item is! String) {
+          throw const FormatException('stun_servers entries must be strings.');
+        }
+        final trimmed = item.trim();
+        if (trimmed.isNotEmpty) result.add(trimmed);
+      }
+      return result;
+    }
+
+    final modeStr = optStr('mode') ?? 'target';
+    final parsedMode = TunnelMode.values.where((m) => m.name == modeStr).firstOrNull;
+    if (parsedMode == null) {
+      throw FormatException('Invalid tunnel mode "$modeStr".');
+    }
+    final accessSecret = optStr('access_secret') ?? '';
+    final signLink = optStr('sign_link');
+    final wasSignedOnly = accessSecret.isEmpty && (signLink?.trim().isNotEmpty ?? false);
+    final ephemeral = optBool('ephemeral_identity', fallback: false);
     return AgentProfile(
-      id: json['id'] as String? ?? generateUniqueId(),
-      name: json['name'] as String? ?? 'Agent',
-      nodeId: json['node_id'] as String? ?? 'homeserver',
-      mode: TunnelMode.values.byName(mode),
-      target: json['target'] as String? ?? 'http://127.0.0.1:8080',
-      dirPath: json['dir_path'] as String? ?? '',
-      filePath: json['file_path'] as String? ?? '',
-      signalUrl: json['signal'] as String? ?? 'ws://127.0.0.1:8888/ws',
-      signalSecret: json['signal_secret'] as String? ?? '',
+      id: optStr('id') ?? generateUniqueId(),
+      name: optStr('name') ?? 'Agent',
+      nodeId: optStr('node_id') ?? 'homeserver',
+      mode: parsedMode,
+      target: optStr('target') ?? 'http://127.0.0.1:8080',
+      dirPath: optStr('dir_path') ?? '',
+      filePath: optStr('file_path') ?? '',
+      signalUrl: optStr('signal') ?? 'ws://127.0.0.1:8888/ws',
+      signalSecret: optStr('signal_secret') ?? '',
       accessSecret: accessSecret,
-      allowPublic: !wasSignedOnly && (json['allow_public'] as bool? ?? false),
-      portalUrl: json['portal_url'] as String? ?? '',
-      identityKey: ephemeral ? '' : (json['identity_key'] as String? ?? ''),
-      stateFile: json['state_file'] as String? ?? '',
+      allowPublic: !wasSignedOnly && optBool('allow_public', fallback: false),
+      portalUrl: optStr('portal_url') ?? '',
+      identityKey: ephemeral ? '' : (optStr('identity_key') ?? ''),
+      stateFile: optStr('state_file') ?? '',
       ephemeralIdentity: ephemeral,
-      forceRekey: json['force_rekey'] as bool? ?? false,
-      hideDotfiles: json['hide_dotfiles'] as bool? ?? true,
-      fileInlineActive: json['file_inline_active'] as bool? ?? false,
-      followSymlinks: json['follow_symlinks'] as bool? ?? false,
-      iceMdns: json['ice_mdns'] as bool? ?? true,
-      crossOriginIsolated: json['cross_origin_isolated'] as bool? ?? false,
-      maxStreams: (json['max_streams'] as int? ?? 512).clamp(1, 16384),
-      stunServers: (json['stun_servers'] as List<dynamic>?)
-          ?.cast<String>()
-          .map((server) => server.trim())
-          .where((server) => server.isNotEmpty)
-          .toList(),
-      turnUrl: json['turn_url'] as String? ?? '',
-      turnUser: json['turn_user'] as String? ?? '',
-      turnPass: json['turn_pass'] as String? ?? '',
-      allowInsecureSignal: json['allow_insecure_signal'] as bool? ?? false,
-      insecureTarget: json['insecure_target'] as bool? ?? false,
-      proxy: json['proxy'] as String? ?? '',
-      sni: json['sni'] as String? ?? '',
-      upstreamHost: json['upstream_host'] as String? ?? '',
-      logLevel: GatewayValidators.normalizeLogLevel(
-        json['log_level'] is String ? json['log_level'] as String : null,
-      ),
-      logFormat: GatewayValidators.normalizeLogFormat(
-        json['log_format'] is String ? json['log_format'] as String : null,
-      ),
-      customBinaryPath: json['custom_binary_path'] as String?,
-      autoStart: json['auto_start'] as bool? ?? false,
-      autoRestart: json['auto_restart'] as bool? ?? false,
+      forceRekey: optBool('force_rekey', fallback: false),
+      hideDotfiles: optBool('hide_dotfiles', fallback: true),
+      fileInlineActive: optBool('file_inline_active', fallback: false),
+      followSymlinks: optBool('follow_symlinks', fallback: false),
+      iceMdns: optBool('ice_mdns', fallback: true),
+      crossOriginIsolated: optBool('cross_origin_isolated', fallback: false),
+      maxStreams: optInt('max_streams', fallback: 512).clamp(1, 16384),
+      stunServers: parseStunServers(json['stun_servers']),
+      turnUrl: optStr('turn_url') ?? '',
+      turnUser: optStr('turn_user') ?? '',
+      turnPass: optStr('turn_pass') ?? '',
+      allowInsecureSignal: optBool('allow_insecure_signal', fallback: false),
+      insecureTarget: optBool('insecure_target', fallback: false),
+      proxy: optStr('proxy') ?? '',
+      sni: optStr('sni') ?? '',
+      upstreamHost: optStr('upstream_host') ?? '',
+      logLevel: GatewayValidators.normalizeLogLevel(optStr('log_level')),
+      logFormat: GatewayValidators.normalizeLogFormat(optStr('log_format')),
+      customBinaryPath: optStr('custom_binary_path'),
+      autoStart: optBool('auto_start', fallback: false),
+      autoRestart: optBool('auto_restart', fallback: false),
     );
   }
 

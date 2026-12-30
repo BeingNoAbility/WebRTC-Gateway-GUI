@@ -149,6 +149,7 @@ class AgentSecuritySection extends StatelessWidget {
   final bool allowPublic;
   final bool probingSignal;
   final SignalProbeResult? signalProbe;
+  final VoidCallback onSignalUrlChanged;
   final VoidCallback onProbeSignal;
   final void Function(String value, String label) onCopyField;
   final VoidCallback onToggleShowSignalSecret;
@@ -170,6 +171,7 @@ class AgentSecuritySection extends StatelessWidget {
     required this.allowPublic,
     required this.probingSignal,
     required this.signalProbe,
+    required this.onSignalUrlChanged,
     required this.onProbeSignal,
     required this.onCopyField,
     required this.onToggleShowSignalSecret,
@@ -274,28 +276,14 @@ class AgentSecuritySection extends StatelessWidget {
                       child: TextFormField(
                         controller: signalUrlCtrl,
                         enabled: !readOnly,
+                        onChanged: (_) => onSignalUrlChanged(),
                         decoration: InputDecoration(
                           labelText: i18n.pick('信令服务地址 (-signal)', 'Signaling URL (-signal)'),
                           hintText: 'wss://portal.example.com/ws',
                           border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.hub_outlined),
                         ),
-                        validator: (v) {
-                          final text = v?.trim() ?? '';
-                          if (text.isEmpty) {
-                            return i18n.pick('请输入信令 URL', 'Signaling URL is required');
-                          }
-                          final uri = Uri.tryParse(text);
-                          if (uri == null ||
-                              (uri.scheme != 'ws' && uri.scheme != 'wss') ||
-                              uri.host.isEmpty) {
-                            return i18n.pick(
-                              '信令地址必须以 ws:// 或 wss:// 开头',
-                              'Must start with ws:// or wss://',
-                            );
-                          }
-                          return null;
-                        },
+                        validator: (v) => GatewayValidators.validateSignalUrl(v, i18n: i18n),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -333,12 +321,13 @@ class AgentSecuritySection extends StatelessWidget {
               controller: portalUrlCtrl,
               enabled: !readOnly,
               decoration: InputDecoration(
-                labelText: i18n.pick('Web 门户源地址 (-portal-url)', 'Portal Origin (-portal-url)'),
+                labelText: i18n.pick('门户源地址', 'Portal Origin'),
                 hintText: 'https://portal.example.com',
                 helperText: i18n.pick(
-                  '可选纯源地址（不含路径），留空自动推导',
-                  'Optional pure origin (no path); inferred if blank',
+                  '-portal-url · 可选纯源地址（不含路径），留空自动推导',
+                  '-portal-url · Optional pure origin (no path); inferred if blank',
                 ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
               ),
               validator: (v) => GatewayValidators.validatePortalUrl(v, i18n: i18n),
@@ -361,8 +350,12 @@ class AgentSecuritySection extends StatelessWidget {
                 i18n: i18n,
               ),
               decoration: InputDecoration(
-                labelText: i18n.pick('集群准入密钥 (-signal-secret)', 'Cluster Secret (-signal-secret)'),
-                helperText: i18n.pick('控制面鉴权，防未授权节点入群', 'Control-plane cluster auth'),
+                labelText: i18n.pick('集群准入密钥', 'Cluster Secret'),
+                helperText: i18n.pick(
+                  '-signal-secret · 控制面鉴权，防未授权节点入群',
+                  '-signal-secret · Control-plane cluster auth',
+                ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.vpn_key_outlined),
                 suffixIcon: Row(
@@ -400,14 +393,12 @@ class AgentSecuritySection extends StatelessWidget {
                 i18n: i18n,
               ),
               decoration: InputDecoration(
-                labelText: i18n.pick(
-                  '访客访问密码 (-access-secret)',
-                  'Visitor Password (-access-secret)',
-                ),
+                labelText: i18n.pick('访客访问密码', 'Visitor Password'),
                 helperText: i18n.pick(
-                  '强烈建议设置（≥6 位），可配合分享弹窗生成免密限时链接',
-                  'Strongly recommended (>=6 chars) for safety',
+                  '-access-secret · 强烈建议设置（≥6 位），可配合分享生成免密限时链接',
+                  '-access-secret · Strongly recommended (>=6 chars) for safety',
                 ),
+                helperMaxLines: 2,
                 border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.lock_person_outlined),
                 suffixIcon: Row(

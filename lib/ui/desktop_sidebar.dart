@@ -295,6 +295,7 @@ class DesktopSidebar extends StatelessWidget {
   }
 
   Widget _buildFooter(AppI18n i18n, ColorScheme colorScheme) {
+    final localeTooltip = locale == 'zh' ? '简体中文 · English' : 'English · 简体中文';
     return Padding(
       padding: compact
           ? const EdgeInsets.fromLTRB(8, 8, 8, 16)
@@ -316,7 +317,7 @@ class DesktopSidebar extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Tooltip(
-                  message: locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
+                  message: localeTooltip,
                   child: IconButton(
                     onPressed: onToggleLocale,
                     icon: Icon(Icons.translate_rounded, size: (18 * uiScale).clamp(16.0, 24.0)),
@@ -347,19 +348,22 @@ class DesktopSidebar extends StatelessWidget {
                 const SizedBox(height: 8),
                 SizedBox(
                   width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.7)),
-                    ),
-                    onPressed: onToggleLocale,
-                    icon: Icon(Icons.translate_rounded, size: (16 * uiScale).clamp(14.0, 22.0)),
-                    label: Text(
-                      locale == 'zh' ? '简体中文 · EN' : 'English · 中文',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  child: Tooltip(
+                    message: localeTooltip,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.7)),
+                      ),
+                      onPressed: onToggleLocale,
+                      icon: Icon(Icons.translate_rounded, size: (16 * uiScale).clamp(14.0, 22.0)),
+                      label: const Text(
+                        '中文 / EN',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
                     ),
                   ),
                 ),
@@ -389,6 +393,10 @@ class _SidebarNavItem extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final unselectedColor = colorScheme.onSurfaceVariant;
     final activeBg = entry.activeColor.withValues(alpha: 0.14);
+    final mediaQuery = MediaQuery.of(context);
+    final clampedBadgeScaler = TextScaler.linear(mediaQuery.textScaler.scale(1.0).clamp(1.0, 1.3));
+    final badgeColor = entry.badgeColor ?? Colors.green;
+    final hasCountBadge = entry.badgeCount != null && entry.badgeCount! > 0;
 
     Widget iconWidget = Icon(
       selected ? entry.selectedIcon : entry.icon,
@@ -396,19 +404,24 @@ class _SidebarNavItem extends StatelessWidget {
       color: selected ? entry.activeColor : unselectedColor,
     );
 
-    if (entry.badgeCount != null) {
-      iconWidget = Badge(
-        isLabelVisible: entry.badgeCount! > 0,
-        label: Text('${entry.badgeCount}'),
-        backgroundColor: entry.badgeColor ?? Colors.green,
-        child: iconWidget,
-      );
-    } else if (entry.index == 2) {
-      iconWidget = Badge(
-        isLabelVisible: entry.showDotBadge,
-        backgroundColor: entry.badgeColor ?? const Color(0xFF6366F1),
-        child: iconWidget,
-      );
+    if (compact) {
+      if (entry.badgeCount != null) {
+        iconWidget = MediaQuery(
+          data: mediaQuery.copyWith(textScaler: clampedBadgeScaler),
+          child: Badge(
+            isLabelVisible: hasCountBadge,
+            label: Text('${entry.badgeCount}'),
+            backgroundColor: badgeColor,
+            child: iconWidget,
+          ),
+        );
+      } else if (entry.index == 2) {
+        iconWidget = Badge(
+          isLabelVisible: entry.showDotBadge,
+          backgroundColor: entry.badgeColor ?? const Color(0xFF6366F1),
+          child: iconWidget,
+        );
+      }
     }
 
     final itemWidget = Padding(
@@ -461,6 +474,38 @@ class _SidebarNavItem extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (hasCountBadge) ...[
+                        const SizedBox(width: 6),
+                        MediaQuery(
+                          data: mediaQuery.copyWith(textScaler: clampedBadgeScaler),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${entry.badgeCount}',
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: badgeColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ] else if (entry.showDotBadge) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: entry.badgeColor ?? const Color(0xFF6366F1),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
           ),

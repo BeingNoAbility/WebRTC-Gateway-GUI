@@ -25,6 +25,7 @@ class SignalServerView extends StatefulWidget {
 
 class _SignalServerViewState extends State<SignalServerView> {
   final _formKey = GlobalKey<FormState>();
+  final _advancedSectionKey = GlobalKey();
   final _advancedController = ExpansibleController();
 
   late TextEditingController _addrCtrl;
@@ -182,7 +183,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickStaticDir(AppState state) async {
-    final uri = await SafeFilePicker.pickDirectory(context: context);
+    final uri = await SafeFilePicker.pickDirectory(
+      context: context,
+      dialogTitle: AppI18n().pick('选择外部 Web 静态目录', 'Select Static Portal Directory'),
+    );
     if (uri != null && mounted) {
       setState(() => _staticCtrl.text = uri.toFilePath());
       _syncConfigNow(state);
@@ -190,7 +194,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickCert(AppState state) async {
-    final res = await SafeFilePicker.pickFiles(context: context);
+    final res = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择 TLS 证书文件 (PEM)', 'Select TLS Certificate File (PEM)'),
+    );
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsCertCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -198,7 +205,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickKey(AppState state) async {
-    final res = await SafeFilePicker.pickFiles(context: context);
+    final res = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择 TLS 私钥文件 (PEM)', 'Select TLS Private Key File (PEM)'),
+    );
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _tlsKeyCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -206,7 +216,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickNodeSecretsFile(AppState state) async {
-    final res = await SafeFilePicker.pickFiles(context: context);
+    final res = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择节点独立密钥文件', 'Select Node Secrets File'),
+    );
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _nodeSecretsFileCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -214,7 +227,10 @@ class _SignalServerViewState extends State<SignalServerView> {
   }
 
   Future<void> _pickBoundKeysFile(AppState state) async {
-    final res = await SafeFilePicker.pickFiles(context: context);
+    final res = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择节点公钥绑定文件', 'Select Bound Keys File'),
+    );
     if (res.isNotEmpty && res.first.path != null && mounted) {
       setState(() => _boundKeysFileCtrl.text = res.first.path!);
       _syncConfigNow(state);
@@ -246,10 +262,53 @@ class _SignalServerViewState extends State<SignalServerView> {
     }
   }
 
-  bool _validateBeforeAction({
-    required bool anonymousSecretConflict,
-    required bool sameSiteSandboxConflict,
-  }) {
+  SignalServerConfig _buildDraftConfig() {
+    return SignalServerConfig(
+      addr: _addrCtrl.text.trim(),
+      staticDir: _staticCtrl.text.trim(),
+      tlsAuto: _tlsAuto,
+      tlsCert: _tlsCertCtrl.text.trim(),
+      tlsKey: _tlsKeyCtrl.text.trim(),
+      dev: _dev,
+      portalOrigin: _portalOriginCtrl.text.trim(),
+      sandboxOrigin: _sandboxOriginCtrl.text.trim(),
+      allowSameSiteSandbox: _allowSameSiteSandbox,
+      allowAllOrigins: _allowAllOrigins,
+      allowAnonymousAgents: _allowAnonymousAgents,
+      allowForceRekey: _allowForceRekey,
+      nodeSecretsFile: _nodeSecretsFileCtrl.text.trim(),
+      boundKeysFile: _boundKeysFileCtrl.text.trim(),
+      signalSecret: _signalSecretCtrl.text,
+      trustedProxies: _trustedProxiesCtrl.text.trim(),
+      clientIpHeader: _clientIpHeaderCtrl.text.trim(),
+      maxIpConns: int.tryParse(_maxIpConnsCtrl.text.trim()) ?? -1,
+      maxIpMsgs: int.tryParse(_maxIpMsgsCtrl.text.trim()) ?? -1,
+      metricsAddr: _metricsCtrl.text.trim(),
+      logLevel: _logLevel,
+      logFormat: _logFormat,
+      autoStart: _autoStart,
+    );
+  }
+
+  bool _hasAdvancedFormError() {
+    var found = false;
+    void visit(Element el) {
+      if (found) return;
+      if (el is StatefulElement) {
+        final state = el.state;
+        if (state is FormFieldState<Object?> && state.hasError) {
+          found = true;
+          return;
+        }
+      }
+      el.visitChildren(visit);
+    }
+
+    _advancedSectionKey.currentContext?.visitChildElements(visit);
+    return found;
+  }
+
+  bool _validateBeforeAction() {
     final i18n = AppI18n();
     void revealAdvancedValidation() {
       if (!_advancedController.isExpanded) {
@@ -260,93 +319,26 @@ class _SignalServerViewState extends State<SignalServerView> {
       }
     }
 
-    if (!(_formKey.currentState?.validate() ?? true)) {
-      revealAdvancedValidation();
+    final formValid = _formKey.currentState?.validate() ?? true;
+    final hasAdvancedError = _hasAdvancedFormError();
+    final draftErr = GatewayValidators.validateSignalConfigDraft(_buildDraftConfig(), i18n: i18n);
+
+    if (draftErr != null) {
+      if (draftErr.isAdvanced || hasAdvancedError) {
+        revealAdvancedValidation();
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(draftErr.message)));
       return false;
     }
-
-    final portalText = _portalOriginCtrl.text.trim();
-    final sandboxText = _sandboxOriginCtrl.text.trim();
-    final conns = int.tryParse(_maxIpConnsCtrl.text.trim());
-    final msgs = int.tryParse(_maxIpMsgsCtrl.text.trim());
-
-    final String? advancedError = [
-      if (anonymousSecretConflict)
-        i18n.pick(
-          '-allow-anonymous-agents 不能与集群密钥或节点密钥文件同时配置',
-          '-allow-anonymous-agents cannot be combined with signal secret or node secrets file.',
-        ),
-      if (sameSiteSandboxConflict)
-        i18n.pick(
-          '-allow-same-site-sandbox 需搭配通配符 -sandbox-origin',
-          '-allow-same-site-sandbox requires a wildcard -sandbox-origin.',
-        ),
-      if (!_dev && portalText.isNotEmpty != sandboxText.isNotEmpty)
-        i18n.pick(
-          '-portal-origin 与 -sandbox-origin 必须成对配置',
-          '-portal-origin and -sandbox-origin must be configured as a pair.',
-        ),
-      if (!_dev)
-        GatewayValidators.validateSignalOrigin(portalText, allowWildcard: false, i18n: i18n),
-      if (!_dev)
-        GatewayValidators.validateSignalOrigin(sandboxText, allowWildcard: true, i18n: i18n),
-      if (conns == null || conns < 1 || conns > 10000)
-        i18n.pick(
-          '单 IP 最大并发连接 (-max-ip-conns) 需在 1～10000 之间',
-          '-max-ip-conns must be between 1 and 10000.',
-        ),
-      if (msgs == null || msgs < 1 || msgs > 100000)
-        i18n.pick(
-          '单 IP 每 10 秒最大消息 (-max-ip-msgs) 需在 1～100000 之间',
-          '-max-ip-msgs must be between 1 and 100000.',
-        ),
-      if (!_tlsAuto)
-        GatewayValidators.validateFilePathNotDir(
-          _tlsCertCtrl.text,
-          fieldLabelZh: 'TLS 证书路径',
-          fieldLabelEn: 'TLS cert path',
-          i18n: i18n,
-        ),
-      if (!_tlsAuto)
-        GatewayValidators.validateFilePathNotDir(
-          _tlsKeyCtrl.text,
-          fieldLabelZh: 'TLS 私钥路径',
-          fieldLabelEn: 'TLS key path',
-          i18n: i18n,
-        ),
-      GatewayValidators.validateFilePathNotDir(
-        _nodeSecretsFileCtrl.text,
-        fieldLabelZh: '节点密钥文件路径',
-        fieldLabelEn: 'Node secrets file',
-        i18n: i18n,
-      ),
-      GatewayValidators.validateFilePathNotDir(
-        _boundKeysFileCtrl.text,
-        fieldLabelZh: '节点公钥绑定文件路径',
-        fieldLabelEn: 'Bound keys file',
-        i18n: i18n,
-      ),
-    ].whereType<String>().firstOrNull;
-
-    if (advancedError != null) {
-      revealAdvancedValidation();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(advancedError)));
+    if (!formValid) {
+      if (hasAdvancedError) revealAdvancedValidation();
       return false;
     }
     return true;
   }
 
-  Future<void> _exportConfig(
-    AppState state, {
-    required bool anonymousSecretConflict,
-    required bool sameSiteSandboxConflict,
-  }) async {
-    if (!_validateBeforeAction(
-      anonymousSecretConflict: anonymousSecretConflict,
-      sameSiteSandboxConflict: sameSiteSandboxConflict,
-    )) {
-      return;
-    }
+  Future<void> _exportConfig(AppState state) async {
+    if (!_validateBeforeAction()) return;
     _syncConfigNow(state);
     await showConfigExportDialog(context, state: state, kind: ConfigExportKind.signalYaml);
   }
@@ -365,22 +357,12 @@ class _SignalServerViewState extends State<SignalServerView> {
     );
   }
 
-  void _handleStartOrStop(
-    AppState state, {
-    required bool canStop,
-    required bool anonymousSecretConflict,
-    required bool sameSiteSandboxConflict,
-  }) {
+  void _handleStartOrStop(AppState state, {required bool canStop}) {
     if (canStop) {
       unawaited(state.stopSignalServer());
       return;
     }
-    if (!_validateBeforeAction(
-      anonymousSecretConflict: anonymousSecretConflict,
-      sameSiteSandboxConflict: sameSiteSandboxConflict,
-    )) {
-      return;
-    }
+    if (!_validateBeforeAction()) return;
     _syncConfigNow(state);
     unawaited(state.startSignalServer());
   }
@@ -400,8 +382,8 @@ class _SignalServerViewState extends State<SignalServerView> {
 
     var statusColor = isRunning ? Colors.green : muted;
     var statusText = isRunning
-        ? '${i18n.t("agent_status_running")} (Running)'
-        : '${i18n.t("agent_status_stopped")} (Stopped)';
+        ? i18n.pick('${i18n.t("agent_status_running")} (Running)', i18n.t('agent_status_running'))
+        : i18n.pick('${i18n.t("agent_status_stopped")} (Stopped)', i18n.t('agent_status_stopped'));
     if (runtime.status == ProcessStatus.starting) {
       statusColor = Colors.orange;
       statusText = i18n.t('agent_status_starting');
@@ -424,6 +406,9 @@ class _SignalServerViewState extends State<SignalServerView> {
     final anonymousSecretConflict =
         _allowAnonymousAgents &&
         (_signalSecretCtrl.text.isNotEmpty || _nodeSecretsFileCtrl.text.trim().isNotEmpty);
+    final anonymousForceRekeyConflict = _allowAnonymousAgents && _allowForceRekey == true;
+    final halfTlsConflict =
+        !_tlsAuto && (_tlsCertCtrl.text.trim().isNotEmpty != _tlsKeyCtrl.text.trim().isNotEmpty);
     final sameSiteSandboxConflict =
         !_dev &&
         _allowSameSiteSandbox &&
@@ -440,21 +425,10 @@ class _SignalServerViewState extends State<SignalServerView> {
             busy: busy,
             isStopping: runtime.status == ProcessStatus.stopping,
             isProbingHealth: _isProbingHealth,
-            onExport: () => unawaited(
-              _exportConfig(
-                state,
-                anonymousSecretConflict: anonymousSecretConflict,
-                sameSiteSandboxConflict: sameSiteSandboxConflict,
-              ),
-            ),
+            onExport: () => unawaited(_exportConfig(state)),
             onImport: () => unawaited(_importConfig(state)),
             onHealthCheck: () => unawaited(_runHealthCheck(state)),
-            onToggleStartStop: () => _handleStartOrStop(
-              state,
-              canStop: canStop,
-              anonymousSecretConflict: anonymousSecretConflict,
-              sameSiteSandboxConflict: sameSiteSandboxConflict,
-            ),
+            onToggleStartStop: () => _handleStartOrStop(state, canStop: canStop),
           ),
           const SizedBox(height: 20),
           SignalStatusBannerCard(
@@ -466,11 +440,15 @@ class _SignalServerViewState extends State<SignalServerView> {
             webUrl: effectiveConfig.portalWebUrl,
           ),
           if (anonymousSecretConflict ||
+              anonymousForceRekeyConflict ||
+              halfTlsConflict ||
               sameSiteSandboxConflict ||
               missingCredentials ||
               _allowAnonymousAgents)
             SignalConflictBanner(
               anonymousSecretConflict: anonymousSecretConflict,
+              anonymousForceRekeyConflict: anonymousForceRekeyConflict,
+              halfTlsConflict: halfTlsConflict,
               sameSiteSandboxConflict: sameSiteSandboxConflict,
               missingCredentials: missingCredentials,
             ),
@@ -519,6 +497,7 @@ class _SignalServerViewState extends State<SignalServerView> {
                     ),
                     const SizedBox(height: 16),
                     SignalAdvancedSection(
+                      key: _advancedSectionKey,
                       controller: _advancedController,
                       busy: busy,
                       tlsAuto: _tlsAuto,

@@ -57,19 +57,38 @@ class SafeFilePicker {
     );
   }
 
+  static String _resolveDialogTitle(
+    String? dialogTitle, {
+    required String fallbackZh,
+    required String fallbackEn,
+  }) {
+    final trimmed = dialogTitle?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) return trimmed;
+    return AppI18n().pick(fallbackZh, fallbackEn);
+  }
+
   static Future<List<PlatformFile>> pickFiles({
     BuildContext? context,
     String? dialogTitle,
     FileType type = FileType.any,
     List<String>? allowedExtensions,
   }) async {
+    final resolvedTitle = _resolveDialogTitle(
+      dialogTitle,
+      fallbackZh: '选择文件',
+      fallbackEn: 'Select File',
+    );
     try {
       final fn = pickFilesOverride;
       if (fn != null) {
-        return await fn(dialogTitle: dialogTitle, type: type, allowedExtensions: allowedExtensions);
+        return await fn(
+          dialogTitle: resolvedTitle,
+          type: type,
+          allowedExtensions: allowedExtensions,
+        );
       }
       return await FilePicker.pickFiles(
-        dialogTitle: dialogTitle,
+        dialogTitle: resolvedTitle,
         type: type,
         allowedExtensions: allowedExtensions,
       );
@@ -80,12 +99,17 @@ class SafeFilePicker {
   }
 
   static Future<Uri?> pickDirectory({BuildContext? context, String? dialogTitle}) async {
+    final resolvedTitle = _resolveDialogTitle(
+      dialogTitle,
+      fallbackZh: '选择文件夹',
+      fallbackEn: 'Select Folder',
+    );
     try {
       final fn = pickDirectoryOverride;
       if (fn != null) {
-        return await fn(dialogTitle: dialogTitle);
+        return await fn(dialogTitle: resolvedTitle);
       }
-      return await FilePicker.pickDirectory(dialogTitle: dialogTitle);
+      return await FilePicker.pickDirectory(dialogTitle: resolvedTitle);
     } catch (error) {
       _showError(context, error);
       return null;
@@ -99,12 +123,21 @@ class SafeFilePicker {
     required Uint8List bytes,
     bool rethrowOnError = false,
   }) async {
+    final resolvedTitle = _resolveDialogTitle(
+      dialogTitle,
+      fallbackZh: '保存文件',
+      fallbackEn: 'Save File',
+    );
     try {
       final fn = saveFileOverride;
       if (fn != null) {
-        return await fn(dialogTitle: dialogTitle, fileName: fileName, bytes: bytes);
+        return await fn(dialogTitle: resolvedTitle, fileName: fileName, bytes: bytes);
       }
-      return await FilePicker.saveFile(dialogTitle: dialogTitle, fileName: fileName, bytes: bytes);
+      return await FilePicker.saveFile(
+        dialogTitle: resolvedTitle,
+        fileName: fileName,
+        bytes: bytes,
+      );
     } catch (error) {
       if (rethrowOnError) rethrow;
       _showError(context, error);

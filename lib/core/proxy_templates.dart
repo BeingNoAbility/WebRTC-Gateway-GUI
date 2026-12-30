@@ -1,5 +1,5 @@
 /// Upstream-aligned Caddy & Nginx reverse-proxy template builders matching
-/// `WebRTC-Gateway` `v5.1.0` (`docs/.vitepress/theme/config-generator/generator.mjs`
+/// `WebRTC-Gateway` `v5.1.1` (`docs/.vitepress/theme/config-generator/generator.mjs`
 /// and `deploy/nginx/webrtc-gateway.conf`).
 class ReverseProxyTemplates {
   static ({String host, String port}) _extractHostPort(

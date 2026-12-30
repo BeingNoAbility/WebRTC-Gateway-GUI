@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
 import '../core/i18n.dart';
+import '../core/secret_utils.dart';
+import '../core/validators.dart';
 import '../models/agent_profile.dart';
 import '../models/app_settings.dart';
 import '../models/issued_share_record.dart';
@@ -36,6 +39,16 @@ class AppState extends ChangeNotifier {
   /// navigation do not rebuild every second.
   final _EventNotifier _metricsNotifier = _EventNotifier();
   ChangeNotifier get metricsNotifier => _metricsNotifier;
+
+  /// Dedicated notifier for global `Ctrl+F` / `Cmd+F` log search focus requests.
+  final _EventNotifier _logSearchFocusNotifier = _EventNotifier();
+  ChangeNotifier get logSearchFocusNotifier => _logSearchFocusNotifier;
+
+  void requestLogSearchFocus() {
+    if (_isDisposed) return;
+    _logSearchFocusNotifier.ping();
+  }
+
   bool _windowVisible = true;
 
   int _selectedTabIndex = 0;
@@ -231,21 +244,143 @@ class AppState extends ChangeNotifier {
   double get customDpiScale => appSettings.customDpiScale;
   String get githubMirror => appSettings.githubMirror;
   bool get onboardingCompleted => appSettings.onboardingCompleted;
+  bool get quickStartDismissed => appSettings.quickStartDismissed;
 
-  bool get shouldShowFirstRunWizard {
-    if (!enableAutoWizard || appSettings.onboardingCompleted || configRepo.lastLoadError != null) {
-      return false;
-    }
+  bool get _hasConfiguredGateway {
     final hasConfiguredSignal =
         signalConfig.signalSecret.trim().isNotEmpty || signalConfig.autoStart;
-    if (hasConfiguredSignal) return false;
-    final hasConfiguredAgent = profiles.any((p) {
+    if (hasConfiguredSignal) return true;
+    return profiles.any((p) {
       final sig = p.signalUrl.trim().toLowerCase();
       final isCustomSignal =
           sig.isNotEmpty && !sig.startsWith('ws://127.0.0.1') && !sig.startsWith('ws://localhost');
       return p.accessSecret.trim().isNotEmpty || p.allowPublic || isCustomSignal;
     });
-    return !hasConfiguredAgent;
+  }
+
+  bool get shouldShowFirstRunWizard {
+    if (!enableAutoWizard || appSettings.onboardingCompleted || configRepo.lastLoadError != null) {
+      return false;
+    }
+    return !_hasConfiguredGateway;
+  }
+
+  bool get shouldShowQuickStart {
+    if (appSettings.quickStartDismissed || configRepo.lastLoadError != null) {
+      return false;
+    }
+    if (runningCount > 0 || isSignalRunning()) return false;
+    return !_hasConfiguredGateway;
+  }
+
+  void setQuickStartDismissed(bool dismissed) {
+    if (appSettings.quickStartDismissed == dismissed) return;
+    appSettings.quickStartDismissed = dismissed;
+    configRepo.updateSettings(appSettings);
+    notifyListeners();
+  }
+
+  static bool _isEmptyOrLoopbackSignalUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return true;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost' || host == '127.0.0.1' || host == '::1') return true;
+    final ip = InternetAddress.tryParse(host);
+    if (ip != null) {
+      return ip.isLoopback || GatewayValidators.isLoopbackListenAddr('[$host]:1');
+    }
+    return false;
+  }
+
+  /// Initializes a clean local loopback testing setup shared by the First-Run
+  /// Wizard and Dashboard Quick Start card. Refuses to mutate configuration if
+  /// the local Signal Server is currently active.
+  ({bool blocked, int syncedNodes, int skippedRunningNodes, String effectiveSignalUrl})
+  initializeLocalLoopbackDemo() {
+    final sigStatus = signalState.status;
+    if (isSignalRunning() ||
+        sigStatus == ProcessStatus.running ||
+        sigStatus == ProcessStatus.starting ||
+        sigStatus == ProcessStatus.stopping) {
+      final active = supervisor.activeSignalConfig ?? signalConfig;
+      final activeHostPort = SignalServerConfig.normalizeLoopbackHostPort(active.addr);
+      final activeScheme = active.usesTls ? 'wss' : 'ws';
+      return (
+        blocked: true,
+        syncedNodes: 0,
+        skippedRunningNodes: 0,
+        effectiveSignalUrl: '$activeScheme://$activeHostPort/ws',
+      );
+    }
+
+    final existingSecretValid =
+        GatewayValidators.validateSecretHygiene(
+          signalConfig.signalSecret,
+          fieldLabelZh: '集群密钥',
+          fieldLabelEn: 'Cluster secret',
+          required: true,
+          minUtf8Bytes: GatewayValidators.minSignalSecretBytes,
+        ) ==
+        null;
+    final secret = existingSecretValid ? signalConfig.signalSecret : generateSecureSecret();
+
+    signalConfig
+      ..signalSecret = secret
+      ..portalOrigin = ''
+      ..sandboxOrigin = ''
+      ..allowSameSiteSandbox = false
+      ..allowAnonymousAgents = false
+      ..dev = true;
+
+    final parsedAddr = GatewayValidators.parseListenAddr(signalConfig.addr);
+    if (parsedAddr == null ||
+        parsedAddr.port < 1 ||
+        !GatewayValidators.isLoopbackListenAddr(signalConfig.addr)) {
+      signalConfig.addr = '127.0.0.1:8888';
+    } else {
+      signalConfig.addr = signalConfig.addr.trim();
+    }
+
+    final scheme = signalConfig.usesTls ? 'wss' : 'ws';
+    final hostPort = SignalServerConfig.normalizeLoopbackHostPort(signalConfig.addr);
+    final effectiveSignalUrl = '$scheme://$hostPort/ws';
+
+    syncSignalConfig(bumpRevision: true);
+
+    var syncedNodes = 0;
+    var skippedRunningNodes = 0;
+    for (final profile in List<AgentProfile>.of(profiles)) {
+      if (!_isEmptyOrLoopbackSignalUrl(profile.signalUrl)) continue;
+      final status = getRuntimeState(profile.id).status;
+      final isBusy =
+          isRunning(profile.id) ||
+          status == ProcessStatus.running ||
+          status == ProcessStatus.starting ||
+          status == ProcessStatus.stopping;
+      if (isBusy) {
+        skippedRunningNodes++;
+        continue;
+      }
+      if (profile.signalSecret != secret || profile.signalUrl != effectiveSignalUrl) {
+        configRepo.updateProfile(
+          profile.copyWith(signalSecret: secret, signalUrl: effectiveSignalUrl),
+        );
+        supervisor.clearProfileError(profile.id);
+        syncedNodes++;
+      }
+    }
+
+    appSettings.quickStartDismissed = true;
+    configRepo.updateSettings(appSettings);
+    notifyListeners();
+    return (
+      blocked: false,
+      syncedNodes: syncedNodes,
+      skippedRunningNodes: skippedRunningNodes,
+      effectiveSignalUrl: effectiveSignalUrl,
+    );
   }
 
   CredentialStorageMode get credentialStorageMode => configRepo.credentialStorageMode;
@@ -344,6 +479,7 @@ class AppState extends ChangeNotifier {
 
   void updateProfile(AgentProfile profile) {
     configRepo.updateProfile(profile);
+    supervisor.clearProfileError(profile.id);
     notifyListeners();
   }
 
@@ -422,6 +558,7 @@ class AppState extends ChangeNotifier {
 
   void syncSignalConfig({bool bumpRevision = false}) {
     configRepo.updateSignalConfig(signalConfig);
+    supervisor.clearSignalError();
     if (bumpRevision) _signalConfigRevision++;
     notifyListeners();
   }
@@ -551,6 +688,7 @@ class AppState extends ChangeNotifier {
     unawaited(supervisor.dispose());
     logNotifier.dispose();
     metricsNotifier.dispose();
+    logSearchFocusNotifier.dispose();
     super.dispose();
   }
 }

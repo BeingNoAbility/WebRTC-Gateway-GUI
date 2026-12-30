@@ -149,35 +149,54 @@ class SignalServerConfig {
     });
   }
 
-  factory SignalServerConfig.fromJson(Map<String, dynamic> json) => SignalServerConfig(
-    addr: json['addr'] as String? ?? '127.0.0.1:8888',
-    staticDir: json['static_dir'] as String? ?? '',
-    tlsAuto: json['tls_auto'] as bool? ?? false,
-    tlsCert: json['tls_cert'] as String? ?? '',
-    tlsKey: json['tls_key'] as String? ?? '',
-    dev: json['dev'] as bool? ?? false,
-    portalOrigin: json['portal_origin'] as String? ?? '',
-    sandboxOrigin: json['sandbox_origin'] as String? ?? '',
-    allowSameSiteSandbox: json['allow_same_site_sandbox'] as bool? ?? false,
-    allowAllOrigins: json['allow_all_origins'] as bool? ?? false,
-    allowAnonymousAgents: json['allow_anonymous_agents'] as bool? ?? false,
-    allowForceRekey: json['allow_force_rekey'] as bool?,
-    nodeSecretsFile: json['node_secrets_file'] as String? ?? '',
-    boundKeysFile: json['bound_keys_file'] as String? ?? '',
-    signalSecret: json['signal_secret'] as String? ?? '',
-    trustedProxies: json['trusted_proxies'] as String? ?? '',
-    clientIpHeader: json['client_ip_header'] as String? ?? '',
-    maxIpConns: (json['max_ip_conns'] as int? ?? 64).clamp(1, 10000),
-    maxIpMsgs: (json['max_ip_msgs'] as int? ?? 120).clamp(1, 100000),
-    metricsAddr: json['metrics_addr'] as String? ?? '127.0.0.1:9090',
-    logLevel: GatewayValidators.normalizeLogLevel(
-      json['log_level'] is String ? json['log_level'] as String : null,
-    ),
-    logFormat: GatewayValidators.normalizeLogFormat(
-      json['log_format'] is String ? json['log_format'] as String : null,
-    ),
-    autoStart: json['auto_start'] as bool? ?? false,
-  );
+  factory SignalServerConfig.fromJson(Map<String, dynamic> json) {
+    String? optStr(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! String) throw FormatException('$key must be a string.');
+      return raw;
+    }
+
+    bool? optNullableBool(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! bool) throw FormatException('$key must be a boolean.');
+      return raw;
+    }
+
+    int optInt(String key, {required int fallback}) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      if (raw is! int) throw FormatException('$key must be an integer.');
+      return raw;
+    }
+
+    return SignalServerConfig(
+      addr: optStr('addr') ?? '127.0.0.1:8888',
+      staticDir: optStr('static_dir') ?? '',
+      tlsAuto: optNullableBool('tls_auto') ?? false,
+      tlsCert: optStr('tls_cert') ?? '',
+      tlsKey: optStr('tls_key') ?? '',
+      dev: optNullableBool('dev') ?? false,
+      portalOrigin: optStr('portal_origin') ?? '',
+      sandboxOrigin: optStr('sandbox_origin') ?? '',
+      allowSameSiteSandbox: optNullableBool('allow_same_site_sandbox') ?? false,
+      allowAllOrigins: optNullableBool('allow_all_origins') ?? false,
+      allowAnonymousAgents: optNullableBool('allow_anonymous_agents') ?? false,
+      allowForceRekey: optNullableBool('allow_force_rekey'),
+      nodeSecretsFile: optStr('node_secrets_file') ?? '',
+      boundKeysFile: optStr('bound_keys_file') ?? '',
+      signalSecret: optStr('signal_secret') ?? '',
+      trustedProxies: optStr('trusted_proxies') ?? '',
+      clientIpHeader: optStr('client_ip_header') ?? '',
+      maxIpConns: optInt('max_ip_conns', fallback: 64).clamp(1, 10000),
+      maxIpMsgs: optInt('max_ip_msgs', fallback: 120).clamp(1, 100000),
+      metricsAddr: optStr('metrics_addr') ?? '127.0.0.1:9090',
+      logLevel: GatewayValidators.normalizeLogLevel(optStr('log_level')),
+      logFormat: GatewayValidators.normalizeLogFormat(optStr('log_format')),
+      autoStart: optNullableBool('auto_start') ?? false,
+    );
+  }
 
   String toYamlString({bool includeSecrets = false}) {
     final fields = <String, Object>{

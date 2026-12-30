@@ -243,18 +243,27 @@ class SignalStatusBannerCard extends StatelessWidget {
 class SignalConflictBanner extends StatelessWidget {
   final bool anonymousSecretConflict;
   final bool sameSiteSandboxConflict;
+  final bool halfTlsConflict;
+  final bool anonymousForceRekeyConflict;
   final bool missingCredentials;
 
   const SignalConflictBanner({
     super.key,
     required this.anonymousSecretConflict,
     required this.sameSiteSandboxConflict,
+    this.halfTlsConflict = false,
+    this.anonymousForceRekeyConflict = false,
     required this.missingCredentials,
   });
 
   @override
   Widget build(BuildContext context) {
     final i18n = AppI18n();
+    final isHardConflict =
+        anonymousSecretConflict ||
+        sameSiteSandboxConflict ||
+        halfTlsConflict ||
+        anonymousForceRekeyConflict;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Text(
@@ -262,6 +271,16 @@ class SignalConflictBanner extends StatelessWidget {
             ? i18n.pick(
                 '配置冲突：启用匿名节点注册 (-allow-anonymous-agents) 时不能同时设置集群密钥或节点密钥文件。',
                 'Conflict: -allow-anonymous-agents cannot be combined with a cluster secret or node secrets file.',
+              )
+            : anonymousForceRekeyConflict
+            ? i18n.pick(
+                '配置冲突：-allow-anonymous-agents 不能与 -allow-force-rekey=true 同时启用。',
+                'Conflict: -allow-anonymous-agents cannot be combined with -allow-force-rekey=true.',
+              )
+            : halfTlsConflict
+            ? i18n.pick(
+                '配置冲突：TLS 证书 (-tls-cert) 与私钥 (-tls-key) 必须成对配置。',
+                'Conflict: -tls-cert and -tls-key must be configured as a pair.',
               )
             : sameSiteSandboxConflict
             ? i18n.pick(
@@ -278,9 +297,7 @@ class SignalConflictBanner extends StatelessWidget {
                 'Anonymous admission lets agents register without a cluster secret. Use only in isolated testing.',
               ),
         style: TextStyle(
-          color: (anonymousSecretConflict || sameSiteSandboxConflict)
-              ? Theme.of(context).colorScheme.error
-              : Colors.amber.shade800,
+          color: isHardConflict ? Theme.of(context).colorScheme.error : Colors.amber.shade800,
         ),
       ),
     );

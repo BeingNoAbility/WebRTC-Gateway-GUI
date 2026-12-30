@@ -532,8 +532,8 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                   const SizedBox(height: 8),
                   Text(
                     i18n.pick(
-                      '检测任意 ws(s):// 信令网关或 RFC 7065 turn(s): 中继服务器的 DNS、TCP/UDP 与 TLS 握手连通性。',
-                      'Verify DNS, TCP/UDP, and TLS handshake reachability for any ws(s):// signaling server or RFC 7065 turn(s): relay.',
+                      '检测信令或中继端点的 DNS、TCP/UDP 与 TLS 握手连通性，支持 ws://、wss://、turn:、turns: 协议地址。',
+                      'Verify DNS, TCP/UDP, and TLS handshake reachability. Supports ws://, wss://, turn:, and turns: endpoints.',
                     ),
                     style: TextStyle(color: muted, fontSize: 12.5),
                   ),
@@ -580,8 +580,8 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                           decoration: InputDecoration(
                             isDense: true,
                             hintText: i18n.pick(
-                              'wss://signal.example.com/ws/agent 或 turn:relay.example.com:3478?transport=udp',
-                              'wss://signal.example.com/ws/agent or turn:relay.example.com:3478?transport=udp',
+                              '支持 ws://、wss://、turn:、turns:（如 wss://signal.example.com/ws）',
+                              'Supports ws://, wss://, turn:, turns: (e.g. wss://signal.example.com/ws)',
                             ),
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                           ),

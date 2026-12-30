@@ -275,7 +275,7 @@ webrtc_gateway_ratelimit_rejected_total 4
       await expectLater(
         service.mint(profile, lifetime: const Duration(hours: 1)),
         throwsA(
-          isA<StateError>().having(
+          isA<GatewayShareException>().having(
             (e) => e.message,
             'message',
             'Identity key error: permission denied',

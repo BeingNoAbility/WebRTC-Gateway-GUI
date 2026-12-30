@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/i18n.dart';
-import '../../core/secret_utils.dart';
 import '../../models/metrics_data.dart';
 import '../../models/runtime_state.dart';
 import '../../services/desktop_service.dart';
@@ -20,30 +19,31 @@ class DashboardView extends StatelessWidget {
 
   void _quickInitLocalTest(BuildContext context, AppState state) {
     final i18n = AppI18n();
-    final secret = state.signalConfig.signalSecret.trim().isNotEmpty
-        ? state.signalConfig.signalSecret.trim()
-        : generateSecureSecret();
-    if (state.signalConfig.signalSecret.trim().isEmpty) {
-      state.signalConfig.signalSecret = secret;
-      state.syncSignalConfig(bumpRevision: true);
-    }
-    var syncedNodes = 0;
-    for (final profile in state.profiles) {
-      if (profile.signalSecret.trim().isEmpty) {
-        state.updateProfile(profile.copyWith(signalSecret: secret));
-        syncedNodes++;
-      }
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          i18n.pick(
-            '已生成本机回环测试密钥并同步至 $syncedNodes 个节点（仅限本机体验，公网访问请使用公网信令服务器）。',
-            'Local loopback test secret initialized and synced to $syncedNodes node(s) (local testing only; public access requires a public signaling server).',
+    final result = state.initializeLocalLoopbackDemo();
+    if (result.blocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.orange.shade800,
+          content: Text(
+            i18n.pick(
+              '本地信令服务正在运行中，请先停止信令服务后再执行本机回环初始化。',
+              'Local signaling server is currently running. Stop it before initializing the local loopback demo.',
+            ),
           ),
         ),
-      ),
-    );
+      );
+      return;
+    }
+    final msg = result.skippedRunningNodes > 0
+        ? i18n.pick(
+            '已初始化本机回环测试配置（信令 ${result.effectiveSignalUrl}），已同步 ${result.syncedNodes} 个节点，跳过 ${result.skippedRunningNodes} 个运行中节点。',
+            'Local loopback demo initialized (signal ${result.effectiveSignalUrl}): synced ${result.syncedNodes} node(s), skipped ${result.skippedRunningNodes} running node(s).',
+          )
+        : i18n.pick(
+            '已初始化本机回环测试配置（信令 ${result.effectiveSignalUrl}），已同步 ${result.syncedNodes} 个节点（仅限本机体验，公网访问请使用公网信令服务器）。',
+            'Local loopback demo initialized (signal ${result.effectiveSignalUrl}), synced ${result.syncedNodes} node(s) (local testing only; public access requires a public signaling server).',
+          );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   @override
@@ -63,7 +63,7 @@ class DashboardView extends StatelessWidget {
     final signalStatus = state.signalState.status;
     final signal = state.supervisor.activeSignalConfig ?? state.signalConfig;
     const missing = '—';
-    final showQuickStart = !state.onboardingCompleted && running.isEmpty && !signalRunning;
+    final showQuickStart = state.shouldShowQuickStart;
     final showExpandedSignal =
         signalRunning ||
         signalStatus == ProcessStatus.starting ||
@@ -127,6 +127,7 @@ class DashboardView extends StatelessWidget {
                 unawaited(DesktopService.openExternalUrl(_configGeneratorUrl)),
             onLocalLoopbackInit: () => _quickInitLocalTest(context, state),
             onOpenSignal: () => state.setTabIndex(2),
+            onDismiss: () => state.setQuickStartDismissed(true),
           ),
         ],
         const SizedBox(height: 16),
@@ -156,7 +157,7 @@ class DashboardView extends StatelessWidget {
                   icon: Icons.devices_rounded,
                 ),
                 _MetricCard(
-                  label: i18n.pick('已确认注册', 'Confirmed registrations'),
+                  label: i18n.pick('已确认注册', 'Signal registered'),
                   value: '$registered / ${running.length}',
                   icon: Icons.hub_outlined,
                 ),
@@ -288,6 +289,7 @@ class _QuickStartCard extends StatelessWidget {
   final VoidCallback onOpenConfigGenerator;
   final VoidCallback onLocalLoopbackInit;
   final VoidCallback onOpenSignal;
+  final VoidCallback onDismiss;
 
   const _QuickStartCard({
     required this.needsLocalSecret,
@@ -295,6 +297,7 @@ class _QuickStartCard extends StatelessWidget {
     required this.onOpenConfigGenerator,
     required this.onLocalLoopbackInit,
     required this.onOpenSignal,
+    required this.onDismiss,
   });
 
   @override
@@ -316,10 +319,14 @@ class _QuickStartCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.rocket_launch_rounded, size: 18, color: colorScheme.primary),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(Icons.rocket_launch_rounded, size: 18, color: colorScheme.primary),
+                ),
                 const SizedBox(width: 8),
-                Flexible(
+                Expanded(
                   child: Text(
                     i18n.pick(
                       '开始分享本机服务或文件（Agent 模式）',
@@ -328,6 +335,17 @@ class _QuickStartCard extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(fontWeight: FontWeight.bold),
                   ),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: muted,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  onPressed: onDismiss,
+                  icon: const Icon(Icons.close_rounded, size: 15),
+                  label: Text(i18n.pick('不再提示', 'Dismiss'), style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -540,7 +558,7 @@ class _MetricCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     label,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: colorScheme.onSurfaceVariant),

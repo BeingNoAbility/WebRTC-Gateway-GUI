@@ -82,7 +82,10 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _chooseCustomAgentBinary() async {
     final state = context.read<AppState>();
-    final result = await SafeFilePicker.pickFiles(context: context);
+    final result = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择自定义 Agent 核心程序', 'Select Custom Agent Binary'),
+    );
     if (result.isNotEmpty && result.first.path != null) {
       await state.binaryManager.setCustomAgentPath(result.first.path);
       await _inspectBinaries();
@@ -99,7 +102,10 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _chooseCustomSignalBinary() async {
     final state = context.read<AppState>();
-    final result = await SafeFilePicker.pickFiles(context: context);
+    final result = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick('选择自定义 Signal 核心程序', 'Select Custom Signal Binary'),
+    );
     if (result.isNotEmpty && result.first.path != null) {
       await state.binaryManager.setCustomSignalPath(result.first.path);
       await _inspectBinaries();

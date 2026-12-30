@@ -324,11 +324,77 @@ Map<String, String> _profileSecrets(AgentProfile? agent, SignalServerConfig? sig
   if (signal != null && signal.signalSecret.isNotEmpty) 'SIGNAL_SECRET': signal.signalSecret,
 };
 
-String Function(String) _redactor(Iterable<String> values) {
-  final literals = {
-    for (final value in values)
-      if (value.length >= 4) ...[value, Uri.encodeComponent(value)],
-  }.toList()..sort((a, b) => b.length.compareTo(a.length));
+int _hexNibbleValue(int codeUnit) {
+  if (codeUnit >= 0x30 && codeUnit <= 0x39) return codeUnit - 0x30;
+  if (codeUnit >= 0x61 && codeUnit <= 0x66) return codeUnit - 0x61 + 10;
+  if (codeUnit >= 0x41 && codeUnit <= 0x46) return codeUnit - 0x41 + 10;
+  return -1;
+}
+
+String? _tryDecodePercentComponent(String raw) {
+  final bytes = <int>[];
+  for (var i = 0; i < raw.length; i++) {
+    final unit = raw.codeUnitAt(i);
+    if (unit == 0x25 /* % */ ) {
+      if (i + 2 >= raw.length) return null;
+      final hi = _hexNibbleValue(raw.codeUnitAt(i + 1));
+      final lo = _hexNibbleValue(raw.codeUnitAt(i + 2));
+      if (hi < 0 || lo < 0) return null;
+      bytes.add((hi << 4) | lo);
+      i += 2;
+    } else {
+      bytes.addAll(utf8.encode(raw[i]));
+    }
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return null;
+  }
+}
+
+String Function(String) _redactor(Map<String, String> secrets) {
+  final literalSet = <String>{};
+
+  void registerSecret(String value) {
+    if (value.length < 4) return;
+    literalSet.add(value);
+    literalSet.add(Uri.encodeComponent(value));
+    final jsonQuoted = jsonEncode(value);
+    final escaped = jsonQuoted.length >= 2
+        ? jsonQuoted.substring(1, jsonQuoted.length - 1)
+        : jsonQuoted;
+    if (escaped.length >= 4) {
+      literalSet.add(escaped);
+      if (escaped.contains('<') || escaped.contains('>') || escaped.contains('&')) {
+        literalSet.add(
+          escaped.replaceAll('<', r'\u003c').replaceAll('>', r'\u003e').replaceAll('&', r'\u0026'),
+        );
+      }
+    }
+  }
+
+  for (final entry in secrets.entries) {
+    registerSecret(entry.value);
+    if (entry.key == 'PROXY_URL') {
+      final uri = Uri.tryParse(entry.value);
+      final userInfo = uri?.userInfo ?? '';
+      if (userInfo.isNotEmpty) {
+        registerSecret(userInfo);
+        final decodedUserInfo = _tryDecodePercentComponent(userInfo);
+        if (decodedUserInfo != null) registerSecret(decodedUserInfo);
+        final colon = userInfo.indexOf(':');
+        if (colon >= 0) {
+          final rawPass = userInfo.substring(colon + 1);
+          registerSecret(rawPass);
+          final decodedPass = _tryDecodePercentComponent(rawPass);
+          if (decodedPass != null) registerSecret(decodedPass);
+        }
+      }
+    }
+  }
+
+  final literals = literalSet.toList()..sort((a, b) => b.length.compareTo(a.length));
   return (line) {
     var redacted = line;
     for (final literal in literals) {

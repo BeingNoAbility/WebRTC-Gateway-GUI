@@ -12,6 +12,7 @@ class AppSettings {
   String githubMirror;
   AppThemePreference themeMode;
   bool onboardingCompleted;
+  bool quickStartDismissed;
   double? windowWidth;
   double? windowHeight;
   double? windowX;
@@ -27,6 +28,7 @@ class AppSettings {
     this.githubMirror = '',
     this.themeMode = AppThemePreference.system,
     this.onboardingCompleted = false,
+    this.quickStartDismissed = false,
     this.windowWidth,
     this.windowHeight,
     this.windowX,
@@ -43,6 +45,7 @@ class AppSettings {
     'github_mirror': githubMirror,
     'theme_mode': themeMode.name,
     'onboarding_completed': onboardingCompleted,
+    'quick_start_dismissed': quickStartDismissed,
     if (windowWidth != null) 'window_width': windowWidth,
     if (windowHeight != null) 'window_height': windowHeight,
     if (windowX != null) 'window_x': windowX,
@@ -50,28 +53,56 @@ class AppSettings {
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
-    final width = (json['window_width'] as num?)?.toDouble();
-    final height = (json['window_height'] as num?)?.toDouble();
-    final x = (json['window_x'] as num?)?.toDouble();
-    final y = (json['window_y'] as num?)?.toDouble();
+    String? optStr(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! String) throw FormatException('$key must be a string.');
+      return raw;
+    }
+
+    bool optBool(String key, {required bool fallback}) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      if (raw is! bool) throw FormatException('$key must be a boolean.');
+      return raw;
+    }
+
+    double? optDouble(String key) {
+      final raw = json[key];
+      if (raw == null) return null;
+      if (raw is! num) throw FormatException('$key must be a number.');
+      return raw.toDouble();
+    }
+
+    final closeActionRaw = optStr('close_action');
+    final themeModeRaw = optStr('theme_mode');
+    final rawFontScale = optDouble('font_scale') ?? 1.0;
+    final rawDpiScale = optDouble('custom_dpi_scale') ?? 1.0;
+    final width = optDouble('window_width');
+    final height = optDouble('window_height');
+    final x = optDouble('window_x');
+    final y = optDouble('window_y');
     return AppSettings(
       closeAction: CloseAction.values.firstWhere(
-        (e) => e.name == json['close_action'],
+        (e) => e.name == closeActionRaw,
         orElse: () => CloseAction.prompt,
       ),
-      startOnBoot: json['start_on_boot'] as bool? ?? false,
-      locale: json['locale'] as String? ?? 'zh',
-      fontScale: ((json['font_scale'] as num?)?.toDouble() ?? 1.0).clamp(0.80, 1.40),
-      autoDpi: json['auto_dpi'] as bool? ?? true,
-      customDpiScale: ((json['custom_dpi_scale'] as num?)?.toDouble() ?? 1.0).clamp(0.75, 2.0),
-      githubMirror: json['github_mirror'] as String? ?? '',
+      startOnBoot: optBool('start_on_boot', fallback: false),
+      locale: optStr('locale') ?? 'zh',
+      fontScale: (rawFontScale.isFinite ? rawFontScale : 1.0).clamp(0.80, 1.40),
+      autoDpi: optBool('auto_dpi', fallback: true),
+      customDpiScale: (rawDpiScale.isFinite ? rawDpiScale : 1.0).clamp(0.75, 2.0),
+      githubMirror: optStr('github_mirror') ?? '',
       themeMode: AppThemePreference.values.firstWhere(
-        (e) => e.name == json['theme_mode'],
+        (e) => e.name == themeModeRaw,
         orElse: () => AppThemePreference.system,
       ),
-      onboardingCompleted: json['onboarding_completed'] as bool? ?? false,
-      windowWidth: width != null && width >= 840 && width <= 7680 ? width : null,
-      windowHeight: height != null && height >= 560 && height <= 4320 ? height : null,
+      onboardingCompleted: optBool('onboarding_completed', fallback: false),
+      quickStartDismissed: optBool('quick_start_dismissed', fallback: false),
+      windowWidth: width != null && width.isFinite && width >= 840 && width <= 7680 ? width : null,
+      windowHeight: height != null && height.isFinite && height >= 560 && height <= 4320
+          ? height
+          : null,
       windowX: x != null && x.isFinite ? x : null,
       windowY: y != null && y.isFinite ? y : null,
     );

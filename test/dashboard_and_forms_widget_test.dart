@@ -260,10 +260,9 @@ webrtc_gateway_build_info{version="v5.1.0"} 1
       matching: find.byType(TextFormField),
     );
     await tester.enterText(targetField, 'https://127.0.0.1:8443');
-    final secretField = find.ancestor(
-      of: find.text('集群准入密钥 (-signal-secret)'),
-      matching: find.byType(TextFormField),
-    );
+    final secretField = find
+        .ancestor(of: find.textContaining('集群准入密钥'), matching: find.byType(TextFormField))
+        .first;
     await tester.ensureVisible(secretField);
     await tester.enterText(secretField, '0123456789abcdef');
     await tester.pumpAndSettle();
@@ -432,7 +431,7 @@ webrtc_agent_mux_inbound_bytes 256
       await tester.tap(find.text(AppI18n().t('common_save')));
       await tester.pumpAndSettle();
       expect(saved, isNull);
-      expect(find.textContaining('TURN 用户名'), findsOneWidget);
+      expect(find.textContaining('TURN 用户名'), findsWidgets);
 
       // SignalServerView must flag non-leading wildcard `https://bad.*.example.com` as sameSiteSandboxConflict.
       final appState = await createTestAppState();

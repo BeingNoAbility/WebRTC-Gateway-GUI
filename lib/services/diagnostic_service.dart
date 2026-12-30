@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../core/i18n.dart';
+
 part 'diagnostic_stun_codec.dart';
 
 enum NatType {
@@ -417,54 +419,68 @@ class DiagnosticService {
   static StunResponseParsed? parseBindingResponse(List<int> bytes, List<int> expectedTxId) =>
       _parseStunBindingResponse(bytes, expectedTxId);
 
+  Future<SignalProbeResult> _probeTcpOrTls(
+    String host,
+    int port, {
+    required bool useTls,
+    required String label,
+    required Duration timeout,
+    required AppI18n i18n,
+  }) async {
+    final sw = Stopwatch()..start();
+    try {
+      final socket = useTls
+          ? await SecureSocket.connect(host, port, timeout: timeout)
+          : await Socket.connect(host, port, timeout: timeout);
+      sw.stop();
+      socket.destroy();
+      return SignalProbeResult(
+        reachable: true,
+        latencyMs: sw.elapsedMilliseconds,
+        detail: '$host:$port$label (${sw.elapsedMilliseconds} ms)',
+      );
+    } on TimeoutException {
+      return SignalProbeResult(
+        reachable: false,
+        detail: i18n.pick('连接 $host:$port 超时', 'Timed out connecting to $host:$port'),
+      );
+    } on HandshakeException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: i18n.pick('TLS 握手失败：${e.message}', 'TLS handshake failed: ${e.message}'),
+      );
+    } on SocketException catch (e) {
+      return SignalProbeResult(
+        reachable: false,
+        detail: e.message.isNotEmpty ? e.message : i18n.pick('连接被拒绝', 'Connection refused'),
+      );
+    } catch (e) {
+      return SignalProbeResult(reachable: false, detail: e.toString());
+    }
+  }
+
   /// Verifies DNS + TCP/TLS reachability for a ws:// or wss:// signaling URL.
   Future<SignalProbeResult> probeSignalEndpoint(
     String rawUrl, {
     Duration timeout = const Duration(seconds: 4),
   }) async {
-    final trimmed = rawUrl.trim();
-    final uri = Uri.tryParse(trimmed);
+    final i18n = AppI18n();
+    final uri = Uri.tryParse(rawUrl.trim());
     if (uri == null ||
         uri.host.isEmpty ||
-        !const {'ws', 'wss', 'http', 'https'}.contains(uri.scheme)) {
-      return const SignalProbeResult(
+        !const {'ws', 'wss', 'http', 'https'}.contains(uri.scheme.toLowerCase()) ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535))) {
+      return SignalProbeResult(
         reachable: false,
-        detail: 'Invalid URL (expected ws:// or wss://)',
+        detail: i18n.pick(
+          '地址无效：支持 ws://、wss://（中继 TURN 请用 turn: 或 turns:）',
+          'Invalid endpoint URL (supported: ws://, wss://, turn:, turns:)',
+        ),
       );
     }
-    final useTls = uri.scheme == 'wss' || uri.scheme == 'https';
+    final useTls = uri.scheme.toLowerCase() == 'wss' || uri.scheme.toLowerCase() == 'https';
     final port = uri.hasPort ? uri.port : (useTls ? 443 : 80);
-    final sw = Stopwatch()..start();
-    try {
-      if (useTls) {
-        final socket = await SecureSocket.connect(uri.host, port, timeout: timeout);
-        sw.stop();
-        socket.destroy();
-      } else {
-        final socket = await Socket.connect(uri.host, port, timeout: timeout);
-        sw.stop();
-        socket.destroy();
-      }
-      return SignalProbeResult(
-        reachable: true,
-        latencyMs: sw.elapsedMilliseconds,
-        detail: '${uri.host}:$port (${sw.elapsedMilliseconds} ms)',
-      );
-    } on TimeoutException {
-      return SignalProbeResult(
-        reachable: false,
-        detail: 'Timed out connecting to ${uri.host}:$port',
-      );
-    } on HandshakeException catch (e) {
-      return SignalProbeResult(reachable: false, detail: 'TLS handshake failed: ${e.message}');
-    } on SocketException catch (e) {
-      return SignalProbeResult(
-        reachable: false,
-        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
-      );
-    } catch (e) {
-      return SignalProbeResult(reachable: false, detail: e.toString());
-    }
+    return _probeTcpOrTls(uri.host, port, useTls: useTls, label: '', timeout: timeout, i18n: i18n);
   }
 
   /// Verifies local HTTP/HTTPS target service reachability (for `-target` mode).
@@ -473,20 +489,24 @@ class DiagnosticService {
     bool allowSelfSigned = false,
     Duration timeout = const Duration(seconds: 3),
   }) async {
-    final trimmed = rawUrl.trim();
-    final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.host.isEmpty || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return const TargetProbeResult(
+    final i18n = AppI18n();
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null ||
+        uri.host.isEmpty ||
+        (uri.scheme.toLowerCase() != 'http' && uri.scheme.toLowerCase() != 'https') ||
+        (uri.hasPort && (uri.port < 1 || uri.port > 65535))) {
+      return TargetProbeResult(
         reachable: false,
-        detail: 'Invalid URL (expected http:// or https://)',
+        detail: i18n.pick(
+          '目标地址无效：请填写 http:// 或 https:// 地址',
+          'Invalid URL (expected http:// or https://)',
+        ),
       );
     }
     final client = HttpClient()
       ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = timeout;
-    if (allowSelfSigned) {
-      client.badCertificateCallback = (_, _, _) => true;
-    }
+    if (allowSelfSigned) client.badCertificateCallback = (_, _, _) => true;
     final sw = Stopwatch()..start();
     try {
       final req = await client.openUrl('HEAD', uri).timeout(timeout);
@@ -503,17 +523,20 @@ class DiagnosticService {
     } on TimeoutException {
       return TargetProbeResult(
         reachable: false,
-        detail: 'Timed out connecting to ${uri.authority}',
+        detail: i18n.pick('连接 ${uri.authority} 超时', 'Timed out connecting to ${uri.authority}'),
       );
     } on HandshakeException catch (e) {
       return TargetProbeResult(
         reachable: false,
-        detail: 'TLS error (consider -insecure-target): ${e.message}',
+        detail: i18n.pick(
+          'TLS 错误（如为自签证书可勾选 -insecure-target）：${e.message}',
+          'TLS error (consider -insecure-target): ${e.message}',
+        ),
       );
     } on SocketException catch (e) {
       return TargetProbeResult(
         reachable: false,
-        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
+        detail: e.message.isNotEmpty ? e.message : i18n.pick('连接被拒绝', 'Connection refused'),
       );
     } catch (e) {
       return TargetProbeResult(reachable: false, detail: e.toString());
@@ -527,15 +550,18 @@ class DiagnosticService {
     String rawTurnUrl, {
     Duration timeout = const Duration(seconds: 3),
   }) async {
+    final i18n = AppI18n();
     final parsed = _parseTurnEndpointUri(rawTurnUrl);
     if (parsed == null) {
-      return const SignalProbeResult(
+      return SignalProbeResult(
         reachable: false,
-        detail: 'Invalid RFC 7065 TURN URI (expected turn[s]:host[:port][?transport=udp|tcp])',
+        detail: i18n.pick(
+          '地址无效：TURN 须使用 turn: 或 turns:（如 turn:host:3478?transport=udp），信令请用 ws:// 或 wss://',
+          'Invalid RFC 7065 TURN URI (supported: turn:, turns:; use ws:// or wss:// for signaling)',
+        ),
       );
     }
     final (:scheme, :host, :port, :transport) = parsed;
-
     if (scheme == 'turn' && transport == 'udp') {
       final target = host.contains(':') ? '[$host]:$port' : '$host:$port';
       final stunRes = await pingStunServer(target);
@@ -544,36 +570,17 @@ class DiagnosticService {
         latencyMs: stunRes.available ? stunRes.latencyMs : null,
         detail: stunRes.available
             ? '$target UDP (${stunRes.latencyMs} ms)'
-            : 'UDP STUN/TURN timeout on $target',
+            : i18n.pick('UDP STUN/TURN 探测超时：$target', 'UDP STUN/TURN timeout on $target'),
       );
     }
-    final sw = Stopwatch()..start();
-    try {
-      if (scheme == 'turns') {
-        final socket = await SecureSocket.connect(host, port, timeout: timeout);
-        sw.stop();
-        socket.destroy();
-      } else {
-        final socket = await Socket.connect(host, port, timeout: timeout);
-        sw.stop();
-        socket.destroy();
-      }
-      return SignalProbeResult(
-        reachable: true,
-        latencyMs: sw.elapsedMilliseconds,
-        detail: '$host:$port ${scheme == 'turns' ? 'TLS' : 'TCP'} (${sw.elapsedMilliseconds} ms)',
-      );
-    } on TimeoutException {
-      return SignalProbeResult(reachable: false, detail: 'Timed out connecting to $host:$port');
-    } on HandshakeException catch (e) {
-      return SignalProbeResult(reachable: false, detail: 'TLS handshake failed: ${e.message}');
-    } on SocketException catch (e) {
-      return SignalProbeResult(
-        reachable: false,
-        detail: e.message.isNotEmpty ? e.message : 'Connection refused',
-      );
-    } catch (e) {
-      return SignalProbeResult(reachable: false, detail: e.toString());
-    }
+    final useTls = scheme == 'turns';
+    return _probeTcpOrTls(
+      host,
+      port,
+      useTls: useTls,
+      label: useTls ? ' TLS' : ' TCP',
+      timeout: timeout,
+      i18n: i18n,
+    );
   }
 }

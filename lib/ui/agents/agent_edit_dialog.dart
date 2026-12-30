@@ -12,6 +12,7 @@ import '../../models/agent_profile.dart';
 import '../../services/diagnostic_service.dart';
 import '../common/safe_file_picker.dart';
 import 'agent_advanced_section.dart';
+import 'agent_edit_validator.dart';
 import 'agent_mode_section.dart';
 import 'agent_security_section.dart';
 
@@ -20,6 +21,7 @@ class AgentEditDialog extends StatefulWidget {
   final List<AgentProfile> existingProfiles;
   final void Function(AgentProfile) onSave;
   final bool readOnly;
+  final DiagnosticService? diagnosticService;
 
   const AgentEditDialog({
     super.key,
@@ -27,6 +29,7 @@ class AgentEditDialog extends StatefulWidget {
     this.existingProfiles = const [],
     required this.onSave,
     this.readOnly = false,
+    this.diagnosticService,
   });
 
   static void show(
@@ -39,7 +42,7 @@ class AgentEditDialog extends StatefulWidget {
     unawaited(
       showDialog<void>(
         context: context,
-        barrierDismissible: readOnly,
+        barrierDismissible: false,
         builder: (ctx) => AgentEditDialog(
           initialProfile: profile,
           existingProfiles: existingProfiles,
@@ -56,8 +59,10 @@ class AgentEditDialog extends StatefulWidget {
 
 class _AgentEditDialogState extends State<AgentEditDialog> {
   final _formKey = GlobalKey<FormState>();
+  final _advancedSectionKey = GlobalKey();
+  final _advancedController = ExpansibleController();
   final ScrollController _scrollCtrl = ScrollController();
-  final DiagnosticService _diag = DiagnosticService();
+  late final DiagnosticService _diag = widget.diagnosticService ?? DiagnosticService();
 
   late String _id;
   late TextEditingController _nameCtrl;
@@ -104,6 +109,9 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
   TargetProbeResult? _targetProbe;
   bool _probingSignal = false;
   SignalProbeResult? _signalProbe;
+  String? _saveError;
+  bool _discardDialogOpen = false;
+  late final String _initialSnapshot;
 
   @override
   void initState() {
@@ -149,30 +157,50 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     _logLevel = GatewayValidators.normalizeLogLevel(p?.logLevel);
     _logFormat = GatewayValidators.normalizeLogFormat(p?.logFormat);
     _customBinaryCtrl = TextEditingController(text: p?.customBinaryPath ?? '');
+    _initialSnapshot = _formSnapshot();
   }
+
+  List<TextEditingController> get _allControllers => [
+    _nameCtrl,
+    _nodeIdCtrl,
+    _targetCtrl,
+    _dirPathCtrl,
+    _filePathCtrl,
+    _signalUrlCtrl,
+    _signalSecretCtrl,
+    _accessSecretCtrl,
+    _portalUrlCtrl,
+    _identityKeyCtrl,
+    _stateFileCtrl,
+    _maxStreamsCtrl,
+    _stunServersCtrl,
+    _turnUrlCtrl,
+    _turnUserCtrl,
+    _turnPassCtrl,
+    _proxyCtrl,
+    _sniCtrl,
+    _upstreamHostCtrl,
+    _customBinaryCtrl,
+  ];
+
+  String _formSnapshot() => [
+    for (final ctrl in _allControllers) ctrl.text,
+    _mode.name,
+    '$_allowPublic,$_autoStart,$_autoRestart,$_ephemeralIdentity,$_forceRekey',
+    '$_hideDotfiles,$_fileInlineActive,$_followSymlinks,$_iceMdns,$_crossOriginIsolated',
+    '$_allowInsecureSignal,$_insecureTarget,$_logLevel,$_logFormat',
+  ].join('\u0000');
+
+  bool get _hasUnsavedChanges => !widget.readOnly && _formSnapshot() != _initialSnapshot;
+
+  bool get _isBusy => _probingTarget || _probingSignal;
 
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _nodeIdCtrl.dispose();
-    _targetCtrl.dispose();
-    _dirPathCtrl.dispose();
-    _filePathCtrl.dispose();
-    _signalUrlCtrl.dispose();
-    _signalSecretCtrl.dispose();
-    _accessSecretCtrl.dispose();
-    _portalUrlCtrl.dispose();
-    _identityKeyCtrl.dispose();
-    _stateFileCtrl.dispose();
-    _maxStreamsCtrl.dispose();
-    _stunServersCtrl.dispose();
-    _turnUrlCtrl.dispose();
-    _turnUserCtrl.dispose();
-    _turnPassCtrl.dispose();
-    _proxyCtrl.dispose();
-    _sniCtrl.dispose();
-    _upstreamHostCtrl.dispose();
-    _customBinaryCtrl.dispose();
+    _advancedController.dispose();
+    for (final ctrl in _allControllers) {
+      ctrl.dispose();
+    }
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -219,110 +247,96 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     );
   }
 
+  Future<void> _handleEscapeRequest() async {
+    if (_isBusy || _discardDialogOpen) return;
+    if (widget.readOnly || !_hasUnsavedChanges) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    _discardDialogOpen = true;
+    try {
+      final discard = await confirmDiscardAgentEdits(context);
+      if (discard && mounted) Navigator.of(context).pop();
+    } finally {
+      _discardDialogOpen = false;
+    }
+  }
+
+  Future<void> _pickFileTo(
+    TextEditingController ctrl,
+    String titleZh,
+    String titleEn, {
+    bool clearTargetProbe = false,
+  }) async {
+    final result = await SafeFilePicker.pickFiles(
+      context: context,
+      dialogTitle: AppI18n().pick(titleZh, titleEn),
+    );
+    if (result.isNotEmpty && result.first.path != null && mounted) {
+      setState(() {
+        ctrl.text = result.first.path!;
+        if (clearTargetProbe) _targetProbe = null;
+        _saveError = null;
+      });
+    }
+  }
+
   Future<void> _pickDirectory() async {
-    final uri = await SafeFilePicker.pickDirectory(context: context);
+    final uri = await SafeFilePicker.pickDirectory(
+      context: context,
+      dialogTitle: AppI18n().pick('选择静态托管目录', 'Select Static Directory'),
+    );
     if (uri != null && mounted) {
-      setState(() => _dirPathCtrl.text = uri.toFilePath());
+      setState(() {
+        _dirPathCtrl.text = uri.toFilePath();
+        _targetProbe = null;
+        _saveError = null;
+      });
     }
-  }
-
-  Future<void> _pickFile() async {
-    final result = await SafeFilePicker.pickFiles(context: context);
-    if (result.isNotEmpty && result.first.path != null && mounted) {
-      setState(() => _filePathCtrl.text = result.first.path!);
-    }
-  }
-
-  Future<void> _pickIdentityKey() async {
-    final result = await SafeFilePicker.pickFiles(context: context);
-    if (result.isNotEmpty && result.first.path != null && mounted) {
-      setState(() => _identityKeyCtrl.text = result.first.path!);
-    }
-  }
-
-  Future<void> _pickStateFile() async {
-    final result = await SafeFilePicker.pickFiles(context: context);
-    if (result.isNotEmpty && result.first.path != null && mounted) {
-      setState(() => _stateFileCtrl.text = result.first.path!);
-    }
-  }
-
-  Future<void> _pickCustomBinary() async {
-    final result = await SafeFilePicker.pickFiles(context: context);
-    if (result.isNotEmpty && result.first.path != null && mounted) {
-      setState(() => _customBinaryCtrl.text = result.first.path!);
-    }
-  }
-
-  String? _validateExtraFields(AppI18n i18n, bool isHttpsTarget) {
-    if (_mode == TunnelMode.target &&
-        !isHttpsTarget &&
-        (_insecureTarget || _sniCtrl.text.trim().isNotEmpty)) {
-      return i18n.pick(
-        '-sni 和 -insecure-target 仅适用于 https:// 目标地址',
-        '-sni and -insecure-target are only valid for https:// targets.',
-      );
-    }
-    final maxStreamsCount = int.tryParse(_maxStreamsCtrl.text.trim());
-    if (maxStreamsCount == null || maxStreamsCount < 1 || maxStreamsCount > 16384) {
-      return i18n.pick(
-        '最大并发流 (-max-streams) 须为 1～16384',
-        'Max streams (-max-streams) must be between 1 and 16384.',
-      );
-    }
-    final stunErr = GatewayValidators.validateStunServers(_stunServersCtrl.text, i18n: i18n);
-    if (stunErr != null) return stunErr;
-
-    final turnErr = GatewayValidators.validateTurnUrl(_turnUrlCtrl.text, i18n: i18n);
-    if (turnErr != null) return turnErr;
-    if (_turnUrlCtrl.text.trim().isNotEmpty) {
-      if (_turnUserCtrl.text.trim().isEmpty) {
-        return i18n.pick(
-          '配置 TURN 时须填写 TURN 用户名',
-          'TURN username is required when TURN URL is set.',
-        );
-      }
-      final turnPassErr = GatewayValidators.validateSecretHygiene(
-        _turnPassCtrl.text,
-        fieldLabelZh: 'TURN 凭证',
-        fieldLabelEn: 'TURN password',
-        required: true,
-        i18n: i18n,
-      );
-      if (turnPassErr != null) return turnPassErr;
-    }
-    for (final check in [
-      if (!_ephemeralIdentity)
-        GatewayValidators.validateFilePathNotDir(
-          _identityKeyCtrl.text,
-          fieldLabelZh: '身份私钥路径',
-          fieldLabelEn: 'Identity key path',
-          i18n: i18n,
-        ),
-      GatewayValidators.validateFilePathNotDir(
-        _stateFileCtrl.text,
-        fieldLabelZh: '能力状态文件路径',
-        fieldLabelEn: 'State file path',
-        i18n: i18n,
-      ),
-    ]) {
-      if (check != null) return check;
-    }
-    if (_accessSecretCtrl.text.trim().isEmpty && !_allowPublic) {
-      return i18n.pick(
-        '请设置访客密码，或勾选“确认允许公开免密访问”后再保存',
-        'Please set a visitor password or confirm public mode before saving.',
-      );
-    }
-    return null;
   }
 
   void _handleSave(AppI18n i18n, bool isHttpsTarget) {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    final extraErr = _validateExtraFields(i18n, isHttpsTarget);
-    if (extraErr != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extraErr)));
+    final formValid = _formKey.currentState?.validate() ?? false;
+    final advancedFormError = sectionHasFormError(_advancedSectionKey);
+    final extraErr = validateAgentEditExtraFields(
+      i18n: i18n,
+      mode: _mode,
+      isHttpsTarget: isHttpsTarget,
+      insecureTarget: _insecureTarget,
+      sni: _sniCtrl.text,
+      accessSecret: _accessSecretCtrl.text,
+      allowPublic: _allowPublic,
+      ephemeralIdentity: _ephemeralIdentity,
+      identityKey: _identityKeyCtrl.text,
+      stateFile: _stateFileCtrl.text,
+      maxStreamsText: _maxStreamsCtrl.text,
+      stunServersText: _stunServersCtrl.text,
+      turnUrl: _turnUrlCtrl.text,
+      turnUser: _turnUserCtrl.text,
+      turnPass: _turnPassCtrl.text,
+    );
+
+    if (!formValid || extraErr != null) {
+      final hitAdvanced = advancedFormError || (extraErr?.isAdvanced ?? false);
+      if (hitAdvanced && !_advancedController.isExpanded) {
+        _advancedController.expand();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _formKey.currentState?.validate();
+        });
+      }
+      setState(
+        () => _saveError = resolveAgentSaveBannerMessage(
+          i18n: i18n,
+          formValid: formValid,
+          hitAdvanced: hitAdvanced,
+          extraErr: extraErr,
+        ),
+      );
       return;
+    }
+
+    if (_saveError != null) {
+      setState(() => _saveError = null);
     }
 
     final stunList = _stunServersCtrl.text
@@ -390,172 +404,232 @@ class _AgentEditDialogState extends State<AgentEditDialog> {
     final targetScheme = Uri.tryParse(_targetCtrl.text.trim())?.scheme.toLowerCase() ?? '';
     final isHttpsTarget = targetScheme == 'https';
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      actionsPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-      title: Row(
-        children: [
-          Icon(
-            ro
-                ? Icons.visibility_outlined
-                : widget.initialProfile == null
-                ? Icons.add_circle_outline
-                : Icons.edit_note_rounded,
-            color: Colors.blueAccent,
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              ro
-                  ? i18n.pick('查看运行中节点配置（只读）', 'Node Configuration (Read-Only)')
-                  : widget.initialProfile == null
-                  ? i18n.pick('添加新穿透节点', 'Add Tunnel Agent')
-                  : i18n.pick('编辑穿透节点配置', 'Edit Tunnel Agent'),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): () => unawaited(_handleEscapeRequest()),
+      },
+      child: Focus(
+        autofocus: true,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          actionsPadding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+          title: AgentEditDialogTitle(readOnly: ro, isNew: widget.initialProfile == null),
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxDialogWidth,
+              maxHeight: viewportSize.height * 0.82,
             ),
-          ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: maxDialogWidth,
-          maxHeight: viewportSize.height * 0.82,
-        ),
-        child: Form(
-          key: _formKey,
-          child: Scrollbar(
-            controller: _scrollCtrl,
-            thumbVisibility: true,
-            child: SingleChildScrollView(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.only(right: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AgentIdentitySection(
-                    readOnly: ro,
-                    dialogContentWidth: dialogContentWidth,
-                    profileId: _id,
-                    existingProfiles: widget.existingProfiles,
-                    nameCtrl: _nameCtrl,
-                    nodeIdCtrl: _nodeIdCtrl,
-                    autoStart: _autoStart,
-                    autoRestart: _autoRestart,
-                    onAutoStartChanged: (v) => setState(() => _autoStart = v),
-                    onAutoRestartChanged: (v) => setState(() => _autoRestart = v),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: Form(
+                    key: _formKey,
+                    child: Scrollbar(
+                      controller: _scrollCtrl,
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        controller: _scrollCtrl,
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AgentIdentitySection(
+                              readOnly: ro,
+                              dialogContentWidth: dialogContentWidth,
+                              profileId: _id,
+                              existingProfiles: widget.existingProfiles,
+                              nameCtrl: _nameCtrl,
+                              nodeIdCtrl: _nodeIdCtrl,
+                              autoStart: _autoStart,
+                              autoRestart: _autoRestart,
+                              onAutoStartChanged: (v) => setState(() => _autoStart = v),
+                              onAutoRestartChanged: (v) => setState(() => _autoRestart = v),
+                            ),
+                            const SizedBox(height: 12),
+                            AgentModeSection(
+                              readOnly: ro,
+                              dialogContentWidth: dialogContentWidth,
+                              mode: _mode,
+                              isHttpsTarget: isHttpsTarget,
+                              targetCtrl: _targetCtrl,
+                              upstreamHostCtrl: _upstreamHostCtrl,
+                              proxyCtrl: _proxyCtrl,
+                              sniCtrl: _sniCtrl,
+                              dirPathCtrl: _dirPathCtrl,
+                              filePathCtrl: _filePathCtrl,
+                              insecureTarget: _insecureTarget,
+                              hideDotfiles: _hideDotfiles,
+                              followSymlinks: _followSymlinks,
+                              fileInlineActive: _fileInlineActive,
+                              probingTarget: _probingTarget,
+                              targetProbe: _targetProbe,
+                              onModeChanged: (v) => setState(() {
+                                if (v == TunnelMode.file && _mode != TunnelMode.file) {
+                                  _hideDotfiles = true;
+                                  _followSymlinks = false;
+                                }
+                                _mode = v;
+                                _targetProbe = null;
+                                _saveError = null;
+                              }),
+                              onTargetTextChanged: () => setState(() {
+                                _targetProbe = null;
+                                _saveError = null;
+                              }),
+                              onProbeTarget: () => unawaited(_probeTarget()),
+                              onSelectPresetTarget: (url) => setState(() {
+                                _targetCtrl.text = url;
+                                _targetProbe = null;
+                                _saveError = null;
+                              }),
+                              onInsecureTargetChanged: (v) => setState(() {
+                                _insecureTarget = v;
+                                _saveError = null;
+                              }),
+                              onPickDirectory: () => unawaited(_pickDirectory()),
+                              onPickFile: () => unawaited(
+                                _pickFileTo(
+                                  _filePathCtrl,
+                                  '选择要分享的单文件',
+                                  'Select Single File to Share',
+                                  clearTargetProbe: true,
+                                ),
+                              ),
+                              onHideDotfilesChanged: (v) => setState(() => _hideDotfiles = v),
+                              onFollowSymlinksChanged: (v) => setState(() => _followSymlinks = v),
+                              onFileInlineActiveChanged: (v) =>
+                                  setState(() => _fileInlineActive = v),
+                            ),
+                            const SizedBox(height: 16),
+                            const Divider(),
+                            const SizedBox(height: 8),
+                            AgentSecuritySection(
+                              readOnly: ro,
+                              dialogContentWidth: dialogContentWidth,
+                              signalUrlCtrl: _signalUrlCtrl,
+                              portalUrlCtrl: _portalUrlCtrl,
+                              signalSecretCtrl: _signalSecretCtrl,
+                              accessSecretCtrl: _accessSecretCtrl,
+                              showSignalSecret: _showSignalSecret,
+                              showAccessSecret: _showAccessSecret,
+                              allowPublic: _allowPublic,
+                              probingSignal: _probingSignal,
+                              signalProbe: _signalProbe,
+                              onSignalUrlChanged: () => setState(() {
+                                _signalProbe = null;
+                                _saveError = null;
+                              }),
+                              onProbeSignal: () => unawaited(_probeSignal()),
+                              onCopyField: (v, label) => unawaited(_copyField(v, label)),
+                              onToggleShowSignalSecret: () =>
+                                  setState(() => _showSignalSecret = !_showSignalSecret),
+                              onToggleShowAccessSecret: () =>
+                                  setState(() => _showAccessSecret = !_showAccessSecret),
+                              onAccessSecretChanged: () => setState(() => _saveError = null),
+                              onGenerateVisitorPassword: () => setState(() {
+                                _accessSecretCtrl.text = generateVisitorPassword();
+                                _allowPublic = false;
+                                _showAccessSecret = true;
+                                _saveError = null;
+                              }),
+                              onAllowPublicChanged: (v) => setState(() {
+                                _allowPublic = v;
+                                _saveError = null;
+                              }),
+                            ),
+                            const SizedBox(height: 14),
+                            AgentAdvancedSection(
+                              key: _advancedSectionKey,
+                              controller: _advancedController,
+                              readOnly: ro,
+                              dialogContentWidth: dialogContentWidth,
+                              mode: _mode,
+                              allowInsecureSignal: _allowInsecureSignal,
+                              insecureTarget: _insecureTarget,
+                              forceRekey: _forceRekey,
+                              ephemeralIdentity: _ephemeralIdentity,
+                              identityKeyCtrl: _identityKeyCtrl,
+                              stateFileCtrl: _stateFileCtrl,
+                              maxStreamsCtrl: _maxStreamsCtrl,
+                              crossOriginIsolated: _crossOriginIsolated,
+                              iceMdns: _iceMdns,
+                              stunServersCtrl: _stunServersCtrl,
+                              turnUrlCtrl: _turnUrlCtrl,
+                              turnUserCtrl: _turnUserCtrl,
+                              turnPassCtrl: _turnPassCtrl,
+                              showTurnPass: _showTurnPass,
+                              logLevel: _logLevel,
+                              logFormat: _logFormat,
+                              customBinaryCtrl: _customBinaryCtrl,
+                              onAllowInsecureSignalChanged: (v) =>
+                                  setState(() => _allowInsecureSignal = v),
+                              onForceRekeyChanged: (v) => setState(() => _forceRekey = v),
+                              onEphemeralIdentityChanged: (v) =>
+                                  setState(() => _ephemeralIdentity = v),
+                              onPickIdentityKey: () => unawaited(
+                                _pickFileTo(
+                                  _identityKeyCtrl,
+                                  '选择 Ed25519 身份私钥文件',
+                                  'Select Ed25519 Identity Key File',
+                                ),
+                              ),
+                              onPickStateFile: () => unawaited(
+                                _pickFileTo(
+                                  _stateFileCtrl,
+                                  '选择能力撤销状态文件',
+                                  'Select Capability State File',
+                                ),
+                              ),
+                              onCrossOriginIsolatedChanged: (v) =>
+                                  setState(() => _crossOriginIsolated = v),
+                              onIceMdnsChanged: (v) => setState(() => _iceMdns = v),
+                              onToggleShowTurnPass: () =>
+                                  setState(() => _showTurnPass = !_showTurnPass),
+                              onLogLevelChanged: (v) => setState(() => _logLevel = v),
+                              onLogFormatChanged: (v) => setState(() => _logFormat = v),
+                              onPickCustomBinary: () => unawaited(
+                                _pickFileTo(
+                                  _customBinaryCtrl,
+                                  '选择专属 agent 可执行文件',
+                                  'Select Custom Agent Binary',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  AgentModeSection(
-                    readOnly: ro,
-                    dialogContentWidth: dialogContentWidth,
-                    mode: _mode,
-                    isHttpsTarget: isHttpsTarget,
-                    targetCtrl: _targetCtrl,
-                    upstreamHostCtrl: _upstreamHostCtrl,
-                    proxyCtrl: _proxyCtrl,
-                    sniCtrl: _sniCtrl,
-                    dirPathCtrl: _dirPathCtrl,
-                    filePathCtrl: _filePathCtrl,
-                    insecureTarget: _insecureTarget,
-                    hideDotfiles: _hideDotfiles,
-                    followSymlinks: _followSymlinks,
-                    fileInlineActive: _fileInlineActive,
-                    probingTarget: _probingTarget,
-                    targetProbe: _targetProbe,
-                    onModeChanged: (v) => setState(() => _mode = v),
-                    onTargetTextChanged: () => setState(() {}),
-                    onProbeTarget: () => unawaited(_probeTarget()),
-                    onSelectPresetTarget: (url) => setState(() => _targetCtrl.text = url),
-                    onInsecureTargetChanged: (v) => setState(() => _insecureTarget = v),
-                    onPickDirectory: () => unawaited(_pickDirectory()),
-                    onPickFile: () => unawaited(_pickFile()),
-                    onHideDotfilesChanged: (v) => setState(() => _hideDotfiles = v),
-                    onFollowSymlinksChanged: (v) => setState(() => _followSymlinks = v),
-                    onFileInlineActiveChanged: (v) => setState(() => _fileInlineActive = v),
-                  ),
-                  const SizedBox(height: 16),
-                  const Divider(),
-                  const SizedBox(height: 8),
-                  AgentSecuritySection(
-                    readOnly: ro,
-                    dialogContentWidth: dialogContentWidth,
-                    signalUrlCtrl: _signalUrlCtrl,
-                    portalUrlCtrl: _portalUrlCtrl,
-                    signalSecretCtrl: _signalSecretCtrl,
-                    accessSecretCtrl: _accessSecretCtrl,
-                    showSignalSecret: _showSignalSecret,
-                    showAccessSecret: _showAccessSecret,
-                    allowPublic: _allowPublic,
-                    probingSignal: _probingSignal,
-                    signalProbe: _signalProbe,
-                    onProbeSignal: () => unawaited(_probeSignal()),
-                    onCopyField: (v, label) => unawaited(_copyField(v, label)),
-                    onToggleShowSignalSecret: () =>
-                        setState(() => _showSignalSecret = !_showSignalSecret),
-                    onToggleShowAccessSecret: () =>
-                        setState(() => _showAccessSecret = !_showAccessSecret),
-                    onAccessSecretChanged: () => setState(() {}),
-                    onGenerateVisitorPassword: () => setState(() {
-                      _accessSecretCtrl.text = generateVisitorPassword();
-                      _allowPublic = false;
-                      _showAccessSecret = true;
-                    }),
-                    onAllowPublicChanged: (v) => setState(() => _allowPublic = v),
-                  ),
-                  const SizedBox(height: 14),
-                  AgentAdvancedSection(
-                    readOnly: ro,
-                    dialogContentWidth: dialogContentWidth,
-                    mode: _mode,
-                    allowInsecureSignal: _allowInsecureSignal,
-                    insecureTarget: _insecureTarget,
-                    forceRekey: _forceRekey,
-                    ephemeralIdentity: _ephemeralIdentity,
-                    identityKeyCtrl: _identityKeyCtrl,
-                    stateFileCtrl: _stateFileCtrl,
-                    maxStreamsCtrl: _maxStreamsCtrl,
-                    crossOriginIsolated: _crossOriginIsolated,
-                    iceMdns: _iceMdns,
-                    stunServersCtrl: _stunServersCtrl,
-                    turnUrlCtrl: _turnUrlCtrl,
-                    turnUserCtrl: _turnUserCtrl,
-                    turnPassCtrl: _turnPassCtrl,
-                    showTurnPass: _showTurnPass,
-                    logLevel: _logLevel,
-                    logFormat: _logFormat,
-                    customBinaryCtrl: _customBinaryCtrl,
-                    onAllowInsecureSignalChanged: (v) => setState(() => _allowInsecureSignal = v),
-                    onForceRekeyChanged: (v) => setState(() => _forceRekey = v),
-                    onEphemeralIdentityChanged: (v) => setState(() => _ephemeralIdentity = v),
-                    onPickIdentityKey: () => unawaited(_pickIdentityKey()),
-                    onPickStateFile: () => unawaited(_pickStateFile()),
-                    onCrossOriginIsolatedChanged: (v) => setState(() => _crossOriginIsolated = v),
-                    onIceMdnsChanged: (v) => setState(() => _iceMdns = v),
-                    onToggleShowTurnPass: () => setState(() => _showTurnPass = !_showTurnPass),
-                    onLogLevelChanged: (v) => setState(() => _logLevel = v),
-                    onLogFormatChanged: (v) => setState(() => _logFormat = v),
-                    onPickCustomBinary: () => unawaited(_pickCustomBinary()),
+                ),
+                if (_saveError != null) ...[
+                  const SizedBox(height: 10),
+                  AgentSaveErrorBanner(
+                    message: _saveError!,
+                    onDismiss: () => setState(() => _saveError = null),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(ro ? i18n.t('common_close') : i18n.t('common_cancel')),
+            ),
+            if (!ro)
+              FilledButton.icon(
+                onPressed: () => _handleSave(i18n, isHttpsTarget),
+                icon: const Icon(Icons.check),
+                label: Text(i18n.t('common_save')),
+              ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(ro ? i18n.t('common_close') : i18n.t('common_cancel')),
-        ),
-        if (!ro)
-          FilledButton.icon(
-            onPressed: () => _handleSave(i18n, isHttpsTarget),
-            icon: const Icon(Icons.check),
-            label: Text(i18n.t('common_save')),
-          ),
-      ],
     );
   }
 }

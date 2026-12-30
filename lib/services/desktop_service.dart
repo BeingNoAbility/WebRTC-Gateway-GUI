@@ -39,13 +39,17 @@ class DesktopService with TrayListener, WindowListener {
   bool _isDisposed = false;
   String? _cachedTrayIconPath;
   Timer? _boundsSaveTimer;
+  Completer<void>? _readyCompleter;
   Future<void> Function()? onBeforeExit;
 
   DesktopService(this.appState) {
     instance = this;
   }
 
-  Future<void> init({bool startMinimized = false}) async {
+  Future<void> init({
+    bool startMinimized = false,
+    @visibleForTesting Duration readyTimeout = const Duration(seconds: 5),
+  }) async {
     if (!Platform.isWindows && !Platform.isLinux && !Platform.isMacOS) return;
     if (_isDisposed) return;
 
@@ -71,34 +75,58 @@ class DesktopService with TrayListener, WindowListener {
         title: 'WebRTC Gateway',
       );
 
-      await windowManager.waitUntilReadyToShow(windowOptions, () async {
-        if (_isDisposed) return;
-        try {
-          await windowManager.setPreventClose(true);
-        } catch (_) {}
-        if (_isDisposed) return;
-        if (hasSavedPos) {
-          try {
-            await windowManager.setPosition(Offset(savedX, savedY));
-          } catch (_) {}
+      final readyDone = Completer<void>();
+      _readyCompleter = readyDone;
+      try {
+        await windowManager.waitUntilReadyToShow(windowOptions, () {
+          unawaited(() async {
+            try {
+              if (_isDisposed) return;
+              try {
+                await windowManager.setPreventClose(true);
+              } catch (_) {}
+              if (_isDisposed) return;
+              if (hasSavedPos) {
+                try {
+                  await windowManager.setPosition(Offset(savedX, savedY));
+                } catch (_) {}
+              }
+              if (_isDisposed) return;
+              if (startMinimized) {
+                appState.setWindowVisible(false);
+                try {
+                  await windowManager.hide();
+                } catch (_) {}
+              } else {
+                appState.setWindowVisible(true);
+                try {
+                  await windowManager.show();
+                } catch (_) {}
+                if (_isDisposed) return;
+                if (Platform.isLinux && hasSavedPos) {
+                  try {
+                    await windowManager.setBounds(
+                      Rect.fromLTWH(savedX, savedY, savedW ?? 1160, savedH ?? 720),
+                    );
+                  } catch (_) {}
+                }
+                if (_isDisposed) return;
+                try {
+                  await windowManager.focus();
+                } catch (_) {}
+              }
+            } finally {
+              if (!readyDone.isCompleted) readyDone.complete();
+            }
+          }());
+        });
+
+        await readyDone.future.timeout(readyTimeout, onTimeout: () {});
+      } finally {
+        if (identical(_readyCompleter, readyDone)) {
+          _readyCompleter = null;
         }
-        if (_isDisposed) return;
-        if (startMinimized) {
-          appState.setWindowVisible(false);
-          try {
-            await windowManager.hide();
-          } catch (_) {}
-        } else {
-          appState.setWindowVisible(true);
-          try {
-            await windowManager.show();
-          } catch (_) {}
-          if (_isDisposed) return;
-          try {
-            await windowManager.focus();
-          } catch (_) {}
-        }
-      });
+      }
 
       if (!_isDisposed) {
         windowManager.addListener(this);
@@ -286,10 +314,17 @@ class DesktopService with TrayListener, WindowListener {
     }
   }
 
+  @visibleForTesting
+  static Future<bool> Function(String rawUrl)? openExternalUrlOverride;
+
   static Future<bool> openExternalUrl(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return false;
+    }
+    final override = openExternalUrlOverride;
+    if (override != null) {
+      return override(rawUrl);
     }
     try {
       return await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -300,6 +335,7 @@ class DesktopService with TrayListener, WindowListener {
 
   /// Unified helper to hide window to tray while pausing background metrics polling.
   Future<void> hideToTray() async {
+    await _captureWindowBounds();
     appState.setWindowVisible(false);
     try {
       await windowManager.hide();
@@ -310,7 +346,14 @@ class DesktopService with TrayListener, WindowListener {
   Future<void> showFromTray() async {
     appState.setWindowVisible(true);
     try {
+      if (await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+    } catch (_) {}
+    try {
       await windowManager.show();
+    } catch (_) {}
+    try {
       await windowManager.focus();
     } catch (_) {}
   }
@@ -356,6 +399,7 @@ class DesktopService with TrayListener, WindowListener {
 
   Future<bool> _runShutdownCleanup() async {
     _boundsSaveTimer?.cancel();
+    await _captureWindowBounds();
     try {
       await appState.shutdownForExit();
       await onBeforeExit?.call();
@@ -421,7 +465,17 @@ class DesktopService with TrayListener, WindowListener {
   }
 
   @override
+  void onWindowResize() {
+    _scheduleSaveWindowBounds();
+  }
+
+  @override
   void onWindowResized() {
+    _scheduleSaveWindowBounds();
+  }
+
+  @override
+  void onWindowMove() {
     _scheduleSaveWindowBounds();
   }
 
@@ -457,7 +511,9 @@ class DesktopService with TrayListener, WindowListener {
           await appState.startSignalServer();
         }
       case 'open_web':
-        await openExternalUrl(appState.signalConfig.portalWebUrl);
+        await openExternalUrl(
+          (appState.supervisor.activeSignalConfig ?? appState.signalConfig).portalWebUrl,
+        );
       case 'exit':
         await shutdownAndExit();
     }
@@ -486,6 +542,10 @@ class DesktopService with TrayListener, WindowListener {
     _lastAppliedSnapshot = null;
     onBeforeExit = null;
     _boundsSaveTimer?.cancel();
+    if (_readyCompleter != null && !_readyCompleter!.isCompleted) {
+      _readyCompleter!.complete();
+    }
+    _readyCompleter = null;
     if (Platform.isMacOS) {
       lifecycleChannel.setMethodCallHandler(null);
     }

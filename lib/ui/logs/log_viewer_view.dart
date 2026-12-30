@@ -24,6 +24,7 @@ class _LogViewerViewState extends State<LogViewerView> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _scrollCtrl = ScrollController();
+  ChangeNotifier? _searchFocusNotifier;
   bool _autoScroll = true;
   _LogLevelFilter _levelFilter = _LogLevelFilter.all;
 
@@ -33,7 +34,19 @@ class _LogViewerViewState extends State<LogViewerView> {
   _LogLevelFilter _lastLevelFilter = _LogLevelFilter.all;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final notifier = context.read<AppState>().logSearchFocusNotifier;
+    if (!identical(_searchFocusNotifier, notifier)) {
+      _searchFocusNotifier?.removeListener(_focusSearch);
+      _searchFocusNotifier = notifier;
+      notifier.addListener(_focusSearch);
+    }
+  }
+
+  @override
   void dispose() {
+    _searchFocusNotifier?.removeListener(_focusSearch);
     _searchCtrl.dispose();
     _searchFocusNode.dispose();
     _scrollCtrl.dispose();
@@ -48,6 +61,7 @@ class _LogViewerViewState extends State<LogViewerView> {
   }
 
   void _focusSearch() {
+    if (!mounted) return;
     _searchFocusNode.requestFocus();
     _searchCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _searchCtrl.text.length);
   }
@@ -175,13 +189,15 @@ class _LogViewerViewState extends State<LogViewerView> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
-                        width: 220,
+                        width: 260,
                         child: TextField(
                           controller: _searchCtrl,
                           focusNode: _searchFocusNode,
                           decoration: InputDecoration(
-                            hintText:
-                                '${i18n.t('logs_filter_hint')} (${useMeta ? '⌘F' : 'Ctrl+F'})',
+                            hintText: i18n.pick(
+                              '搜索日志 (${useMeta ? '⌘F' : 'Ctrl+F'})',
+                              'Filter logs (${useMeta ? '⌘F' : 'Ctrl+F'})',
+                            ),
                             isDense: true,
                             prefixIcon: const Icon(Icons.search, size: 18),
                             suffixIcon: _searchCtrl.text.isEmpty
@@ -203,7 +219,12 @@ class _LogViewerViewState extends State<LogViewerView> {
                         tooltip: _autoScroll
                             ? i18n.t('logs_pause_scroll')
                             : i18n.t('logs_resume_scroll'),
-                        icon: Icon(_autoScroll ? Icons.vertical_align_bottom : Icons.pause),
+                        icon: Icon(
+                          _autoScroll
+                              ? Icons.pause_circle_outline_rounded
+                              : Icons.play_circle_outline_rounded,
+                          color: _autoScroll ? null : Colors.orangeAccent,
+                        ),
                         onPressed: () => setState(() => _autoScroll = !_autoScroll),
                       ),
                       IconButton(

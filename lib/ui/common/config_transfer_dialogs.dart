@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
@@ -27,6 +28,47 @@ typedef ConfigWriteBytesCallback = Future<void> Function(String filePath, Uint8L
 
 Future<void> _defaultWriteSecretFile(String filePath, Uint8List bytes) async {
   await File(filePath).writeAsBytes(bytes, flush: true);
+}
+
+/// Translates filesystem write failures (e.g. `PathAccessException`, `ENOSPC`,
+/// `EROFS`, `ENOENT`) into concise localized user-facing messages.
+String formatFileWriteError(Object error, {AppI18n? i18n}) {
+  final l = i18n ?? AppI18n();
+  if (error is FileSystemException) {
+    final code = error.osError?.errorCode;
+    final path = error.path?.trim();
+    final pathSuffix = (path != null && path.isNotEmpty) ? ' ($path)' : '';
+    if (error is PathAccessException ||
+        code == 13 ||
+        code == 1 ||
+        (Platform.isWindows && code == 5)) {
+      return '${l.pick('目标路径没有写入权限，请更换可写目录或检查文件权限', 'Permission denied for target path. Choose a writable folder or check file permissions')}$pathSuffix';
+    }
+    if (code == 28 || (Platform.isWindows && code == 112)) {
+      return '${l.pick('磁盘空间不足，请清理空间或更换保存位置', 'Not enough disk space available. Free up space or choose another location')}$pathSuffix';
+    }
+    if (code == 30 || (Platform.isWindows && code == 19)) {
+      return '${l.pick('目标位置位于只读文件系统，无法写入文件', 'Read-only filesystem: target location cannot be written')}$pathSuffix';
+    }
+    if (error is PathNotFoundException || code == 2 || (Platform.isWindows && code == 3)) {
+      return '${l.pick('目标目录或路径不存在，请重新选择保存位置', 'Target directory or path does not exist. Choose another save location')}$pathSuffix';
+    }
+    if (code == 21) {
+      return '${l.pick('目标路径是一个目录而非文件，请指定有效文件名', 'Target path is a directory, not a file. Specify a valid file name')}$pathSuffix';
+    }
+    final osMsg = error.osError?.message.trim() ?? '';
+    final detail = osMsg.isNotEmpty ? osMsg : error.message.trim();
+    if (detail.isNotEmpty) {
+      return '$detail$pathSuffix';
+    }
+    return l.pick(
+      '文件系统写入失败，请检查保存路径与磁盘状态',
+      'Filesystem write failed. Check target path and disk status',
+    );
+  }
+  if (error is StateError) return error.message;
+  if (error is FormatException) return error.message;
+  return error.toString();
 }
 
 /// Unified export workflow for full GUI bundles (`.json` / `.enc.json`),
@@ -104,10 +146,11 @@ Future<bool> showConfigExportDialog(
     }
   } catch (error) {
     if (context.mounted) {
+      final friendly = formatFileWriteError(error, i18n: i18n);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: Colors.redAccent,
-          content: Text(i18n.pick('保存导出文件失败：$error', 'Failed to save exported file: $error')),
+          content: Text(i18n.pick('保存导出文件失败：$friendly', 'Failed to save exported file: $friendly')),
         ),
       );
     }
@@ -199,83 +242,88 @@ class _DecryptPassphraseDialogState extends State<_DecryptPassphraseDialog> {
   Widget build(BuildContext context) {
     final i18n = AppI18n();
     final colorScheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: Row(
-        children: [
-          const Icon(Icons.lock_open_rounded, color: Colors.blueAccent),
-          const SizedBox(width: 10),
-          Expanded(child: Text(i18n.pick('解密加密迁移包', 'Decrypt Migration Bundle'))),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                i18n.pick(
-                  '请输入用于解锁 "${widget.fileName}" 的加密口令：',
-                  'Enter the passphrase to unlock "${widget.fileName}":',
-                ),
-                style: const TextStyle(fontSize: 13),
-              ),
-              if (widget.errorText != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colorScheme.errorContainer.withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(8),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).pop(null),
+      },
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.lock_open_rounded, color: Colors.blueAccent),
+            const SizedBox(width: 10),
+            Expanded(child: Text(i18n.pick('解密加密迁移包', 'Decrypt Migration Bundle'))),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  i18n.pick(
+                    '请输入用于解锁 "${widget.fileName}" 的加密口令：',
+                    'Enter the passphrase to unlock "${widget.fileName}":',
                   ),
-                  child: Text(
-                    widget.errorText!,
-                    style: TextStyle(
-                      color: colorScheme.onErrorContainer,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
+                  style: const TextStyle(fontSize: 13),
+                ),
+                if (widget.errorText != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colorScheme.errorContainer.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      widget.errorText!,
+                      style: TextStyle(
+                        color: colorScheme.onErrorContainer,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _ctrl,
+                  autofocus: true,
+                  obscureText: _obscure,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: i18n.pick('解密口令', 'Passphrase'),
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                    suffixIcon: IconButton(
+                      tooltip: _obscure ? i18n.pick('显示口令', 'Show') : i18n.pick('隐藏口令', 'Hide'),
+                      icon: Icon(
+                        _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
                     ),
                   ),
                 ),
               ],
-              const SizedBox(height: 12),
-              TextField(
-                controller: _ctrl,
-                autofocus: true,
-                obscureText: _obscure,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  labelText: i18n.pick('解密口令', 'Passphrase'),
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  suffixIcon: IconButton(
-                    tooltip: _obscure ? i18n.pick('显示口令', 'Show') : i18n.pick('隐藏口令', 'Hide'),
-                    icon: Icon(
-                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: Text(i18n.t('common_cancel')),
+          ),
+          FilledButton.icon(
+            onPressed: _ctrl.text.isEmpty ? null : _submit,
+            icon: const Icon(Icons.lock_open_rounded, size: 16),
+            label: Text(i18n.pick('解密并导入', 'Decrypt & Import')),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(null),
-          child: Text(i18n.t('common_cancel')),
-        ),
-        FilledButton.icon(
-          onPressed: _ctrl.text.isEmpty ? null : _submit,
-          icon: const Icon(Icons.lock_open_rounded, size: 16),
-          label: Text(i18n.pick('解密并导入', 'Decrypt & Import')),
-        ),
-      ],
     );
   }
 }
@@ -316,6 +364,7 @@ Future<Map<String, dynamic>?> importConfigWithDialog(
     } else {
       final result = await SafeFilePicker.pickFiles(
         context: context,
+        dialogTitle: i18n.pick('选择要导入的配置文件', 'Select Configuration File to Import'),
         type: FileType.custom,
         allowedExtensions: ['yaml', 'yml', 'json'],
       );

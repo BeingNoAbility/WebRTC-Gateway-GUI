@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +8,7 @@ import '../../core/i18n.dart';
 import '../../core/secret_utils.dart';
 import '../../core/validators.dart';
 import '../../models/agent_profile.dart';
+import '../../models/runtime_state.dart';
 import '../../services/binary_manager.dart';
 import '../../services/diagnostic_service.dart';
 import '../../state/app_state.dart';
@@ -45,7 +47,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   TunnelMode _agentMode = TunnelMode.target;
   final _agentNameCtrl = TextEditingController();
   final _nodeIdCtrl = TextEditingController();
-  final _targetCtrl = TextEditingController(text: 'http://127.0.0.1:8080');
+  final _targetUrlCtrl = TextEditingController(text: 'http://127.0.0.1:8080');
+  final _dirPathCtrl = TextEditingController();
+  final _filePathCtrl = TextEditingController();
   final _signalUrlCtrl = TextEditingController();
   final _portalUrlCtrl = TextEditingController();
   final _agentSignalSecretCtrl = TextEditingController();
@@ -102,7 +106,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   void dispose() {
     _agentNameCtrl.dispose();
     _nodeIdCtrl.dispose();
-    _targetCtrl.dispose();
+    _targetUrlCtrl.dispose();
+    _dirPathCtrl.dispose();
+    _filePathCtrl.dispose();
     _signalUrlCtrl.dispose();
     _portalUrlCtrl.dispose();
     _agentSignalSecretCtrl.dispose();
@@ -139,7 +145,24 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
     }
   }
 
+  TextEditingController get _activeTargetCtrl => switch (_agentMode) {
+    TunnelMode.target => _targetUrlCtrl,
+    TunnelMode.dir => _dirPathCtrl,
+    TunnelMode.file => _filePathCtrl,
+  };
+
+  bool get _isBusy => _submitting || _probingTarget || _probingSignal;
+
+  bool _isSignalBusy(AppState state) {
+    final status = state.signalState.status;
+    return state.isSignalRunning() ||
+        status == ProcessStatus.running ||
+        status == ProcessStatus.starting ||
+        status == ProcessStatus.stopping;
+  }
+
   void _dismissWizard() {
+    if (_isBusy) return;
     context.read<AppState>().setOnboardingCompleted(true);
     Navigator.of(context).pop();
   }
@@ -147,28 +170,30 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   void _initLocalLoopbackDemo() {
     final state = context.read<AppState>();
     final i18n = AppI18n();
-    final secret = state.signalConfig.signalSecret.trim().isNotEmpty
-        ? state.signalConfig.signalSecret.trim()
-        : generateSecureSecret();
-    if (state.signalConfig.signalSecret.trim().isEmpty) {
-      state.signalConfig.signalSecret = secret;
-      state.syncSignalConfig(bumpRevision: true);
-    }
-    var synced = 0;
-    for (final profile in state.profiles) {
-      if (profile.signalSecret.trim().isEmpty) {
-        state.updateProfile(profile.copyWith(signalSecret: secret));
-        synced++;
-      }
+    final res = state.initializeLocalLoopbackDemo();
+    if (res.blocked) {
+      setState(() {
+        _errorText = i18n.pick(
+          '本地信令服务正在运行（或启停中），请先停止信令服务后再初始化本机回环体验。',
+          'Local Signal Server is currently running (or starting/stopping). Stop it before initializing local loopback demo.',
+        );
+      });
+      return;
     }
     state.setOnboardingCompleted(true);
     Navigator.of(context).pop();
+    final skippedNote = res.skippedRunningNodes > 0
+        ? i18n.pick(
+            '（已跳过 ${res.skippedRunningNodes} 个运行中节点）',
+            ' (skipped ${res.skippedRunningNodes} running node(s))',
+          )
+        : '';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           i18n.pick(
-            '已初始化本机回环测试密钥并同步至 $synced 个节点（仅限本机体验，公网访问请配置公网信令）。',
-            'Initialized local loopback secret and synced to $synced node(s) (local testing only).',
+            '已初始化本机回环配置（${res.effectiveSignalUrl}）并同步至 ${res.syncedNodes} 个节点$skippedNote（仅限本机体验，公网访问请配置公网信令）。',
+            'Initialized local loopback (${res.effectiveSignalUrl}) and synced ${res.syncedNodes} node(s)$skippedNote (local testing only).',
           ),
         ),
       ),
@@ -201,7 +226,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       _errorText = null;
     });
     final res = await context.read<AppState>().diagnosticService.probeLocalTarget(
-      _targetCtrl.text,
+      _targetUrlCtrl.text,
       allowSelfSigned: true,
     );
     if (mounted) {
@@ -213,16 +238,31 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   }
 
   Future<void> _pickLocalPath() async {
+    final i18n = AppI18n();
     if (_agentMode == TunnelMode.dir) {
-      final uri = await SafeFilePicker.pickDirectory(context: context);
+      final uri = await SafeFilePicker.pickDirectory(
+        context: context,
+        dialogTitle: i18n.pick('选择静态托管目录', 'Select Static Directory'),
+      );
       if (uri != null && mounted) {
-        setState(() => _targetCtrl.text = uri.toFilePath());
+        setState(() {
+          _dirPathCtrl.text = uri.toFilePath();
+          _targetProbeResult = null;
+          _errorText = null;
+        });
       }
     } else if (_agentMode == TunnelMode.file) {
-      final files = await SafeFilePicker.pickFiles(context: context);
+      final files = await SafeFilePicker.pickFiles(
+        context: context,
+        dialogTitle: i18n.pick('选择要分享的单文件', 'Select Single File to Share'),
+      );
       final path = files.isNotEmpty ? files.first.path : null;
       if (path != null && mounted) {
-        setState(() => _targetCtrl.text = path);
+        setState(() {
+          _filePathCtrl.text = path;
+          _targetProbeResult = null;
+          _errorText = null;
+        });
       }
     }
   }
@@ -241,7 +281,7 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       error = validateWizardAgentStep0(
         name: _agentNameCtrl.text,
         rawNodeId: _nodeIdCtrl.text,
-        target: _targetCtrl.text,
+        target: _activeTargetCtrl.text,
         mode: _agentMode,
         existingProfiles: context.read<AppState>().profiles,
         i18n: i18n,
@@ -308,9 +348,9 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       name: _agentNameCtrl.text.trim(),
       nodeId: GatewayValidators.normalizeNodeId(_nodeIdCtrl.text),
       mode: _agentMode,
-      target: _agentMode == TunnelMode.target ? _targetCtrl.text.trim() : '',
-      dirPath: _agentMode == TunnelMode.dir ? _targetCtrl.text.trim() : '',
-      filePath: _agentMode == TunnelMode.file ? _targetCtrl.text.trim() : '',
+      target: _agentMode == TunnelMode.target ? _targetUrlCtrl.text.trim() : '',
+      dirPath: _agentMode == TunnelMode.dir ? _dirPathCtrl.text.trim() : '',
+      filePath: _agentMode == TunnelMode.file ? _filePathCtrl.text.trim() : '',
       signalUrl: _signalUrlCtrl.text.trim(),
       portalUrl: normalizedPortal,
       signalSecret: _agentSignalSecretCtrl.text,
@@ -330,11 +370,20 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
 
   Future<void> _finishSignal({required bool startNow}) async {
     if (_submitting) return;
+    final state = context.read<AppState>();
+    if (_isSignalBusy(state)) {
+      setState(() {
+        _errorText = AppI18n().pick(
+          '本地信令服务正在运行（或启停中），请先停止信令服务后再保存覆盖配置。',
+          'Local Signal Server is running (or starting/stopping). Stop it before saving.',
+        );
+      });
+      return;
+    }
     setState(() {
       _submitting = true;
       _errorText = null;
     });
-    final state = context.read<AppState>();
     final portalOrigin = _signalPortalOriginCtrl.text.trim();
     final sandboxOrigin = _signalSandboxOriginCtrl.text.trim();
     final hasOrigins = portalOrigin.isNotEmpty && sandboxOrigin.isNotEmpty;
@@ -360,167 +409,166 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
   Widget build(BuildContext context) {
     final i18n = AppI18n();
     final cs = Theme.of(context).colorScheme;
+    final state = context.watch<AppState>();
+    final signalBusy = _isSignalBusy(state);
     final media = MediaQuery.sizeOf(context);
     final dialogWidth = (media.width * 0.86).clamp(520.0, 760.0);
     final maxBodyHeight = (media.height * 0.64).clamp(320.0, 540.0);
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: SizedBox(
-        width: dialogWidth,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(i18n, cs),
-            Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: maxBodyHeight),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!_checkingCore && (!_agentCoreReady || !_signalCoreReady))
-                        WizardCoreMissingBanner(
-                          agentReady: _agentCoreReady,
-                          signalReady: _signalCoreReady,
-                          onOpenSettings: () {
-                            final state = context.read<AppState>();
-                            state.setOnboardingCompleted(true);
-                            state.setTabIndex(5);
-                            Navigator.of(context).pop();
-                          },
-                        ),
-                      if (_errorText != null) ...[
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 14),
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: cs.errorContainer.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                size: 18,
-                                color: cs.onErrorContainer,
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): _dismissWizard,
+      },
+      child: Focus(
+        autofocus: true,
+        child: Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          child: SizedBox(
+            width: dialogWidth,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(i18n, cs),
+                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxBodyHeight),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_checkingCore && (!_agentCoreReady || !_signalCoreReady))
+                            WizardCoreMissingBanner(
+                              agentReady: _agentCoreReady,
+                              signalReady: _signalCoreReady,
+                              onOpenSettings: () {
+                                final appState = context.read<AppState>();
+                                appState.setOnboardingCompleted(true);
+                                appState.setTabIndex(5);
+                                Navigator.of(context).pop();
+                              },
+                            ),
+                          if (_errorText != null) WizardErrorBanner(message: _errorText!),
+                          if (_track == _WizardTrack.choose)
+                            WizardChooseStepView(
+                              onChooseAgent: () => setState(() {
+                                _track = _WizardTrack.agent;
+                                _step = 0;
+                                _errorText = null;
+                              }),
+                              onChooseSignal: () => setState(() {
+                                _track = _WizardTrack.signal;
+                                _step = 0;
+                                _errorText = null;
+                              }),
+                              onInitLoopbackDemo: _initLocalLoopbackDemo,
+                            )
+                          else if (_track == _WizardTrack.agent)
+                            WizardAgentStepView(
+                              step: _step,
+                              mode: _agentMode,
+                              targetCtrl: _activeTargetCtrl,
+                              agentNameCtrl: _agentNameCtrl,
+                              nodeIdCtrl: _nodeIdCtrl,
+                              signalUrlCtrl: _signalUrlCtrl,
+                              portalUrlCtrl: _portalUrlCtrl,
+                              agentSignalSecretCtrl: _agentSignalSecretCtrl,
+                              accessSecretCtrl: _accessSecretCtrl,
+                              allowPublic: _allowPublic,
+                              autoStart: _agentAutoStart,
+                              autoRestart: _agentAutoRestart,
+                              obscureAccessSecret: _obscureAccessSecret,
+                              obscureAgentSignalSecret: _obscureAgentSignalSecret,
+                              probingTarget: _probingTarget,
+                              targetProbeResult: _targetProbeResult,
+                              probingSignal: _probingSignal,
+                              signalProbeResult: _probeResult,
+                              onModeChanged: (nextMode) {
+                                setState(() {
+                                  _agentMode = nextMode;
+                                  _errorText = null;
+                                  _targetProbeResult = null;
+                                });
+                              },
+                              onTargetChanged: () {
+                                if (_targetProbeResult != null || _errorText != null) {
+                                  setState(() {
+                                    _targetProbeResult = null;
+                                    _errorText = null;
+                                  });
+                                }
+                              },
+                              onPickLocalPath: () => unawaited(_pickLocalPath()),
+                              onProbeLocalTarget: () => unawaited(_probeLocalTarget()),
+                              onSelectPresetTarget: (url) => setState(() {
+                                _targetUrlCtrl.text = url;
+                                _targetProbeResult = null;
+                                _errorText = null;
+                              }),
+                              onSignalUrlChanged: () {
+                                if (_probeResult != null || _errorText != null) {
+                                  setState(() {
+                                    _probeResult = null;
+                                    _errorText = null;
+                                  });
+                                }
+                              },
+                              onProbeSignal: () => unawaited(_probeSignal()),
+                              onToggleObscureSignalSecret: () => setState(
+                                () => _obscureAgentSignalSecret = !_obscureAgentSignalSecret,
                               ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  _errorText!,
-                                  style: TextStyle(fontSize: 13, color: cs.onErrorContainer),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      if (_track == _WizardTrack.choose)
-                        WizardChooseStepView(
-                          onChooseAgent: () => setState(() {
-                            _track = _WizardTrack.agent;
-                            _step = 0;
-                            _errorText = null;
-                          }),
-                          onChooseSignal: () => setState(() {
-                            _track = _WizardTrack.signal;
-                            _step = 0;
-                            _errorText = null;
-                          }),
-                          onInitLoopbackDemo: _initLocalLoopbackDemo,
-                        )
-                      else if (_track == _WizardTrack.agent)
-                        WizardAgentStepView(
-                          step: _step,
-                          mode: _agentMode,
-                          targetCtrl: _targetCtrl,
-                          agentNameCtrl: _agentNameCtrl,
-                          nodeIdCtrl: _nodeIdCtrl,
-                          signalUrlCtrl: _signalUrlCtrl,
-                          portalUrlCtrl: _portalUrlCtrl,
-                          agentSignalSecretCtrl: _agentSignalSecretCtrl,
-                          accessSecretCtrl: _accessSecretCtrl,
-                          allowPublic: _allowPublic,
-                          autoStart: _agentAutoStart,
-                          autoRestart: _agentAutoRestart,
-                          obscureAccessSecret: _obscureAccessSecret,
-                          obscureAgentSignalSecret: _obscureAgentSignalSecret,
-                          probingTarget: _probingTarget,
-                          targetProbeResult: _targetProbeResult,
-                          probingSignal: _probingSignal,
-                          signalProbeResult: _probeResult,
-                          onModeChanged: (nextMode) {
-                            setState(() {
-                              _agentMode = nextMode;
-                              _errorText = null;
-                              _targetProbeResult = null;
-                              if (_agentMode == TunnelMode.target &&
-                                  !_targetCtrl.text.startsWith('http')) {
-                                _targetCtrl.text = 'http://127.0.0.1:8080';
-                              } else if (_agentMode != TunnelMode.target &&
-                                  _targetCtrl.text.startsWith('http')) {
-                                _targetCtrl.clear();
-                              }
-                            });
-                          },
-                          onPickLocalPath: () => unawaited(_pickLocalPath()),
-                          onProbeLocalTarget: () => unawaited(_probeLocalTarget()),
-                          onSelectPresetTarget: (url) => setState(() => _targetCtrl.text = url),
-                          onProbeSignal: () => unawaited(_probeSignal()),
-                          onToggleObscureSignalSecret: () => setState(
-                            () => _obscureAgentSignalSecret = !_obscureAgentSignalSecret,
-                          ),
-                          onGenerateVisitorPassword: () => setState(() {
-                            _accessSecretCtrl.text = generateVisitorPassword();
-                            _obscureAccessSecret = false;
-                            _errorText = null;
-                          }),
-                          onToggleObscureAccessSecret: () =>
-                              setState(() => _obscureAccessSecret = !_obscureAccessSecret),
-                          onAllowPublicChanged: (v) => setState(() {
-                            _allowPublic = v;
-                            _errorText = null;
-                          }),
-                          onAutoStartChanged: (v) => setState(() => _agentAutoStart = v),
-                          onAutoRestartChanged: (v) => setState(() => _agentAutoRestart = v),
-                        )
-                      else
-                        WizardSignalStepView(
-                          step: _step,
-                          sandboxTier: _sandboxTier,
-                          addrCtrl: _signalAddrCtrl,
-                          portalOriginCtrl: _signalPortalOriginCtrl,
-                          sandboxOriginCtrl: _signalSandboxOriginCtrl,
-                          secretCtrl: _signalSecretCtrl,
-                          autoStart: _signalAutoStart,
-                          proxyTemplateTab: _proxyTemplateTab,
-                          onSandboxTierChanged: (nextTier) => setState(() {
-                            _sandboxTier = nextTier;
-                            _errorText = null;
-                            if (_signalPortalOriginCtrl.text.trim().isNotEmpty) {
-                              _suggestSandboxOrigin();
-                            }
-                          }),
-                          onSuggestSandboxOrigin: () => setState(_suggestSandboxOrigin),
-                          onRegenerateSecret: () =>
-                              setState(() => _signalSecretCtrl.text = generateSecureSecret()),
-                          onAutoStartChanged: (v) => setState(() => _signalAutoStart = v),
-                          onProxyTemplateTabChanged: (tab) =>
-                              setState(() => _proxyTemplateTab = tab),
-                        ),
-                    ],
+                              onGenerateVisitorPassword: () => setState(() {
+                                _accessSecretCtrl.text = generateVisitorPassword();
+                                _obscureAccessSecret = false;
+                                _errorText = null;
+                              }),
+                              onToggleObscureAccessSecret: () =>
+                                  setState(() => _obscureAccessSecret = !_obscureAccessSecret),
+                              onAllowPublicChanged: (v) => setState(() {
+                                _allowPublic = v;
+                                _errorText = null;
+                              }),
+                              onAutoStartChanged: (v) => setState(() => _agentAutoStart = v),
+                              onAutoRestartChanged: (v) => setState(() => _agentAutoRestart = v),
+                            )
+                          else
+                            WizardSignalStepView(
+                              step: _step,
+                              signalBusy: signalBusy,
+                              sandboxTier: _sandboxTier,
+                              addrCtrl: _signalAddrCtrl,
+                              portalOriginCtrl: _signalPortalOriginCtrl,
+                              sandboxOriginCtrl: _signalSandboxOriginCtrl,
+                              secretCtrl: _signalSecretCtrl,
+                              autoStart: _signalAutoStart,
+                              proxyTemplateTab: _proxyTemplateTab,
+                              onSandboxTierChanged: (nextTier) => setState(() {
+                                _sandboxTier = nextTier;
+                                _errorText = null;
+                                if (_signalPortalOriginCtrl.text.trim().isNotEmpty) {
+                                  _suggestSandboxOrigin();
+                                }
+                              }),
+                              onSuggestSandboxOrigin: () => setState(_suggestSandboxOrigin),
+                              onRegenerateSecret: () =>
+                                  setState(() => _signalSecretCtrl.text = generateSecureSecret()),
+                              onAutoStartChanged: (v) => setState(() => _signalAutoStart = v),
+                              onProxyTemplateTabChanged: (tab) =>
+                                  setState(() => _proxyTemplateTab = tab),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
+                _buildFooter(i18n, cs, signalBusy: signalBusy),
+              ],
             ),
-            Divider(height: 1, color: cs.outlineVariant.withValues(alpha: 0.45)),
-            _buildFooter(i18n, cs),
-          ],
+          ),
         ),
       ),
     );
@@ -543,16 +591,17 @@ class _SetupWizardDialogState extends State<SetupWizardDialog> {
       title: title,
       badge: badge,
       isSignalTrack: _track == _WizardTrack.signal,
-      onClose: _dismissWizard,
+      onClose: _isBusy ? null : _dismissWizard,
     );
   }
 
-  Widget _buildFooter(AppI18n i18n, ColorScheme cs) {
+  Widget _buildFooter(AppI18n i18n, ColorScheme cs, {required bool signalBusy}) {
     return WizardDialogFooter(
       isChooseTrack: _track == _WizardTrack.choose,
       isAgentTrack: _track == _WizardTrack.agent,
       step: _step,
-      submitting: _submitting,
+      submitting: _isBusy,
+      disableSave: _track == _WizardTrack.signal && signalBusy,
       onDismiss: _dismissWizard,
       onBack: () => setState(() {
         _errorText = null;

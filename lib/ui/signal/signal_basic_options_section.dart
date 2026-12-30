@@ -206,6 +206,13 @@ class SignalBasicOptionsSection extends StatelessWidget {
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.folder_copy_outlined),
                 ),
+                validator: (v) => GatewayValidators.validateLocalPathType(
+                  v,
+                  expectDirectory: true,
+                  fieldLabelZh: '外部 Web 静态目录',
+                  fieldLabelEn: 'Static portal dir',
+                  i18n: i18n,
+                ),
                 onChanged: (_) => onScheduleSync(),
               ),
             ),

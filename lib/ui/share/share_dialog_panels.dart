@@ -20,6 +20,7 @@ class ShareLinkPanel extends StatelessWidget {
   final String? formattedExpiry;
   final bool hasIssuedShare;
   final bool busy;
+  final double qrSize;
   final ValueChanged<String> onCopy;
   final VoidCallback onRevokeCurrent;
 
@@ -33,6 +34,7 @@ class ShareLinkPanel extends StatelessWidget {
     required this.formattedExpiry,
     required this.hasIssuedShare,
     required this.busy,
+    this.qrSize = 172.0,
     required this.onCopy,
     required this.onRevokeCurrent,
   });
@@ -89,7 +91,7 @@ class ShareLinkPanel extends StatelessWidget {
               border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
             ),
             child: SizedBox.square(
-              dimension: 172,
+              dimension: qrSize,
               child: url.isEmpty
                   ? Center(
                       child: Text(
@@ -101,7 +103,7 @@ class ShareLinkPanel extends StatelessWidget {
                   : QrImageView(
                       data: url,
                       version: QrVersions.auto,
-                      size: 172,
+                      size: qrSize,
                       backgroundColor: Colors.white,
                       errorStateBuilder: (context, _) => Center(
                         child: Text(
@@ -593,6 +595,7 @@ class ShareLedgerPanel extends StatelessWidget {
                 Text(
                   '${i18n.pick("到期", "Expires")}: '
                   '${formatDateTime(rec.expiresAt)}'
+                  '${rec.note.isNotEmpty && rec.pathScope.isNotEmpty ? i18n.pick(" · 路径 ${rec.pathScope}", " · path ${rec.pathScope}") : ""}'
                   '${rec.readOnly ? i18n.pick(" · 只读", " · Read-only") : ""}'
                   '${rec.maxConnections != null ? i18n.pick(" · ≤${rec.maxConnections} 并发", " · max ${rec.maxConnections}") : ""}',
                   style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),

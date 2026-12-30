@@ -21,14 +21,13 @@ analyzer:
     - macos/**
     - linux/**
 
-# 53 curated zero-deprecation official Dart 3.14 / Flutter rules layered on top
-# of `package:flutter_lints/flutter.yaml`.
+# 54 curated zero-deprecation official Dart 3.14 / Flutter rules layered on top
+# of `package:flutter_lints/flutter.yaml` (including `avoid_catching_errors: true`).
 # Intentionally excluded:
 # - unnecessary_await_in_return / use_if_null_to_convert_nulls_to_bools (deprecated in Dart 3.14)
 # - avoid_slow_async_io (encourages sync IO that blocks desktop UI thread)
 # - require_trailing_commas (conflicts with Dart 3.7+ tall-style formatter automate mode)
 # - avoid_redundant_argument_values / avoid_catches_without_on_clauses / sort_constructors_first (high-noise style)
-# - avoid_catching_errors (deferred until Wave 2 GatewayShareException migration)
 linter:
   rules:
     # Existing project rules (4)
@@ -37,8 +36,9 @@ linter:
     use_build_context_synchronously: true
     avoid_print: true
 
-    # Safety, async & reliability rules (36)
+    # Safety, async & reliability rules (37)
     always_declare_return_types: true
+    avoid_catching_errors: true
     avoid_dynamic_calls: true
     avoid_equals_and_hash_code_on_mutable_classes: true
     avoid_type_to_string: true

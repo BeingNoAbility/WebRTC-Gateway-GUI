@@ -136,8 +136,9 @@ void main() {
     addTearDown(supervisor.dispose);
 
     final profile = AgentProfile(id: 'agent', name: 'Agent', accessSecret: 'visitor');
+    final signalConfig = SignalServerConfig(signalSecret: '0123456789abcdef');
     final agentStart = supervisor.startAgent(profile);
-    final signalStart = supervisor.startSignalServer(SignalServerConfig());
+    final signalStart = supervisor.startSignalServer(signalConfig);
     final shutdown = supervisor.shutdown();
     expect(supervisor.getSignalState().status, ProcessStatus.stopping);
     manager.agentPath.complete('never-executed');
@@ -147,7 +148,7 @@ void main() {
     expect(await agentStart, isFalse);
     expect(await signalStart, isFalse);
     expect(await supervisor.startAgent(profile), isFalse);
-    expect(await supervisor.startSignalServer(SignalServerConfig()), isFalse);
+    expect(await supervisor.startSignalServer(signalConfig), isFalse);
     expect(manager.inspections, 0);
     expect(supervisor.hasActiveProcesses, isFalse);
   });
@@ -255,7 +256,7 @@ void main() {
       await expectLater(
         supervisor.runAgentCommand(ephemeralAgent, ['-mint-link', '1h']),
         throwsA(
-          isA<StateError>().having(
+          isA<GatewayShareException>().having(
             (e) => e.message,
             'message',
             allOf(contains('Ephemeral'), isNot(matches(hasChinese))),
@@ -434,7 +435,7 @@ exit 0
       metricsUri: Uri.http('127.0.0.1:${signalState.metricsPort!}', '/metrics'),
     );
     expect(liveSignalSnap, isNotNull);
-    expect(liveSignalSnap!.buildVersion, 'v5.1.0');
+    expect(liveSignalSnap!.buildVersion, BinaryManager.supportedReleaseTag);
     expect(liveSignalSnap.agentRejectionsByCode.length, 6);
 
     final liveAgentSnap = await metricsService.pollMetrics(
@@ -444,7 +445,7 @@ exit 0
     );
     expect(liveAgentSnap, isNotNull);
     expect(liveAgentSnap!.hasTrafficCounters, isTrue);
-    expect(liveAgentSnap.buildVersion, 'v5.1.0');
+    expect(liveAgentSnap.buildVersion, BinaryManager.supportedReleaseTag);
     expect(liveAgentSnap.signalingReconnectsTotal, isNotNull);
     expect(liveAgentSnap.iceFailedTotal, isNotNull);
     expect(liveAgentSnap.upstreamErrorsTotal, isNotNull);

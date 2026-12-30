@@ -59,6 +59,7 @@ void main(List<String> args) async {
 
   final desktopService = DesktopService(appState)..onBeforeExit = singleInstance.release;
   await desktopService.init(startMinimized: startMinimized);
+  singleInstance.onWakeRequested = () => unawaited(desktopService.showFromTray());
 
   unawaited(appState.runAutoStarts());
 

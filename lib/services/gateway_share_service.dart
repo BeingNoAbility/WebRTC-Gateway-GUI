@@ -5,6 +5,15 @@ import '../core/log_line_parser.dart';
 import '../core/validators.dart';
 import '../models/agent_profile.dart';
 
+class GatewayShareException implements Exception {
+  final String message;
+
+  const GatewayShareException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 class CapabilityShare {
   final String url;
   final String id;
@@ -50,7 +59,9 @@ class GatewayShareService {
       final rawStderr = result.stderr as String;
       final detail =
           LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ?? rawStderr.trim();
-      throw StateError(detail.isNotEmpty ? detail : 'The core rejected the sharing options.');
+      throw GatewayShareException(
+        detail.isNotEmpty ? detail : 'The core rejected the sharing options.',
+      );
     }
     final share = parseShare(profile, (result.stdout as String).trim());
     return CapabilityShare._(
@@ -67,7 +78,9 @@ class GatewayShareService {
       final rawStderr = result.stderr as String;
       final detail =
           LogLineParser.extractFailureSummary(LineSplitter.split(rawStderr)) ?? rawStderr.trim();
-      throw StateError(detail.isNotEmpty ? detail : 'The core could not revoke the share.');
+      throw GatewayShareException(
+        detail.isNotEmpty ? detail : 'The core could not revoke the share.',
+      );
     }
   }
 
